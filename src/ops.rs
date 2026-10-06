@@ -1,4 +1,4 @@
-//! 저장소를 바꾸는 작업: 체크아웃, 풀, 푸시, 머지, 체리픽.
+//! 저장소를 바꾸는 작업: 체크아웃, 풀, 푸시, 머지, 체리픽, 태그.
 //! 어떤 커밋에서 무엇을 할 수 있는지는 여기서 정하고, 화면(더블클릭·오른쪽 클릭 메뉴)은 그대로 보여주기만 한다.
 
 use std::path::Path;
@@ -22,6 +22,10 @@ pub enum Op {
     CherryPick(String),
     /// 충돌로 멈춰 있는 머지·체리픽·리베이스를 취소
     Abort(InProgress),
+    /// 커밋에 태그를 단다. 메시지가 있으면 주석 태그(`-a`), 없으면 가벼운 태그.
+    Tag { name: String, hash: String, message: Option<String> },
+    /// 태그를 리모트에 올린다 (`refname`은 `refs/tags/v1`). 리모트의 같은 이름 태그는 덮어쓰지 않는다.
+    PushTag { remote: String, refname: String },
 }
 
 impl Op {
@@ -43,6 +47,15 @@ impl Op {
             Op::Abort(InProgress::Merge) => vec!["merge", "--abort"],
             Op::Abort(InProgress::CherryPick) => vec!["cherry-pick", "--abort"],
             Op::Abort(InProgress::Rebase) => vec!["rebase", "--abort"],
+            Op::Tag { name, hash, message } => {
+                let mut args = vec!["tag"];
+                if let Some(message) = message {
+                    args.extend(["-a", "-m", message.as_str()]);
+                }
+                args.extend([name.as_str(), hash.as_str()]);
+                args
+            }
+            Op::PushTag { remote, refname } => vec!["push", remote, refname],
         }
     }
 
@@ -53,8 +66,9 @@ impl Op {
     }
 
     /// 체크아웃은 바로 실행하고, 커밋 기록이나 작업 내용을 바꾸는 작업은 먼저 물어본다.
+    /// 태그 만들기는 이름을 입력하는 창이 확인을 겸한다.
     pub fn needs_confirm(&self) -> bool {
-        !matches!(self, Op::Checkout(_) | Op::CheckoutRemote(_))
+        !matches!(self, Op::Checkout(_) | Op::CheckoutRemote(_) | Op::Tag { .. })
     }
 
     /// 실행하는 동안 보여줄 말
@@ -66,6 +80,8 @@ impl Op {
             Op::Merge(_) => "머지하는 중…",
             Op::CherryPick(_) => "체리픽하는 중…",
             Op::Abort(_) => "취소하는 중…",
+            Op::Tag { .. } => "태그 만드는 중…",
+            Op::PushTag { .. } => "태그 푸시하는 중…",
         }
     }
 
@@ -78,6 +94,8 @@ impl Op {
             Op::Merge(_) => "머지하지 못했어요",
             Op::CherryPick(_) => "체리픽하지 못했어요",
             Op::Abort(_) => "취소하지 못했어요",
+            Op::Tag { .. } => "태그를 만들지 못했어요",
+            Op::PushTag { .. } => "태그를 푸시하지 못했어요",
         }
     }
 }
@@ -178,6 +196,47 @@ pub fn pushes(snap: &Snapshot, branch: &str) -> Vec<Item> {
     vec![item(format!("푸시: {branch} → {upstream}"), op)]
 }
 
+/// 이 행의 커밋에 태그를 달 수 있는지 (커밋 안 된 변경·스태시 행, 멈춘 작업이 있을 때는 안 된다)
+pub fn can_tag(snap: &Snapshot, row: usize) -> bool {
+    snap.in_progress.is_none() && snap.commits.get(row).is_some_and(|c| c.kind == RowKind::Commit)
+}
+
+/// 이 행에 있는 태그를 리모트마다 푸시하는 메뉴 줄
+pub fn tag_pushes(snap: &Snapshot, row: usize) -> Vec<Item> {
+    let Some(commit) = snap.commits.get(row).filter(|_| snap.in_progress.is_none()) else { return Vec::new() };
+    let tags = labels(snap, &commit.hash).iter().filter(|l| l.kind == RefKind::Tag);
+    tags.flat_map(|tag| {
+        snap.remotes.iter().map(|remote| {
+            let op = Op::PushTag { remote: remote.clone(), refname: format!("refs/tags/{}", tag.name) };
+            item(format!("태그 푸시: {} → {remote}", tag.name), op)
+        })
+    })
+    .collect()
+}
+
+/// 새 태그 이름으로 쓸 수 없으면 그 이유 (`git check-ref-format` 규칙 + 이미 있는 태그).
+/// `-`로 시작하는 이름은 git이 옵션으로 읽어서 막는다.
+pub fn tag_problem(name: &str, existing: &[String]) -> Option<&'static str> {
+    if name.is_empty() {
+        return Some("태그 이름을 입력해 주세요");
+    }
+    let bad_char = |c: char| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c);
+    if name.chars().any(bad_char) {
+        return Some("공백이나 ~ ^ : ? * [ \\ 는 쓸 수 없어요");
+    }
+    let bad_part = |p: &str| p.is_empty() || p.starts_with('.') || p.ends_with(".lock");
+    if name.starts_with('-')
+        || name.ends_with('.')
+        || name == "@"
+        || name.contains("..")
+        || name.contains("@{")
+        || name.split('/').any(bad_part)
+    {
+        return Some("쓸 수 없는 태그 이름이에요");
+    }
+    existing.iter().any(|t| t == name).then_some("이미 있는 태그예요")
+}
+
 /// 멈춰 있는 작업을 취소하는 메뉴 줄
 pub fn abort(state: InProgress) -> Item {
     let text = match state {
@@ -250,7 +309,7 @@ pub fn run(repo: &Path, op: &Op) -> Result<(), String> {
             return Err("이미 현재 브랜치에 들어 있는 커밋이에요".into());
         }
     }
-    let timeout = matches!(op, Op::Pull | Op::Push { .. }).then_some(git::NETWORK_TIMEOUT);
+    let timeout = matches!(op, Op::Pull | Op::Push { .. } | Op::PushTag { .. }).then_some(git::NETWORK_TIMEOUT);
     git::run(repo, &op.args(), timeout)
         .map_err(|e| if e.is_empty() { "git이 이유를 알려주지 않았어요".into() } else { e })
 }
@@ -422,6 +481,39 @@ mod tests {
         snap.remotes.clear();
         snap.upstreams.clear();
         assert!(menu(&snap, 1).concat().iter().all(|i| !matches!(i.op, Op::Push { .. })));
+    }
+
+    #[test]
+    fn tag_menu_and_names() {
+        let mut snap = snapshot();
+        snap.remotes = vec!["origin".into(), "fork".into()];
+        snap.tags = vec!["v1".into()];
+        // 태그가 있는 커밋에서만, 리모트마다
+        let texts: Vec<String> = tag_pushes(&snap, 1).into_iter().map(|i| i.text).collect();
+        assert_eq!(texts, ["태그 푸시: v1 → origin", "태그 푸시: v1 → fork"]);
+        assert!(tag_pushes(&snap, 0).is_empty());
+        let push = Op::PushTag { remote: "origin".into(), refname: "refs/tags/v1".into() };
+        assert_eq!(push.command(), "git push origin refs/tags/v1");
+        assert!(push.needs_confirm());
+
+        // 태그는 일반 커밋에만. 멈춘 작업이 있으면 안 된다.
+        assert!(can_tag(&snap, 0) && can_tag(&snap, 2) && !can_tag(&snap, 9));
+        snap.in_progress = Some(InProgress::Merge);
+        assert!(!can_tag(&snap, 0) && tag_pushes(&snap, 1).is_empty());
+
+        let tag = |message: Option<&str>| Op::Tag { name: "v2".into(), hash: "c".repeat(40), message: message.map(Into::into) };
+        assert_eq!(tag(None).command(), "git tag v2 ccccccc");
+        assert_eq!(tag(Some("릴리스")).command(), "git tag -a -m 릴리스 v2 ccccccc");
+        assert!(!tag(None).needs_confirm());
+
+        let existing = snap.tags.clone();
+        for ok in ["v2", "v1.2.0", "release/2026-10-06", "한글태그"] {
+            assert_eq!(tag_problem(ok, &existing), None, "{ok}");
+        }
+        for bad in ["", "v 1", "-v1", "v1.", "a..b", ".hidden", "x/.y", "v1.lock", "a//b", "a/", "@", "a@{b", "a:b", "a~1"] {
+            assert!(tag_problem(bad, &existing).is_some(), "{bad}");
+        }
+        assert_eq!(tag_problem("v1", &existing), Some("이미 있는 태그예요"));
     }
 
     #[test]
@@ -603,6 +695,50 @@ mod tests {
         let err = repo.run(pushes(&repo.load(), "main").remove(0).op).unwrap_err();
         assert!(err.contains("rejected"), "{err}");
         assert_eq!(origin.git(&["rev-parse", "main"]), theirs);
+    }
+
+    #[test]
+    fn tag_then_push_and_never_overwrite() {
+        let origin = Repo::new("tag-origin");
+        origin.commit("a.txt", "1");
+        let repo = Repo::new("tag-clone");
+        repo.git(&["remote", "add", "origin", origin.0.to_str().unwrap()]);
+        repo.git(&["fetch", "-q", "origin"]);
+        repo.git(&["reset", "-q", "--hard", "origin/main"]);
+        let first = repo.git(&["rev-parse", "HEAD"]);
+        let second = repo.commit("b.txt", "1");
+
+        // 가벼운 태그와 주석 태그
+        let tag = |name: &str, hash: &str, message: Option<&str>| Op::Tag {
+            name: name.into(),
+            hash: hash.into(),
+            message: message.map(Into::into),
+        };
+        repo.run(tag("v1", &first, None)).unwrap();
+        repo.run(tag("v2", &second, Some("두 번째"))).unwrap();
+        assert_eq!(repo.git(&["cat-file", "-t", "v1"]), "commit");
+        assert_eq!(repo.git(&["cat-file", "-t", "v2"]), "tag");
+        assert_eq!(repo.git(&["rev-parse", "v2^{commit}"]), second);
+        let snap = repo.load();
+        assert_eq!(snap.tags, ["v1", "v2"]);
+        // 이미 있는 이름은 git이 거절한다
+        assert!(repo.run(tag("v1", &second, None)).is_err());
+
+        // 태그 푸시 (브랜치는 올리지 않아도 태그가 가리키는 커밋까지 같이 올라간다)
+        let row = snap.commits.iter().position(|c| c.hash == second).unwrap();
+        let push = tag_pushes(&snap, row).remove(0).op;
+        repo.run(push.clone()).unwrap();
+        assert_eq!(origin.git(&["rev-parse", "v2^{commit}"]), second);
+        // 한 번 더 올려도 그대로
+        repo.run(push).unwrap();
+
+        // 리모트에 같은 이름의 다른 태그가 있으면 덮어쓰지 않는다
+        let other = origin.commit("z.txt", "theirs");
+        origin.git(&["tag", "v1", &other]);
+        let theirs = origin.git(&["rev-parse", "v1"]);
+        let err = repo.run(Op::PushTag { remote: "origin".into(), refname: "refs/tags/v1".into() }).unwrap_err();
+        assert!(err.contains("rejected"), "{err}");
+        assert_eq!(origin.git(&["rev-parse", "v1"]), theirs);
     }
 
     #[test]

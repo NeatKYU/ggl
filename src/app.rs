@@ -63,6 +63,16 @@ pub struct FileView {
     pub mark: Option<u32>,
 }
 
+/// 태그 이름을 묻는 창 (커밋 오른쪽 클릭 → 태그 만들기)
+pub struct NewTag {
+    pub hash: String,
+    /// 창에 보여줄 커밋 제목
+    pub subject: String,
+    pub name: String,
+    pub message: String,
+    pub focus: bool,
+}
+
 /// 왼쪽 패널에 보이는 것
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -195,6 +205,7 @@ pub struct App {
     pub running: Option<Op>,
     /// 실행 전에 확인 창으로 물어보는 중인 작업
     pub confirm: Option<Item>,
+    pub new_tag: Option<NewTag>,
     pub notice: Option<Notice>,
     pub row_click: Option<RowClick>,
 
@@ -262,6 +273,7 @@ impl App {
             branch: None,
             running: None,
             confirm: None,
+            new_tag: None,
             notice: None,
             row_click: None,
             selected: None,
@@ -325,6 +337,7 @@ impl App {
         self.fetched_at.clear();
         self.max_commits = INITIAL_LOAD;
         self.confirm = None;
+        self.new_tag = None;
         self.notice = None;
         self.row_click = None;
         self.close_details();
@@ -596,6 +609,18 @@ impl App {
         } else {
             self.run_op(item.op);
         }
+    }
+
+    /// 커밋에 태그를 달 이름을 묻는 창을 띄운다.
+    pub fn open_new_tag(&mut self, hash: &str) {
+        let Some(data) = &self.data else { return };
+        // 커밋 안 된 변경·스태시 행에는 달 수 없다.
+        let Some(row) = data.rows.get(hash).copied().filter(|&r| ops::can_tag(&data.snap, r)) else { return };
+        if self.busy() {
+            return;
+        }
+        let subject = data.snap.commits[row].subject.clone();
+        self.new_tag = Some(NewTag { hash: hash.to_string(), subject, name: String::new(), message: String::new(), focus: true });
     }
 
     /// 작업을 따로 스레드에서 실행한다 (풀은 네트워크라 오래 걸릴 수 있다).
@@ -899,7 +924,11 @@ impl App {
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
         // 확인 창이 떠 있으면 키는 그 창이 받는다 (Enter 실행, Esc 취소).
-        if self.confirm.is_some() || self.leaving.is_some() || self.editor.as_ref().is_some_and(|e| e.conflict) {
+        if self.confirm.is_some()
+            || self.new_tag.is_some()
+            || self.leaving.is_some()
+            || self.editor.as_ref().is_some_and(|e| e.conflict)
+        {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::P)) {
@@ -1034,6 +1063,7 @@ impl eframe::App for App {
 
         view::quick::show(self, ui.ctx());
         view::ops::confirm(self, ui.ctx());
+        view::ops::new_tag(self, ui.ctx());
         view::edit::dialogs(self, ui.ctx());
 
         #[cfg(feature = "screenshot")]

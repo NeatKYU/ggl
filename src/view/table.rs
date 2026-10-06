@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use crate::app::{App, Loaded, RowClick, ScrollTo};
 use crate::git::{RefKind, RefLabel, RowKind};
-use crate::ops::Item;
 use crate::style::{self, LABEL, Palette, SMALL, TEXT, graph_color};
 use crate::view::{details, ops};
 
@@ -91,7 +90,7 @@ impl Rows {
 enum Action {
     /// 누른 커밋, 행 번호, 그리고 라벨 위를 눌렀으면 그 라벨
     Select(String, usize, Option<RefLabel>),
-    Request(Item),
+    Menu(ops::Choice),
     LoadMore,
     Details(details::Action),
 }
@@ -207,8 +206,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 action = Some(Action::Select(commit.hash.clone(), row, on_label.cloned()));
             }
             resp.context_menu(|ui| {
-                if let Some(item) = ops::row_menu(ui, &data.snap, row, busy) {
-                    action = Some(Action::Request(item));
+                if let Some(choice) = ops::row_menu(ui, &data.snap, row, busy) {
+                    action = Some(Action::Menu(choice));
                 }
             });
             let cy = rect.center().y;
@@ -280,7 +279,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.scroll_to = Some(ScrollTo::Reveal(row));
             }
         }
-        Some(Action::Request(item)) => app.request(item),
+        Some(Action::Menu(ops::Choice::Run(item))) => app.request(item),
+        Some(Action::Menu(ops::Choice::NewTag(hash))) => app.open_new_tag(&hash),
         Some(Action::LoadMore) => app.load_more(),
         Some(Action::Details(a)) => details::apply(app, a),
         None => {}

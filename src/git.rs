@@ -89,6 +89,8 @@ pub struct Snapshot {
     pub branches: Vec<String>,
     /// 리모트가 하나라도 있으면 true (리모트 새로고침 버튼용)
     pub has_remotes: bool,
+    /// 저장소의 태그 이름 전부 (새 태그 이름이 겹치는지 볼 때 쓴다)
+    pub tags: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -283,6 +285,7 @@ pub fn load(req: &LoadRequest) -> Result<Snapshot, String> {
             }
         }
     }
+    snap.tags = tags.iter().map(|(n, _)| n.clone()).collect();
 
     let Some(head) = snap.head.clone() else {
         // 아직 커밋이 없는 저장소

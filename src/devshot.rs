@@ -4,6 +4,7 @@
 //! [GGL_FETCH=1] 리모트 새로고침을 누른 뒤 찍는다
 //! [GGL_PUSH=1] 현재 브랜치 푸시를 눌러 확인 창을 띄운 채 찍는다 (실행하지 않음)
 //! [GGL_MENU=행번호] 그 행을 오른쪽 클릭해서 메뉴를 띄운 채 찍는다
+//! [GGL_NEW_TAG=행[:이름]] 그 커밋의 태그 만들기 창을 띄운 채 찍는다 (만들지 않음)
 //! [GGL_SCROLL=행수] 처음부터 그 행까지 스크롤하며 글자를 그려본다 (오래 켜둘 때 메모리 확인용)
 //! [GGL_FILES=1] 파일 트리를 켠다  [GGL_EXPAND=폴더,폴더] 그 폴더를 펼친다  [GGL_TREE_SEARCH=검색어]
 //! [GGL_FILE=경로] 트리에서 그 파일을 연다  [GGL_LINE=줄] 그 줄로 연다
@@ -110,6 +111,17 @@ pub fn tick(app: &mut App, ui: &egui::Ui) {
                 let item = snap.head_branch.as_deref().and_then(|b| crate::ops::pushes(snap, b).into_iter().next());
                 if let Some(item) = item {
                     app.request(item);
+                }
+            }
+            // GGL_NEW_TAG=행[:이름] 그 커밋의 "태그 만들기" 창을 띄우고 이름을 넣는다
+            if let Ok(spec) = std::env::var("GGL_NEW_TAG") {
+                let (row, name) = spec.split_once(':').unwrap_or((&spec, ""));
+                let hash = row.parse().ok().and_then(|r: usize| app.data.as_ref()?.snap.commits.get(r).map(|c| c.hash.clone()));
+                if let Some(hash) = hash {
+                    app.open_new_tag(&hash);
+                    if let Some(tag) = app.new_tag.as_mut() {
+                        tag.name = name.to_string();
+                    }
                 }
             }
             if let Some(row) = std::env::var("GGL_SELECT").ok().and_then(|s| s.parse().ok()) {
