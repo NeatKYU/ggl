@@ -1,7 +1,7 @@
 //! 왼쪽 패널([파일 | 검색] 탭)의 파일 트리와, 트리·검색에서 누른 파일의 내용(아래쪽 패널)
 //! 트리에는 git이 아는 파일만 나온다 (`.gitignore`에 걸린 빌드 결과물 등은 빠진다).
 //! 바뀐 파일은 색과 글자(M, U …)로, 바뀐 파일이 든 폴더는 점으로 표시한다.
-//! 바뀐 파일을 열면 파일 전체에 바뀐 줄을 칠해서 보여준다. `편집`을 누르면 그 자리에서 고칠 수 있다.
+//! 연 파일은 VS Code처럼 바로 고칠 수 있다. 편집할 수 없는 파일(바이너리, 너무 큰 파일)은 바뀐 줄을 칠해서 보여준다.
 
 use std::path::Path;
 use std::process::Command;
@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 
 use crate::app::{App, FileView, Leave, Side};
-use crate::edit::Editor;
+use crate::edit::{Editor, Indent};
 use crate::git::LineKind;
 use crate::style::{self, LABEL, Palette, SMALL, TEXT, icon, icon_button, icon_toggle};
 use crate::tree::FileTree;
@@ -256,12 +256,10 @@ fn path_menu(ui: &mut egui::Ui, repo: &Path, path: &str, dir: bool) {
 
 enum FileAction {
     Close,
-    Edit,
     Save,
-    StopEditing,
 }
 
-/// 아래쪽 패널: 트리나 검색에서 누른 파일. 편집 중이면 편집기를 보여준다.
+/// 아래쪽 패널: 트리나 검색에서 누른 파일. 편집할 수 있는 파일이면 편집기를 보여준다.
 pub fn file(app: &mut App, ui: &mut egui::Ui) {
     ui.set_min_size(ui.available_size());
     let pal = Palette::of(ui);
@@ -275,54 +273,60 @@ pub fn file(app: &mut App, ui: &mut egui::Ui) {
     ui.painter().hline(sep.x_range(), sep.top(), Stroke::new(1.0, pal.border));
 
     let locked = app.leaving.is_some() || editor.is_some_and(|e| e.conflict);
-    if editor.is_none() {
-        contents(app, ui, &pal);
-    } else if let Some(editor) = app.editor.as_mut() {
-        edit::body(ui, editor, &pal, locked);
+    match (app.editor.as_mut(), app.file_view.as_mut()) {
+        (Some(ed), Some(view)) if ed.path == view.path => {
+            // 검색 결과에서 열었으면 그 줄로 가서 칠해 둔다 (한 번만).
+            if let Some(line) = view.goto.take() {
+                ed.goto_line(line as usize);
+                ed.mark = view.mark.map(|m| (m.saturating_sub(1) as usize, ed.version));
+            }
+            edit::body(ui, ed, &pal, locked);
+        }
+        _ => contents(app, ui, &pal),
     }
 
     match action {
         Some(FileAction::Close) => app.leave(Leave::CloseFile),
-        Some(FileAction::Edit) => app.start_edit(),
         Some(FileAction::Save) => {
             app.save_edit(false);
         }
-        Some(FileAction::StopEditing) => app.leave(Leave::StopEditing),
         None => {}
     }
 }
 
-/// 머리: 상태 · 파일 이름 · 폴더 · (+/−) · 편집/저장 버튼
+/// 머리: 상태 · 파일 이름 · 폴더 · (+/− 또는 커서 위치) · 저장/닫기 버튼
 fn header(ui: &mut egui::Ui, view: &FileView, editor: Option<&Editor>, pal: &Palette) -> Option<FileAction> {
     let mut action = None;
     // 버튼을 오른쪽부터 먼저 놓고, 남은 폭에 파일 이름을 말줄임으로 넣는다.
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.add(icon_button(icon::CLOSE)).on_hover_text("닫기 (Esc)").clicked() {
+                action = Some(FileAction::Close);
+            }
             match editor {
                 Some(ed) => {
-                    if ui.add(icon_button(icon::DONE)).on_hover_text("편집 끝내기 (Esc)").clicked() {
-                        action = Some(FileAction::StopEditing);
-                    }
                     let save = ui.add_enabled(ed.dirty(), icon_button(icon::SAVE));
                     if save.on_hover_text("저장 (⌘S)").clicked() {
                         action = Some(FileAction::Save);
                     }
-                    let (text, color) = match &ed.error {
-                        Some(e) => (format!("⚠ {e}"), pal.deleted),
-                        None if ed.dirty() => ("● 저장 안 됨".to_string(), status_style('M', pal).1),
-                        None => ("편집 중".to_string(), pal.weak),
+                    match &ed.error {
+                        Some(e) => {
+                            ui.label(RichText::new(format!("⚠ {e}")).small().color(pal.deleted));
+                        }
+                        None if ed.dirty() => {
+                            ui.label(RichText::new("● 저장 안 됨").small().color(status_style('M', pal).1));
+                        }
+                        None => {}
+                    }
+                    let (line, col) = edit::position(ed);
+                    let indent = match ed.indent {
+                        Indent::Tab => "탭".to_string(),
+                        Indent::Spaces(n) => format!("공백 {n}"),
                     };
-                    ui.label(RichText::new(text).small().color(color));
+                    let pos = RichText::new(format!("줄 {line}, 열 {col} · {indent}")).small().color(pal.weak);
+                    ui.label(pos).on_hover_text(EDIT_KEYS);
                 }
                 None => {
-                    if ui.add(icon_button(icon::CLOSE)).on_hover_text("닫기 (Esc)").clicked() {
-                        action = Some(FileAction::Close);
-                    }
-                    let blocked = edit_blocked(view);
-                    let edit = ui.add_enabled(blocked.is_none(), icon_button(icon::EDIT));
-                    if edit.on_hover_text("편집").on_disabled_hover_text(blocked.unwrap_or_default()).clicked() {
-                        action = Some(FileAction::Edit);
-                    }
                     if let Some(Ok(d)) = &view.result {
                         let count = |k: LineKind| d.lines.iter().filter(|l| l.kind == k).count();
                         let (added, deleted) = (count(LineKind::Added), count(LineKind::Deleted));
@@ -330,6 +334,9 @@ fn header(ui: &mut egui::Ui, view: &FileView, editor: Option<&Editor>, pal: &Pal
                             ui.label(RichText::new(format!("−{deleted}")).small().color(pal.deleted));
                             ui.label(RichText::new(format!("+{added}")).small().color(pal.added));
                         }
+                    }
+                    if let Some(why) = readonly(view) {
+                        ui.label(RichText::new("읽기 전용").small().color(pal.weak)).on_hover_text(why);
                     }
                 }
             }
@@ -350,15 +357,23 @@ fn header(ui: &mut egui::Ui, view: &FileView, editor: Option<&Editor>, pal: &Pal
     action
 }
 
-/// 편집할 수 없으면 그 이유
-fn edit_blocked(view: &FileView) -> Option<&'static str> {
+/// 커서 위치에 마우스를 올리면 보여주는 편집 단축키
+const EDIT_KEYS: &str = "⌘S 저장 · ⌘Z / ⌘⇧Z 되돌리기 / 다시\n\
+⌘F 찾기 · ⌥⌘F 바꾸기 · ⌘G / ⌘⇧G 다음 / 이전 · ⌃G 줄 이동\n\
+⌘/ 주석 · Tab / ⇧Tab, ⌘] / ⌘[ 들여쓰기 / 내어쓰기\n\
+⌥↑ / ⌥↓ 줄 옮기기 · ⇧⌥↑ / ⇧⌥↓ 줄 복사 · ⌘⇧K 줄 지우기\n\
+⌘L 줄 고르기 · ⌘Enter / ⌘⇧Enter 아래 / 위에 새 줄\n\
+고른 게 없을 때 ⌘C / ⌘X는 줄 전체";
+
+/// 읽기 전용으로 보여주는 이유 (불러오는 중이면 None)
+fn readonly(view: &FileView) -> Option<&str> {
     match &view.result {
+        None => None,
         _ if view.status == Some('D') => Some("지워진 파일이에요"),
-        None => Some("불러오는 중이에요"),
         Some(Err(_)) => Some("파일을 읽지 못했어요"),
         Some(Ok(d)) if d.binary => Some("바이너리 파일은 편집할 수 없어요"),
         Some(Ok(d)) if d.truncated && d.lines.is_empty() => Some("파일이 너무 커서 편집할 수 없어요"),
-        Some(Ok(_)) => None,
+        Some(Ok(_)) => Some(view.readonly.as_deref().unwrap_or("편집할 수 없는 파일이에요")),
     }
 }
 

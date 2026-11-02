@@ -8,7 +8,10 @@
 //! [GGL_SCROLL=행수] 처음부터 그 행까지 스크롤하며 글자를 그려본다 (오래 켜둘 때 메모리 확인용)
 //! [GGL_FILES=1] 파일 트리를 켠다  [GGL_EXPAND=폴더,폴더] 그 폴더를 펼친다  [GGL_TREE_SEARCH=검색어]
 //! [GGL_FILE=경로] 트리에서 그 파일을 연다  [GGL_LINE=줄] 그 줄로 연다
-//! [GGL_FIND=검색어] ⌘⇧F 내용 검색  [GGL_EDIT=1] 연 파일을 편집 모드로  [GGL_TYPE=글자] 편집기 맨 앞에 입력 (저장하지 않음)
+//! [GGL_FIND=검색어] ⌘⇧F 내용 검색  [GGL_TYPE=글자] 연 파일의 편집기 맨 앞에 입력 (저장하지 않음)
+//! [GGL_KEYS=키;키;…] 편집기에 커서를 두고 차례로 누른다. 예: `down;alt+down;cmd+/;text:(;enter;pre:ㅎ;commit:한;copy;paste:글`
+//!   `next`가 있으면 거기서 다음 프레임으로 넘긴다 (예: `cmd+f;next;text:foo`)
+//! [GGL_DUMP=1] 찍을 때 편집기 글과 선택을 표준 오류로 보여준다
 //! [GGL_LEAVE=1] 그다음 파일을 닫으려 해서 "저장하지 않은 변경" 확인 창을 띄운다
 //! [GGL_QUICK=검색어] ⌘P 빠른 열기를 띄우고 입력한다  [GGL_QUICK_SEL=번호] 그 결과를 고른다
 //! 데이터(와 상세)가 다 불러와지면 화면을 저장하고 종료한다.
@@ -25,7 +28,11 @@ static STAGE: AtomicU32 = AtomicU32::new(0);
 static MENU_ROW: Mutex<Option<egui::Pos2>> = Mutex::new(None);
 /// 다음 프레임에 넣을 가짜 입력
 static EVENTS: Mutex<Vec<egui::Event>> = Mutex::new(Vec::new());
+/// GGL_KEYS를 프레임마다 나눈 것 (한 프레임에 한 묶음씩 넣는다)
+static FRAMES: Mutex<std::collections::VecDeque<Vec<egui::Event>>> = Mutex::new(std::collections::VecDeque::new());
 static MENU_OPENED: AtomicU32 = AtomicU32::new(0);
+/// GGL_TYPE·GGL_KEYS를 넣었다
+static EDITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// 표가 행을 그릴 때 부른다. GGL_MENU 행이면 위치를 기억한다.
 pub fn row_rect(row: usize, rect: egui::Rect) {
@@ -37,6 +44,9 @@ pub fn row_rect(row: usize, rect: egui::Rect) {
 /// 쌓아둔 가짜 입력을 이번 프레임 입력에 넣는다.
 pub fn inject(raw: &mut egui::RawInput) {
     raw.events.append(&mut EVENTS.lock().unwrap());
+    if let Some(mut batch) = FRAMES.lock().unwrap().pop_front() {
+        raw.events.append(&mut batch);
+    }
 }
 
 /// GGL_MENU가 있으면 그 행을 오른쪽 클릭한다. 메뉴가 열렸으면(또는 필요 없으면) true.
@@ -71,6 +81,9 @@ pub fn tick(app: &mut App, ui: &egui::Ui) {
         let bytes: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
         let [w, h] = img.size;
         image::save_buffer(&path, &bytes, w as u32, h as u32, image::ColorType::Rgba8).unwrap();
+        if let (Ok(_), Some(ed)) = (std::env::var("GGL_DUMP"), &app.editor) {
+            eprintln!("--- {} (선택 {:?}) ---\n{}\n---", ed.path, ed.sel, ed.text);
+        }
         let [aw, ah] = ctx.fonts(|f| f.font_image_size());
         eprintln!("font atlas: {aw}x{ah} ({:.1} MB)", (aw * ah * 4) as f64 / 1e6);
         std::process::exit(0);
@@ -155,10 +168,26 @@ pub fn tick(app: &mut App, ui: &egui::Ui) {
                     app.open_file(&path, status, line);
                 }
                 _ if app.file_view.as_ref().is_some_and(|v| v.result.is_none()) => {}
-                _ if std::env::var("GGL_EDIT").is_ok() && app.editor.is_none() => {
-                    app.start_edit();
-                    if let (Some(ed), Ok(text)) = (app.editor.as_mut(), std::env::var("GGL_TYPE")) {
-                        ed.text.insert_str(0, &text);
+                _ if app.editor.is_some() && !EDITED.swap(true, Ordering::Relaxed) => {
+                    if let Some(ed) = app.editor.as_mut() {
+                        if let Ok(text) = std::env::var("GGL_TYPE") {
+                            ed.text.insert_str(0, &text);
+                        }
+                        if let Ok(keys) = std::env::var("GGL_KEYS") {
+                            ed.focus = true;
+                            // `next`로 프레임을 나눈다 (막대가 열린 뒤에 입력하는 것처럼).
+                            // 편집기에 커서가 간 다음 프레임부터 누른다.
+                            let mut frames = FRAMES.lock().unwrap();
+                            frames.push_back(Vec::new());
+                            let mut batch = Vec::new();
+                            for key in keys.split(';').filter(|k| !k.is_empty()) {
+                                match key {
+                                    "next" => frames.push_back(std::mem::take(&mut batch)),
+                                    _ => batch.extend(key_events(key)),
+                                }
+                            }
+                            frames.push_back(batch);
+                        }
                     }
                     if std::env::var("GGL_LEAVE").is_ok() {
                         app.leave(crate::app::Leave::CloseFile);
@@ -168,6 +197,8 @@ pub fn tick(app: &mut App, ui: &egui::Ui) {
             }
         }
         2 if !scrolled(app) => {}
+        // 미룬 키가 다 처리될 때까지
+        2 if !FRAMES.lock().unwrap().is_empty() || app.editor.as_ref().is_some_and(|e| !e.deferred.is_empty()) => {}
         2 if !menu_opened() => {}
         // 몇 프레임 더 그려서 레이아웃이 자리 잡게 한다.
         2..=5 => STAGE.store(stage + 1, Ordering::Relaxed),
@@ -177,6 +208,53 @@ pub fn tick(app: &mut App, ui: &egui::Ui) {
         }
         _ => {}
     }
+}
+
+/// GGL_KEYS의 키 하나: `cmd+shift+k`, `text:글`, `pre:조합 중`, `commit:한`, `copy`, `cut`, `paste:글`
+fn key_events(spec: &str) -> Vec<egui::Event> {
+    use egui::{Event, ImeEvent, Key, Modifiers};
+    if let Some(t) = spec.strip_prefix("text:") {
+        return t.chars().map(|c| Event::Text(c.to_string())).collect();
+    }
+    if let Some(t) = spec.strip_prefix("pre:") {
+        return vec![Event::Ime(ImeEvent::Preedit { text: t.to_string(), active_range_chars: None })];
+    }
+    if let Some(t) = spec.strip_prefix("commit:") {
+        return vec![Event::Ime(ImeEvent::Commit(t.to_string()))];
+    }
+    if let Some(t) = spec.strip_prefix("paste:") {
+        return vec![Event::Paste(t.to_string())];
+    }
+    match spec {
+        "copy" => return vec![Event::Copy],
+        "cut" => return vec![Event::Cut],
+        _ => {}
+    }
+    let mut modifiers = Modifiers::NONE;
+    let mut parts: Vec<&str> = spec.split('+').collect();
+    let name = parts.pop().unwrap_or_default();
+    for m in parts {
+        match m {
+            "cmd" => modifiers = modifiers | Modifiers::MAC_CMD | Modifiers::COMMAND,
+            "shift" => modifiers = modifiers | Modifiers::SHIFT,
+            "alt" => modifiers = modifiers | Modifiers::ALT,
+            "ctrl" => modifiers = modifiers | Modifiers::CTRL,
+            _ => panic!("모르는 조합키: {m}"),
+        }
+    }
+    let name = match name {
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "esc" => "Escape",
+        other => other,
+    };
+    // enter → Enter 처럼 첫 글자를 대문자로
+    let mut chars = name.chars();
+    let name: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    let key = Key::from_name(&name).unwrap_or_else(|| panic!("모르는 키: {name}"));
+    vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]
 }
 
 /// GGL_WAIT초가 지났는지 (그동안 저장소를 바꿔서 자동 새로고침을 확인할 때 쓴다)

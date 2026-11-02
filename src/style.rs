@@ -54,9 +54,7 @@ pub mod icon {
     pub const SEARCH: &str = "\u{e30c}";
     pub const TREE: &str = "\u{ee48}";
     pub const COLLAPSE: &str = "\u{e532}";
-    pub const EDIT: &str = "\u{e3b4}";
     pub const SAVE: &str = "\u{e248}";
-    pub const DONE: &str = "\u{e182}";
     pub const CLOSE: &str = "\u{e4f6}";
     pub const PREV: &str = "\u{e138}";
     pub const NEXT: &str = "\u{e13a}";

@@ -61,6 +61,10 @@ pub struct FileView {
     pub goto: Option<u32>,
     /// 검색 결과에서 연 줄 (계속 칠해 둔다)
     pub mark: Option<u32>,
+    /// 편집기가 열리면 커서를 둔다 (⌘P로 열었을 때)
+    pub focus: bool,
+    /// 편집기로 열지 못한 이유 (읽기 전용으로 보여준다)
+    pub readonly: Option<String>,
 }
 
 /// 태그 이름을 묻는 창 (커밋 오른쪽 클릭 → 태그 만들기)
@@ -109,7 +113,6 @@ pub struct Quick {
 
 /// 편집 중인 파일을 떠나는 동작. 저장 안 한 변경이 있으면 먼저 묻는다.
 pub enum Leave {
-    StopEditing,
     CloseFile,
     OpenFile(String, Option<char>, Option<u32>),
     OpenDiff(usize),
@@ -429,7 +432,8 @@ impl App {
         let Some(repo) = self.repo.clone() else { return };
         self.diff = None;
         let _ = self.jobs.send(Job::File(repo, path.to_string(), status));
-        self.file_view = Some(FileView { path: path.to_string(), status, result: None, goto: line, mark: line });
+        let path = path.to_string();
+        self.file_view = Some(FileView { path, status, result: None, goto: line, mark: line, focus: false, readonly: None });
     }
 
     /// 트리에서 그 파일의 커밋 안 된 변경 상태
@@ -444,12 +448,37 @@ impl App {
         self.editor.as_ref().is_some_and(Editor::dirty)
     }
 
-    /// 아래쪽에 연 파일을 편집하기 시작한다.
-    pub fn start_edit(&mut self) {
-        let (Some(repo), Some(view)) = (&self.repo, &self.file_view) else { return };
-        match Editor::open(repo, &view.path) {
-            Ok(editor) => self.editor = Some(editor),
-            Err(body) => self.notice = Some(Notice { title: "이 파일은 편집할 수 없어요".into(), body, error: true }),
+    /// 아래쪽에 연 파일을 편집기로 연다 (편집할 수 있는 파일이면). 편집할 수 없으면 읽기 전용으로 보여준다.
+    /// 이미 열려 있고 고친 게 없으면, 디스크에서 바뀐 내용(git, 다른 편집기)을 다시 읽는다.
+    fn sync_editor(&mut self) {
+        let (Some(repo), Some(view)) = (&self.repo, &mut self.file_view) else { return };
+        let deleted = view.status == Some('D');
+        match self.editor.as_mut().filter(|e| e.path == view.path) {
+            Some(ed) if ed.dirty() => {}
+            Some(_) if deleted => self.editor = None,
+            Some(ed) => {
+                ed.reload(repo);
+            }
+            None if deleted => {}
+            None => match Editor::open(repo, &view.path) {
+                Ok(mut ed) => {
+                    ed.focus = std::mem::take(&mut view.focus);
+                    self.editor = Some(ed);
+                }
+                Err(e) => view.readonly = Some(e),
+            },
+        }
+        if let (Some(ed), Some(Ok(d))) = (self.editor.as_mut(), &view.result) {
+            ed.set_head(d, view.status == Some('U'));
+        }
+    }
+
+    /// 연(또는 곧 열릴) 파일의 편집기에 커서를 둔다.
+    pub fn focus_file(&mut self) {
+        if let Some(ed) = self.editor.as_mut() {
+            ed.focus = true;
+        } else if let Some(view) = self.file_view.as_mut() {
+            view.focus = true;
         }
     }
 
@@ -487,7 +516,6 @@ impl App {
         self.leaving = None;
         self.editor = None;
         match to {
-            Leave::StopEditing => {}
             Leave::CloseFile => self.file_view = None,
             Leave::OpenFile(path, status, line) => self.show_file(&path, status, line),
             Leave::OpenDiff(index) => self.show_diff(index),
@@ -859,6 +887,7 @@ impl App {
                     let current = self.file_view.as_mut().filter(|v| v.path == path);
                     if let (true, Some(view)) = (self.repo.as_ref() == Some(&repo), current) {
                         view.result = Some(result);
+                        self.sync_editor();
                     }
                 }
                 Reply::Grep(repo, key, result) => {
@@ -939,14 +968,25 @@ impl App {
             return;
         }
         let typing = ctx.memory(|m| m.focused().is_some());
-        let (fetch, refresh, head, find_files, find, open, files, save, esc, up, down) = ctx.input_mut(|i| {
+        // 편집기(또는 그 찾기 막대)에 커서가 있었으면 ⌘F는 파일 안에서 찾고, Esc는 막대만 닫는다.
+        let in_editor = self.editor.as_ref().is_some_and(|e| e.had_focus);
+        let editing = self.editor.is_some() && self.diff.is_none();
+        let (fetch, refresh, head, find_files, replace, find, goto, find_prev, find_next) = ctx.input_mut(|i| {
             (
-                // ⌘R 패턴은 Shift가 눌려 있어도 맞으므로 ⌘⇧R을 먼저 확인한다. ⌘⇧F도 마찬가지.
+                // ⌘R 패턴은 Shift가 눌려 있어도 맞으므로 ⌘⇧R을 먼저 확인한다. ⌘⇧F, ⌥⌘F, ⌘⇧G도 마찬가지.
                 i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::R),
                 i.consume_key(Modifiers::COMMAND, Key::R),
                 i.consume_key(Modifiers::COMMAND, Key::H),
                 i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::F),
+                editing && i.consume_key(Modifiers::COMMAND | Modifiers::ALT, Key::F),
                 i.consume_key(Modifiers::COMMAND, Key::F),
+                editing && i.consume_key(Modifiers::CTRL, Key::G),
+                in_editor && i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::G),
+                in_editor && i.consume_key(Modifiers::COMMAND, Key::G),
+            )
+        });
+        let (open, files, save, esc, up, down) = ctx.input_mut(|i| {
+            (
                 i.consume_key(Modifiers::COMMAND, Key::O),
                 i.consume_key(Modifiers::COMMAND, Key::B),
                 i.consume_key(Modifiers::COMMAND, Key::S),
@@ -966,9 +1006,20 @@ impl App {
                 self.scroll_to = Some(ScrollTo::Center(row));
             }
         }
+        if let Some(ed) = self.editor.as_mut().filter(|_| editing) {
+            if replace || (find && in_editor) {
+                ed.open_find(replace);
+            }
+            if goto {
+                ed.open_goto();
+            }
+            if find_prev || find_next {
+                ed.find_next(find_next);
+            }
+        }
         if find_files {
             self.open_find();
-        } else if find {
+        } else if find && !in_editor {
             self.focus_search = true;
         }
         if save && self.edit_dirty() {
@@ -981,10 +1032,13 @@ impl App {
             self.toggle_files();
         }
         if esc {
-            if self.diff.is_some() {
+            if let Some(ed) = self.editor.as_mut().filter(|e| e.had_focus) {
+                // 편집기에서 Esc: 막대가 있으면 닫고 편집기로 돌아간다. 없으면 커서만 빠진다 (한 번 더 누르면 파일을 닫는다).
+                if ed.bar.take().is_some() {
+                    ed.focus = true;
+                }
+            } else if self.diff.is_some() {
                 self.diff = None;
-            } else if self.editor.is_some() {
-                self.leave(Leave::StopEditing);
             } else if self.file_view.is_some() {
                 self.leave(Leave::CloseFile);
             } else {

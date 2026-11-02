@@ -125,6 +125,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let node = &tree.nodes[hit.node];
             let (path, status) = (node.path.clone(), node.status);
             app.open_file(&path, status, None);
+            // VS Code처럼 바로 칠 수 있게 편집기에 커서를 둔다.
+            app.focus_file();
         }
     } else if close {
         app.quick = None;
