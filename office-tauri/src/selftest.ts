@@ -1,9 +1,12 @@
 // 자가 시험 (주소 값 `selftest=type|jank&log=<임시 파일>`, 실제 앱은 GGL_OFFICE_OPEN): 사람 손 없이 앱 안에서 잰다.
 // - type: 열린 대화창에 글자를 빠르게 넣고 (xterm 입력 → Rust → herdr attach → 에이전트 → 화면), 몇 글자가 언제 화면에 나왔는지
 // - jank: 지금 화면에서 그림 사이 간격(끊김)과 할 일 줄이 밀린 시간
+// - drop: Tauri가 파일을 떨어뜨렸을 때 보내는 알림을 흉내 내서 (창 왼쪽 위 구석, 값 file=<경로>) 입력창에 무엇이 들어갔는지
+// - order: 에이전트 목록에서 첫 줄을 끌어 둘째 줄 뒤에 놓아 보고, 원래 순서로 되돌린다
+// - map: 에이전트 지도를 열고 동그라미·이름표·프로젝트 이름끼리 겹치는 곳이 있는지 센다
 // 결과는 dev_log로 임시 파일에 적는다. 이 파일은 selftest 값을 줄 때만 불러온다.
 import type { Terminal } from "@xterm/xterm";
-import { live as hooks, typed } from "./AgentTerminal";
+import { live as hooks, sentHooks, typed } from "./AgentTerminal";
 import { call, listenTo } from "./bridge";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -127,7 +130,7 @@ async function realKeys(term: Terminal, write: (t: string) => Promise<void>) {
   await sleep(500);
 }
 
-export async function run(kind: string, log: string) {
+export async function run(kind: string, log: string, q?: URLSearchParams) {
   const write = (text: string) => call<void>("dev_log", { path: log, text }).catch(() => {});
   await write(`== ${new Date().toLocaleTimeString("ko-KR")} ${kind}`);
   if (kind === "jank") {
@@ -138,6 +141,197 @@ export async function run(kind: string, log: string) {
     await sleep(20_000);
     off();
     await write(`  20초: ${stop()} / 에이전트 목록 바뀜 알림 ${changes}번`);
+    return;
+  }
+  if (kind === "count") {
+    // 밖에서 CPU를 재는 30초 동안 점이 실제로 움직였는지 센다 (켠 뒤 14초부터)
+    const { movedFrames } = await import("./graphParts");
+    await sleep(14_000);
+    movedFrames.n = 0;
+    await sleep(30_000);
+    await write(`  점을 옮긴 장면 ${movedFrames.n}번 (30초) · 창 앞=${document.hasFocus()} 보임=${!document.hidden}`);
+    return;
+  }
+  if (kind === "drop") {
+    const until = performance.now() + 15_000;
+    while (!(hooks.term && hooks.paste) && performance.now() < until) await sleep(100);
+    const term = hooks.term;
+    if (!term) return write("  대화창이 안 열렸어요");
+    await sleep(3000);
+    const file = q?.get("file");
+    if (!file) return write("  file 값이 없어요");
+    // 대화창 밖, 창 왼쪽 위 구석에 떨어뜨린다 (어디에 놓아도 붙어야 한다)
+    const position = { x: 12, y: 12 };
+    let how = "Tauri 알림";
+    try {
+      const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+      const w = getCurrentWebview();
+      const target = { kind: "Webview" as const, label: w.label };
+      await w.emitTo(target, "tauri://drag-enter", { paths: [file], position });
+      await sleep(400);
+      const shown = !!document.querySelector(".agt-drop");
+      await w.emitTo(target, "tauri://drag-drop", { paths: [file], position });
+      await sleep(200);
+      await write(`  끄는 동안 안내 보임=${shown}, 놓은 뒤 안내 사라짐=${!document.querySelector(".agt-drop")}`);
+    } catch (e) {
+      how = `직접 (알림 실패: ${e})`;
+      hooks.paste?.([file]);
+    }
+    const t0 = performance.now();
+    while (performance.now() - t0 < 6000 && !cursorLine(term).includes("[Image")) await sleep(100);
+    await write(`  ${how}: 입력창 ${JSON.stringify(cursorLine(term))} (${Math.round(performance.now() - t0)}ms)`);
+    term.input("\u0015", true);
+    await sleep(500);
+    return;
+  }
+  if (kind === "order") {
+    await sleep(3000);
+    const before = localStorage.getItem("ggl.agentOrder");
+    const titles = () =>
+      [...document.querySelectorAll<HTMLElement>(".group-body")]
+        .map((g) => [...g.querySelectorAll<HTMLElement>(":scope > .agent-block .row:not(.helper) .row-title")].map((t) => t.textContent))
+        .find((l) => l.length >= 2);
+    const list = titles();
+    if (!list) return write("  두 줄 이상인 묶음이 없어요");
+    const body = [...document.querySelectorAll<HTMLElement>(".group-body")].find((g) => g.querySelectorAll(":scope > .agent-block").length >= 2)!;
+    const [a, b] = [...body.querySelectorAll<HTMLElement>(":scope > .agent-block")];
+    const from = a.querySelector<HTMLElement>(".row")!.getBoundingClientRect();
+    const to = b.getBoundingClientRect();
+    const opts = (x: number, y: number) => ({ bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
+    let opened = 0;
+    const count = () => opened++;
+    window.addEventListener("click", count, true);
+    a.querySelector(".row")!.dispatchEvent(new PointerEvent("pointerdown", opts(from.left + 40, from.top + from.height / 2)));
+    for (let i = 1; i <= 6; i++) {
+      window.dispatchEvent(new PointerEvent("pointermove", opts(from.left + 40, from.top + ((to.bottom - 4 - from.top) * i) / 6)));
+      await sleep(30);
+    }
+    const line = !!document.querySelector(".drop-after, .drop-before");
+    window.dispatchEvent(new PointerEvent("pointerup", opts(from.left + 40, to.bottom - 4)));
+    // 실제로는 끌기 뒤에 click이 따라온다: 열리지 않아야 한다
+    a.querySelector<HTMLElement>(".row")!.click();
+    await sleep(300);
+    window.removeEventListener("click", count, true);
+    const selectedAfter = document.querySelector(".row.on .row-title")?.textContent ?? null;
+    const after = titles();
+    await write(`  전: ${JSON.stringify(list.slice(0, 3))}\n  후: ${JSON.stringify(after?.slice(0, 3))}\n  놓을 자리 줄 보임=${line} · 저장됨=${localStorage.getItem("ggl.agentOrder") !== before} · 끈 뒤 고른 줄=${JSON.stringify(selectedAfter)}`);
+    // 사용자의 원래 순서로 되돌린다
+    if (before === null) localStorage.removeItem("ggl.agentOrder");
+    else localStorage.setItem("ggl.agentOrder", before);
+    return;
+  }
+  if (kind === "map") {
+    await sleep(2500);
+    if (!document.querySelector(".am")) document.querySelector<HTMLElement>('[aria-label^="에이전트 지도"]')?.click();
+    await sleep(2500);
+    const rect = (el: Element) => el.getBoundingClientRect();
+    const overlaps = (sel: string, name: (el: Element) => string) => {
+      const els = [...document.querySelectorAll(sel)];
+      const out: string[] = [];
+      for (let i = 0; i < els.length; i++)
+        for (let j = i + 1; j < els.length; j++) {
+          const a = rect(els[i]);
+          const b = rect(els[j]);
+          if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2)
+            out.push(`${name(els[i])} ↔ ${name(els[j])}`);
+        }
+      return out;
+    };
+    const label = (el: Element) => (el.querySelector(".am-region-head, .am-card b")?.textContent ?? el.textContent ?? "").slice(0, 14);
+    const regions = overlaps(".am-region", label);
+    const nodes = overlaps(".am-node", label);
+    const canvas = rect(document.querySelector(".am-canvas")!);
+    const hidden = [...document.querySelectorAll(".am-region")].filter((el) => {
+      const r = rect(el);
+      return r.left < canvas.left || r.right > canvas.right || r.top < canvas.top || r.bottom > canvas.bottom;
+    });
+    const world = document.querySelector<HTMLElement>(".am-world")!;
+    const before = world.style.transform;
+    // 끌기: 바탕을 누르고 120px 옮긴다
+    const c = document.querySelector(".am-canvas")!;
+    const at = (x: number, y: number) => ({ bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
+    c.dispatchEvent(new PointerEvent("pointerdown", at(canvas.right - 30, canvas.top + 20)));
+    for (let i = 1; i <= 6; i++) window.dispatchEvent(new PointerEvent("pointermove", at(canvas.right - 30 - i * 20, canvas.top + 20 + i * 10)));
+    window.dispatchEvent(new PointerEvent("pointerup", at(canvas.right - 150, canvas.top + 80)));
+    await sleep(200);
+    const panned = world.style.transform;
+    // 확대: ⌘ + 휠
+    c.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -60, metaKey: true, clientX: canvas.left + 600, clientY: canvas.top + 300 }));
+    await sleep(200);
+    const zoomed = world.style.transform;
+    const pct = document.querySelector(".am-fit")?.textContent;
+    document.querySelector<HTMLElement>(".am-fit")?.click();
+    await sleep(200);
+    await write(
+      `  에이전트 ${document.querySelectorAll(".am-node").length} · 칸 겹침 ${regions.length} ${JSON.stringify(regions)} · 이름표 겹침 ${nodes.length} ${JSON.stringify(nodes.slice(0, 5))}` +
+        ` · 처음에 가려지거나 밖으로 나간 칸 ${hidden.length}\n  처음 ${before}\n  끈 뒤 ${panned}\n  확대 뒤 ${zoomed} (${pct})\n  맞춤 뒤 ${world.style.transform}` +
+        `\n  말풍선 ${document.querySelectorAll(".am-bubble").length} · 선 ${document.querySelectorAll(".am-world .ge").length} · 프로젝트 동그라미 ${document.querySelectorAll(".am-hub").length}` +
+        ` · 말풍선끼리 겹침 ${overlaps(".am-bubble", (el) => el.textContent?.slice(0, 12) ?? "").length}`,
+    );
+    return;
+  }
+  if (kind === "shiftenter") {
+    // 글자 · Shift+Enter · 숫자를 차례로 넣고 (키를 친 것과 같은 길), 대화창이 그린 입력칸과 커서 줄을 적는다
+    const until = performance.now() + 15_000;
+    while (!hooks.term && performance.now() < until) await sleep(100);
+    const term = hooks.term;
+    if (!term) return write("  대화창이 안 열렸어요");
+    await sleep(3000);
+    const shot = () => {
+      const b = term.buffer.active;
+      const rows: string[] = [];
+      for (let y = Math.max(0, b.cursorY - 3); y <= Math.min(term.rows - 1, b.cursorY + 2); y++)
+        rows.push(`${y === b.cursorY ? ">" : " "}${(b.getLine(b.baseY + y)?.translateToString(true) ?? "").slice(0, 60)}`);
+      return `커서 ${b.cursorY},${b.cursorX} 버퍼=${b.type}\n      ${rows.join("\n      ")}`;
+    };
+    for (const [label, data] of [["abc", "abc"], ["Shift+Enter", "\x1b[13;2u"], ["1", "1"], ["2", "2"]] as const) {
+      term.input(data, true);
+      await sleep(900);
+      await write(`  ${label} 뒤: ${shot()}`);
+    }
+    term.input("\u0015\u0015\u0015", true);
+    await sleep(500);
+    return;
+  }
+  if (kind === "wheel") {
+    // 트랙패드처럼 작은 휠 이벤트를 60번 (위로 4px씩, 모두 240px) 보내고 herdr로 나간 휠 신호 수를 센다
+    const until = performance.now() + 15_000;
+    while (!hooks.term && performance.now() < until) await sleep(100);
+    const term = hooks.term;
+    if (!term) return write("  대화창이 안 열렸어요");
+    await sleep(3000);
+    const screen = document.querySelector(".xterm-screen")!;
+    const r = screen.getBoundingClientRect();
+    let reports = 0;
+    const count = (d: string) => (reports += (d.match(/\x1b\[<6[45];/g) ?? []).length);
+    sentHooks.add(count);
+    for (let i = 0; i < 60; i++) {
+      screen.dispatchEvent(
+        new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -4, deltaMode: 0, clientX: r.left + 200, clientY: r.top + 200 }),
+      );
+      await sleep(16);
+    }
+    await sleep(800);
+    sentHooks.delete(count);
+    const cell = r.height / term.rows;
+    await write(`  마우스 모드=${term.modes.mouseTrackingMode} · 한 줄 ${cell.toFixed(1)}px · 240px 쓸어서 휠 신호 ${reports}번 (3줄씩이면 ${reports * 3}줄 ≈ ${(reports * 3 * cell).toFixed(0)}px)`);
+    return;
+  }
+  if (kind === "newtab") {
+    // 탭 줄 + → 새 터미널을 눌러 보고, 새 탭의 대화창에 셸 화면이 오는지 본다
+    await sleep(3000);
+    document.querySelector<HTMLElement>(".tab-add")?.click();
+    await sleep(300);
+    const item = [...document.querySelectorAll<HTMLElement>(".add-menu button")].find((b) => b.textContent?.includes("새 터미널"));
+    if (!item) return write("  + 메뉴가 안 열렸어요");
+    item.click();
+    const until = performance.now() + 30_000;
+    while (!document.querySelector(".term-tab .xterm") && performance.now() < until) await sleep(200);
+    await sleep(5000);
+    const term = hooks.term;
+    const b = term?.buffer.active;
+    const lines = b ? Array.from({ length: term!.rows }, (_, y) => b.getLine(b.baseY + y)?.translateToString(true).trim() ?? "").filter(Boolean) : [];
+    await write(`  탭: ${document.querySelector(".tab.term .tab-name")?.textContent ?? "없음"} · 알림: ${document.querySelector(".toast")?.textContent ?? ""} · 화면 끝 ${JSON.stringify(lines.slice(-3))}`);
     return;
   }
   if (kind === "switch") {

@@ -195,6 +195,9 @@ export const live: { term?: Terminal; paste?: (paths: string[]) => void } = {};
 /** 직접 보낸 글자 입력을 듣는 곳 (자가 시험) */
 export const typed = new Set<(data: string) => void>();
 
+/** 대화창이 herdr로 보낸 모든 것을 듣는 곳 (자가 시험) */
+export const sentHooks = new Set<(data: string) => void>();
+
 /** 개발 빌드에서만: 키가 xterm을 거쳐 나간 기록 (화면 밖 WebKit 시험이 읽는다) */
 const devKeys: string[] = [];
 if (import.meta.env.DEV) (window as unknown as { __ggl: unknown }).__ggl = { live, keys: devKeys };
@@ -256,6 +259,7 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
     listening.current = Promise.all(offs);
     const send = (d: string) => {
       if (import.meta.env.DEV) devKeys.push(d);
+      sentHooks.forEach((f) => f(d));
       const a = attach.current;
       if (a?.opened) call("term_write", { id: a.id, data: d }).catch(() => {});
     };

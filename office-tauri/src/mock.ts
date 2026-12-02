@@ -285,7 +285,9 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
   if (cmd === "term_write") {
     // 진짜 터미널처럼 친 글자를 되돌려 보낸다 (Ctrl+U는 줄을 지운다)
     const data = String(args?.data ?? "");
-    mockEmit("term-output", { id: args?.id, data: data === "\u0015" ? "\r\x1b[2K❯ " : data });
+    // Shift+Enter(kitty 형식)는 Claude처럼 입력칸 아래 줄로 내려간다
+    const echo = data === "\u0015" ? "\r\x1b[2K❯ " : data === "\x1b[13;2u" ? "\r\n  " : data;
+    mockEmit("term-output", { id: args?.id, data: echo });
     return null as T;
   }
   if (cmd === "term_open") {

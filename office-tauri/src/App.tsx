@@ -373,7 +373,7 @@ export default function App() {
       if (q.get("motion") === "always") alwaysMove();
       if (q.get("fps")) setFps(Number(q.get("fps")));
       const test = q.get("selftest");
-      if (test) import("./selftest").then((m) => m.run(test, q.get("log") ?? "/tmp/ggl-selftest.log"));
+      if (test) import("./selftest").then((m) => m.run(test, q.get("log") ?? "/tmp/ggl-selftest.log", q));
     })();
   }, [office !== null]);
 
