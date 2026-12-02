@@ -115,6 +115,13 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
   t.attachCustomKeyEventHandler((e) => {
     if (e.type === "keypress") return false;
     if (e.type !== "keydown") return true;
+    // Shift+Enter는 줄바꿈: xterm은 그냥 Enter(\r)로 보내서 Claude가 바로 보내 버렸다.
+    // kitty 키보드 규약의 Shift+Enter를 보낸다 (herdr가 attach할 때 이 규약을 켜 달라고 하고, Claude까지 줄바꿈으로 간다).
+    if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      send("\x1b[13;2u");
+      return false;
+    }
     if (e.isComposing || e.keyCode === 229) return false;
     const makesText = e.key.length === 1 && !e.ctrlKey && !e.metaKey;
     return !makesText;
