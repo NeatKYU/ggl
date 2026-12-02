@@ -4,13 +4,15 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import AgentGraph from "./AgentGraph";
 import AgentsMap from "./AgentsMap";
 import { KindMark } from "./agentNode";
-import { AgentsPanel, agentsOf, allDesks, mb, StatusIcon, STATUS_TEXT } from "./agents";
+import { AgentsPanel, agentsOf, allDesks, mb, resetAgentOrder, StatusIcon, STATUS_TEXT } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
 import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
-import { alwaysMove, setFps, stopMotion } from "./ticker";
+import { useSettings } from "./settings";
+import SettingsView from "./SettingsView";
+import { alwaysMove, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
 import {
   Branch,
@@ -28,6 +30,7 @@ import {
   Search,
   Sparkles,
   Sun,
+  Gear,
   Plus,
   Terminal,
 } from "./icons";
@@ -77,6 +80,7 @@ function tabTitle(t: Tab): string {
   if (t.kind === "agent") return t.title;
   if (t.kind === "map") return "에이전트 지도";
   if (t.kind === "term") return t.title;
+  if (t.kind === "settings") return "설정";
   return `깃 그래프 · ${base(t.root)}`;
 }
 
@@ -166,11 +170,17 @@ export default function App() {
       window.removeEventListener("blur", off);
     };
   }, []);
+  const settings = useSettings();
   const viewing = activeTab?.kind === "agent" ? agents.find((a) => a.lead.id === activeTab.id)?.lead : undefined;
   useEffect(() => {
-    if (!viewing?.pane || viewing.status !== "done" || !windowFocused || document.hidden) return;
+    if (!settings.markSeen || !viewing?.pane || viewing.status !== "done" || !windowFocused || document.hidden) return;
     call("seen", { pane: viewing.pane }).catch(() => {});
-  }, [viewing?.pane, viewing?.status, windowFocused]);
+  }, [viewing?.pane, viewing?.status, windowFocused, settings.markSeen]);
+  // 움직임 설정 (주소 값 fps=, motion=은 그 뒤에 덮어쓴다)
+  useEffect(() => {
+    setFps(settings.fps);
+    setMotion(settings.motion);
+  }, [settings.fps, settings.motion]);
 
   // 에이전트 탭은 그 에이전트의 활동을, 지도는 일하거나 나를 기다리는 에이전트들의 활동을 읽는다 (말풍선)
   const activities = useActivities(
@@ -235,6 +245,7 @@ export default function App() {
   };
   const openGit = (r: string) => addTab({ key: `git:${r}`, kind: "git", root: r });
   const toggleMap = () => (activeTab?.kind === "map" ? closeTab("map") : addTab({ key: "map", kind: "map" }));
+  const openSettings = () => addTab({ key: "settings", kind: "settings" });
   const toggleGit = () => {
     if (activeTab?.kind === "git") return closeTab(activeTab.key);
     if (root) openGit(root);
@@ -352,6 +363,7 @@ export default function App() {
       if (graph) openAgent(graph, true);
       if (r && q.get("git") === "1") openGit(r);
       if (q.get("map") === "1") addTab({ key: "map", kind: "map" });
+      if (q.get("settings") === "1") openSettings();
       if (q.get("pick")) select(q.get("pick")!, false);
       if (q.get("quick") === "1") setQuick(true);
       if (q.get("agentGraph")) setGraphOn(q.get("agentGraph") === "on");
@@ -374,6 +386,7 @@ export default function App() {
       if (cmd && !e.shiftKey && e.code === "KeyP") openQuick();
       else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyG") toggleGit();
       else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyA") toggleMap();
+      else if (cmd && !e.shiftKey && e.code === "Comma") openSettings();
       else if (cmd && e.shiftKey && e.code === "KeyA") showView("agents");
       else if (cmd && e.shiftKey && e.code === "KeyE") showView("files");
       else if (cmd && !e.shiftKey && e.code === "KeyB") setView((v) => (v ? null : "agents"));
@@ -498,6 +511,9 @@ export default function App() {
           <GitIcon size={20} />
         </ActButton>
         <span className="grow" />
+        <ActButton on={activeTab?.kind === "settings"} label="설정 (⌘,)" onClick={openSettings}>
+          <Gear size={19} />
+        </ActButton>
         <ActButton label={view ? "옆 패널 접기 (⌘B)" : "옆 패널 펴기 (⌘B)"} onClick={() => setView((v) => (v ? null : "agents"))}>
           <PanelLeft size={19} />
         </ActButton>
@@ -558,6 +574,8 @@ export default function App() {
                 <Graph size={13} />
               ) : t.kind === "term" ? (
                 <Terminal size={13} />
+              ) : t.kind === "settings" ? (
+                <Gear size={13} />
               ) : (
                 <GitIcon size={13} />
               );
@@ -653,6 +671,20 @@ export default function App() {
                 <AgentTerminal pane={activeTab.pane} cwd={activeTab.cwd} dark={theme === "dark"} />
               </Suspense>
             </div>
+          )}
+          {activeTab?.kind === "settings" && (
+            <SettingsView
+              theme={theme}
+              onTheme={setTheme}
+              graphOn={graphOn}
+              onGraph={(on) => {
+                remember("ggl.agentGraph", on ? "on" : "off");
+                setGraphOn(on);
+              }}
+              onEditor={(p) => ws.current?.setEditor(p)}
+              onResetOrder={resetAgentOrder}
+              herdrError={office.error ?? null}
+            />
           )}
           {activeTab?.kind === "map" && (
             <AgentsMap agents={agents} activities={activities} onOpen={openAgent} selected={selected} />

@@ -8,6 +8,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 import { call, listenTo } from "./bridge";
+import { getSettings, useSettings } from "./settings";
 
 // herdr와 같은 catppuccin 색 (밝게: latte, 어둡게: mocha). 바탕은 앱 바탕과 맞춘다.
 const LIGHT: ITheme = {
@@ -155,9 +156,6 @@ export function shellQuote(path: string): string {
   return path.replace(/([\s\\'"()&;|<>$`!*?[\]{}#~])/g, "\\$1");
 }
 
-/** herdr가 휠 한 칸에 넘기는 줄 수 (herdr 설정 기본값) */
-const HERDR_WHEEL_LINES = 3;
-
 /**
  * 휠·트랙패드 스크롤을 herdr에 보낸다. xterm은 휠 이벤트 하나에 (얼마나 굴렸든) 휠 한 칸 신호를 하나만 보내고,
  * herdr는 한 칸에 3줄을 넘겨서, 트랙패드로 조금만 쓸어도 3줄씩 튀고 세게 쓸면 오히려 덜 움직였다.
@@ -174,7 +172,8 @@ function smoothWheel(t: Terminal, el: HTMLElement, send: (d: string) => void): (
     // 방향이 바뀌면 모아 둔 것을 버린다
     if (Math.sign(px) !== Math.sign(acc)) acc = 0;
     acc += px;
-    const step = cell * HERDR_WHEEL_LINES;
+    // herdr가 휠 한 칸에 넘기는 줄 수 (설정, 기본 3 = herdr 기본값)
+    const step = cell * getSettings().wheelLines;
     let n = Math.trunc(acc / step);
     if (n === 0) return false;
     acc -= n * step;
@@ -225,7 +224,7 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
     const t = new Terminal({
       // herdr를 띄운 iTerm2와 같은 글꼴 (한글은 macOS가 고르는 글꼴로)
       fontFamily: 'Monaco, "SF Mono", ui-monospace, Menlo, monospace',
-      fontSize: 13,
+      fontSize: getSettings().termFontSize,
       lineHeight: 1.1,
       cursorBlink: false,
       scrollback: 2000,
@@ -305,6 +304,14 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
       }
     });
     ro.observe(box.current!);
+    const refit = () => {
+      try {
+        fit.fit();
+      } catch {
+        // 탭이 숨는 중
+      }
+    };
+    box.current!.addEventListener("ggl-refit", refit);
     const textarea = t.textarea;
     const onFocus = () => setFocused(true);
     const onBlur = () => setFocused(false);
@@ -362,6 +369,15 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
   useEffect(() => {
     if (term.current) term.current.options.theme = dark ? DARK : LIGHT;
   }, [dark]);
+
+  // 설정에서 글자 크기를 바꾸면 바로 (칸 수도 다시 맞춘다)
+  const { termFontSize } = useSettings();
+  useEffect(() => {
+    const t = term.current;
+    if (!t || t.options.fontSize === termFontSize) return;
+    t.options.fontSize = termFontSize;
+    box.current?.dispatchEvent(new Event("ggl-refit"));
+  }, [termFontSize]);
 
   return (
     <div className={`agt${focused ? " focused" : ""}`}>

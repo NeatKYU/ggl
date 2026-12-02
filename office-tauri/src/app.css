@@ -713,3 +713,40 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 /* + 로 연 터미널 탭 */
 .term-tab { position: absolute; inset: 10px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
 .term-tab:focus-within { border-color: var(--brand); }
+
+/* 설정 탭 (SettingsView.tsx) */
+.set-view { position: absolute; inset: 0; overflow: auto; }
+.set-inner { max-width: 760px; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
+.set-view h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.01em; }
+.set-card { padding: 6px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.set-card h2 { margin: 12px 0 4px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.set-card h2 + .set-row { border-top: 0; }
+.set-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.set-text b { font-size: 13.5px; font-weight: 600; }
+.set-text small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.set-control { flex: 0 0 auto; display: flex; align-items: center; }
+.set-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
+.set-seg button {
+  height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font-size: 12.5px; cursor: pointer;
+}
+.set-seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
+.set-switch {
+  position: relative; width: 40px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: var(--line-2); cursor: pointer;
+}
+.set-switch i { position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow); transition: left 0.15s; }
+.set-switch.on { background: var(--brand); }
+.set-switch.on i { left: 19px; }
+.set-step { display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
+.set-step button {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); cursor: pointer;
+}
+.set-step button:hover:not(:disabled) { background: var(--surface); }
+.set-step button:disabled { opacity: 0.35; cursor: default; }
+.set-step b { min-width: 42px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.set-select { height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; }
+.set-btn { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; cursor: pointer; }
+.set-btn:hover { background: var(--hover); }
+.set-dot { width: 10px; height: 10px; border-radius: 50%; }
+.set-dot.good { background: var(--work); }
+.set-dot.bad { background: var(--danger); }

@@ -47,6 +47,8 @@ type TabData = {
 export type WorkspaceHandle = {
   /** 탭을 닫는다. 저장 안 한 수정이 있으면 먼저 묻는다. */
   close: (key: string) => void;
+  /** 설정 탭에서 테마·글자 크기·줄 접기를 바꿨다 */
+  setEditor: (p: { themeId?: string; font?: number; wrap?: boolean }) => void;
 };
 
 type Props = {
@@ -421,7 +423,14 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     propsRef.current.onClosed(t.key);
   };
 
-  useImperativeHandle(ref, () => ({ close: (key) => close(key) }));
+  useImperativeHandle(ref, () => ({
+    close: (key) => close(key),
+    setEditor: (p) => {
+      if (p.themeId !== undefined) setThemeId(p.themeId);
+      if (p.font !== undefined) setFont(p.font);
+      if (p.wrap !== undefined) setWrap(p.wrap);
+    },
+  }));
 
   // 키와 글 바뀜을 이 편집기 화면으로 잇는다
   useEffect(() => {
