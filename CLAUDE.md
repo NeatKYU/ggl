@@ -30,7 +30,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 바꾸려는 것 | 먼저 읽을 파일 |
 |---|---|
 | herdr에 묻고 보내는 것 (목록, 구독, 키, 화면, 시작), herdr에서 보기 (herdr를 띄운 터미널 앱을 앞으로) | `office-tauri/src-tauri/src/herdr.rs` |
-| 에이전트 대화창: `herdr agent attach <창>`을 가짜 터미널(PTY)에서 돌려 화면으로 보낸다. 탭을 닫으면 attach만 끝난다. 대화창이 열려 있으면 창 어디에 파일을 끌어 놓아도 경로를 괄호 붙여넣기로 보낸다 (Claude가 그림을 [Image #N]으로) | `office-tauri/src-tauri/src/term.rs`, `office-tauri/src/AgentTerminal.tsx` (xterm.js + WebGL, 처음 열 때만 불러옴) |
+| 에이전트 대화창: `herdr terminal attach <창의 터미널 id>`를 가짜 터미널(PTY)에서 돌려 화면으로 보낸다. 에이전트가 끝나도 끊기지 않고 그 창의 셸이 보인다. 탭을 닫으면 attach만 끝난다. 대화창이 열려 있으면 창 어디에 파일을 끌어 놓아도 경로를 괄호 붙여넣기로 보낸다 (Claude가 그림을 [Image #N]으로) | `office-tauri/src-tauri/src/term.rs`, `office-tauri/src/AgentTerminal.tsx` (xterm.js + WebGL, 처음 열 때만 불러옴) |
 | 에이전트 목록 (도우미를 띄운 팀장, 혼자 일하는 에이전트, 퇴근 명부). Rust 이름은 아직 Office·Room·Desk | `office-tauri/src-tauri/src/office.rs` |
 | 에이전트 메모리 | `office-tauri/src-tauri/src/payroll.rs` |
 | 퇴근·깨우기·종료 (`~/Library/Application Support/com.neatkyu.ggl.office/sleepers.json`) | `office-tauri/src-tauri/src/sleep.rs` |
@@ -39,22 +39,23 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 화면 뼈대 (아이콘 줄, 옆 패널, 탭, 상태 줄, 단축키, 미리보기 주소 값) | `office-tauri/src/App.tsx` |
 | 에이전트 목록 (프로젝트 폴더 아래 파일 트리처럼, 끌어서 순서 바꾸기 → localStorage `ggl.agentOrder`), 상태 점, 줄 끝 … 메뉴 | `office-tauri/src/agents.tsx` |
 | 에이전트 동그라미 (안쪽 = 종류 공식 아이콘, 링 색 = 상태, 일하면 호가 돈다, 나 필요면 빛이 퍼진다) | `office-tauri/src/agentNode.tsx`, 아이콘은 `brandIcons.tsx` (lobe-icons, MIT) |
-| 에이전트 탭 (머리, 그래프 켜고 끄기, 대화창). 그래프는 나 ─ 에이전트 ─ 오른쪽 줄(도우미, 코드·터미널·웹·도구), 주고받는 선은 점선이 흐른다 | `office-tauri/src/AgentGraph.tsx` |
+| 에이전트 탭 (머리, 그래프 켜고 끄기, 대화창). 그래프는 나 ─ 에이전트 ─ 오른쪽 줄(도우미, 코드·터미널·웹·도구), 주고받는 선은 점선이 흐른다. 에이전트가 끝나 목록에서 빠져도 탭은 그 창의 터미널을 계속 보여 준다 (머리에 "터미널") | `office-tauri/src/AgentGraph.tsx` |
 | 에이전트 지도 (⌃⇧A): 프로젝트마다 테두리 친 칸, 모든 것은 칸 안에서. 칸 왼쪽 아래 저장소 동그라미 → 이름표 아래 가로줄 → 에이전트로 곧게 올라가는 선 (일하면 점선이 흐른다), 동그라미 위 말풍선에 하는 일. 끌어서 움직이기, ⌘+휠·오므리기·단추로 확대. 칸은 여러 너비로 놓아 보고 화면에 가장 크게 들어가는 배치를 고른다 | `office-tauri/src/AgentsMap.tsx` |
-| 설정 탭 (⌘,, 아이콘 줄 톱니): 테마, 움직임(켜기·초당 횟수), 그래프, herdr 봤음 알리기, 목록 순서 초기화, 에이전트 세션(켜진 에이전트 열기·herdr에서 보기·퇴근·종료, 퇴근 명부 깨우기·지우기), 대화창 글자 크기·휠 줄 수, 편집기 | `office-tauri/src/SettingsView.tsx`, 값은 `settings.ts` (localStorage `ggl.settings`) |
-| 탭 줄 + : 새 터미널 (ggl 안에서 그 폴더의 로그인 셸, `term.rs`의 `Target::Shell`), 새 Claude·Codex (herdr `tab.create` + `agent.start`, herdr 화면은 그대로, 못 띄우면 만든 탭을 지운다) | `office-tauri/src/App.tsx`의 `AddMenu`, `herdr.rs`의 `new_tab` |
+| 설정 탭 (⌘,, 아이콘 줄 톱니): 테마, 움직임(켜기·초당 횟수), 그래프, herdr 봤음 알리기, 목록 순서 초기화, 프로젝트(더하기·빼기), 에이전트 켜기(Claude·Codex 권한 건너뛰기 스위치, 추가 옵션, 칠 명령 미리보기), 에이전트 세션(켜진 에이전트 열기·herdr에서 보기·퇴근·종료, 퇴근 명부 깨우기·지우기), 대화창 글자 크기·휠 줄 수, 편집기 | `office-tauri/src/SettingsView.tsx`, 값은 `settings.ts` (localStorage `ggl.settings`) |
+| 탭 줄 + : 새 터미널 (ggl 안에서 그 폴더의 로그인 셸, `term.rs`의 `Target::Shell`), 새 Claude·Codex (herdr `tab.create` + `agent.start`, herdr 화면은 그대로, 설정의 실행 옵션을 붙인다, 못 띄우면 만든 탭을 지운다) | `office-tauri/src/App.tsx`의 `AddMenu`, `herdr.rs`의 `new_tab` |
 | 그래프 공용 부품 (곡선, 곧은 선, 흐르는 점선) | `office-tauri/src/graphParts.tsx` |
 | 움직이는 것 (흐르는 점선, 도는 호, 맥박)을 한꺼번에 옮기는 타이머 하나 | `office-tauri/src/ticker.ts` |
 | 마우스를 올리면 뜨는 말풍선 (title이 있는 요소면 다 된다) | `office-tauri/src/tips.tsx` |
 | 실제 앱 안에서 재는 자가 시험 (대화창 입력, 화면 끊김, 에이전트 바꾸기) | `office-tauri/src/selftest.ts` (`selftest` 값을 줄 때만 불러옴) |
 | 파일 종류 아이콘, 폴더 아이콘 | `office-tauri/src/fileIcons.tsx` |
-| 깃 그래프 탭 (⌃⇧G), 커밋 내용 | `office-tauri/src/GitGraph.tsx` |
+| 깃 그래프 탭 (⌃⇧G), 커밋 내용. 저장소 고르기 = 에이전트가 일하는 곳 + 더한 프로젝트 (localStorage `ggl.projects`). 고르기 끝의 "＋ 프로젝트 추가…"나 폴더+ 단추 → macOS 폴더 고르기 창 | `office-tauri/src/GitGraph.tsx`, 창은 `src-tauri/src/pick.rs` (NSOpenPanel) |
 | 파일 목록, ⌘P | `office-tauri/src/files.tsx` |
-| 아이콘 (글 대신 아이콘, 뜻은 title) | `office-tauri/src/icons.tsx` |
+| 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 폴더 트리, 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표 | `office-tauri/src/icons.tsx` |
 | 색과 모양 (밝은·어두운 테마 토큰은 맨 위) | `office-tauri/src/app.css` |
 | 브라우저 미리보기용 가짜 데이터 | `office-tauri/src/mock.ts` (개발 빌드에만 들어감) |
 | 편집기 (CodeMirror, 저장, 디스크가 바뀌었을 때, 커밋 보기 탭) | `office-tauri/src/editor/Workspace.tsx` |
 | 편집기 키, 바뀐 줄 표시, 자동완성 | `office-tauri/src/editor/extensions.ts` |
+| 찾기·바꾸기 창 (⌘F, ⌥⌘F): VS Code처럼 오른쪽 위, `3/12` 개수, Aa·ab·.* 토글, 모든 결과 강조 | `office-tauri/src/editor/find.ts` |
 | 편집기 테마, 언어별 색칠 | `office-tauri/src/editor/themes.ts`, `office-tauri/src/editor/languages.ts` |
 | 파일 목록·읽기·저장 (저장 전에 디스크가 바뀌었는지 본다), 커밋 때 파일 | `office-tauri/src-tauri/src/files.rs` |
 | 언어 서버 (Dart, 깔려 있으면 rust-analyzer). 파일을 열 때 켜고 10분 쉬면 끈다 | `office-tauri/src-tauri/src/lsp.rs` |
@@ -76,7 +77,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   "http://localhost:1420/?pick=w1:p1&theme=dark"`.
   주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `map=1`(에이전트 지도), `view=agents|files`,
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
-  `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `theme=light|dark`.
+  `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `theme=light|dark`,
+  `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다).
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/ggl office.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
   화면이 잠겨 있거나 창이 가려져 있으면 WebKit이 그리지 않아서 하얗게 찍힌다.
@@ -92,7 +94,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   - `map`: 에이전트 지도를 열고 칸끼리·이름표끼리 겹치는 곳, 처음에 가려지거나 밖으로 나간 칸을 센다. 끌기·⌘+휠·맞춤 뒤 화면 이동 값도 적는다
   - `shiftenter`: 대화창에 글자 · Shift+Enter · 숫자를 넣고 그려진 입력칸과 커서 줄을 적는다
   - `wheel`: 트랙패드처럼 작은 휠 이벤트 60번(240px)을 보내고 herdr로 나간 휠 신호 수를 센다
-  - `newtab`: 탭 줄 + → 새 터미널을 눌러 셸 화면이 오는지 본다. `which=claude|codex`면 새 Claude·Codex (herdr에 진짜 탭이 생기니 시험 뒤 닫는다)
+  - `newtab`: 탭 줄 + → 새 터미널을 눌러 셸 화면이 오는지 본다. `which=claude|codex`면 새 Claude·Codex (herdr에 진짜 탭이 생기니 시험 뒤 닫는다).
+    `bypass=1`은 이번 실행에만 권한 건너뛰기를 켜고 (설정에 남기지 않는다), `exit=1`은 `/exit`로 에이전트를 끄고 머리가 "터미널"이 되는지, 셸에 친 글이 나오는지 본다
   - `count`: 켠 뒤 14초부터 30초 동안 흐르는 점선을 실제로 민 장면 수 (CPU를 잴 때 정말 움직였는지 확인).
     `fps=<N>`으로 움직임 횟수를 바꿔 잴 수 있다. 창이 가려지면 WebKit이 그리지 않으니 ggl을 맨 앞에 두고 잰다.
 - 대화창 글자 입력은 xterm에 맡기지 않는다 (`AgentTerminal.tsx`의 `handleTextInput`). 이 WebKit에서 macOS 한글 입력기는
@@ -106,7 +109,10 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   `agent.focus`를 보낸다. 대신 herdr 화면도 그 창으로 옮겨 간다. 일을 다시 시키면(상태가 idle이 아니게 되면) herdr가 알아서 봤음으로 친다.
 - herdr 에이전트 이름(`agent.start`의 name)은 영문 소문자로 시작하고 소문자·숫자·`-`·`_`만, 32자까지다. 아니면 `invalid_agent_name`으로
   거절한다 (한글 탭 이름을 그대로 넘겨서 새 Claude·Codex가 안 열렸다). `herdr.rs`의 `agent_name`이 `claude-<폴더>-<창>`으로 만든다.
-- `herdr agent attach`는 에이전트가 떠 있는 창에만 붙는다 (셸만 있으면 `agent_not_found`). 그래서 새 터미널은 herdr 창이 아니라 ggl의 셸이다.
+- `herdr agent attach`는 에이전트가 떠 있는 창에만 붙는다 (셸만 있으면 `agent_not_found`). 그래서 대화창은 `herdr terminal attach <터미널 id>`로
+  붙는다 (`pane.get`의 `terminal_id`). 에이전트가 끝나도 같은 터미널이라 attach가 이어지고 셸이 그대로 보인다.
+  새 터미널(탭 줄 +)은 지금도 herdr 창이 아니라 ggl의 셸이다.
+- 막 띄운 에이전트는 터미널 제목이 비었거나 띄운 명령 그대로라 (`claude --dangerously-skip-permissions`) "폴더 · Claude"로 부른다 (`office.rs`).
 - 대화창 스크롤: xterm은 휠 이벤트 하나에 (얼마나 굴렸든) 휠 신호를 하나만 보내고 herdr는 한 칸에 3줄을 넘겨서 튀었다.
   `AgentTerminal.tsx`의 `smoothWheel`이 쓸어 넘긴 거리를 모아 (설정의 휠 줄 수 × 줄 높이)마다 한 칸씩 보낸다. 화면은 16ms마다 모아 보낸다 (`term.rs` BATCH).
 - 앱을 `open -g`로 뒤에서 켜면 WebKit이 타이머를 크게 늦춘다. 자가 시험의 `sleep`이 몇 배 길어지니 결과를 기다릴 때는 기록 파일을 조금씩 확인한다.
@@ -137,6 +143,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   가만히 있거나 상태 알림이 올 때 그림 간격 최대 20~30ms (끊김 없음).
 - 2026-12-02 그래프 점의 초당 횟수별 CPU (계속 바쁜 에이전트 탭, 그래프 끔 기준 9~12%에 더해지는 값, 점 2개):
   초당 8번 +0~1%, 15번 +2.5%, 30번 +7%, 60번(실제 50번) +9%. 대부분 WebContent와 앱(레이어 반영) 몫.
+- 2026-12-02 프로젝트 추가·찾기 창·실행 옵션을 넣은 뒤: 앱 바이너리 5.14MB (+49KB). 폴더 고르기 창은 tauri-plugin-dialog 대신
+  Tauri가 이미 쓰는 objc2-app-kit의 NSOpenPanel을 직접 불러서 (dialog 플러그인은 fs 플러그인까지 딸려 온다) 거의 늘지 않았다.
 
 ## 규칙
 
