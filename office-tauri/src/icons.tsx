@@ -336,8 +336,8 @@ export const Keyboard = (p: Props) => (
   </Svg>
 );
 
-// ── 뜻이 바로 보이게 고른 모양 (2026-12-02): 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 폴더 트리,
-//    파일 찾기 = 문서 + 돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표
+// ── 뜻이 바로 보이게 고른 모양 (2026-12-02): 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 찾기 = 문서 + 돋보기,
+//    퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표
 
 export const Bot = (p: Props) => (
   <Svg {...p}>
@@ -363,13 +363,6 @@ export const Diagram = (p: Props) => (
   </Svg>
 );
 
-export const FolderTree = (p: Props) => (
-  <Svg {...p}>
-    <path d="M13 4h2.6l1.2 1.4H20a1 1 0 0 1 1 1V9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
-    <path d="M13 14h2.6l1.2 1.4H20a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z" />
-    <path d="M4 3v12a2 2 0 0 0 2 2h6M4 7h8" />
-  </Svg>
-);
 
 export const FileSearch = (p: Props) => (
   <Svg {...p}>

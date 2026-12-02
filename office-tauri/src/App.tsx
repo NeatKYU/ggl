@@ -19,9 +19,9 @@ import {
   Branch,
   Chip,
   Close,
+  Files,
   FileSearch,
   FolderPlus,
-  FolderTree,
   Gear,
   GitGraph as GitIcon,
   Hand,
@@ -546,7 +546,7 @@ export default function App() {
           <MapFold size={20} />
         </ActButton>
         <ActButton on={view === "files"} label="파일 (⌘⇧E)" onClick={() => showView("files")}>
-          <FolderTree size={20} />
+          <Files size={20} />
         </ActButton>
         <ActButton label="파일 찾기 (⌘P)" onClick={openQuick}>
           <FileSearch size={20} />

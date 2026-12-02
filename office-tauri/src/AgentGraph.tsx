@@ -7,7 +7,7 @@ import { call } from "./bridge";
 import { AgentNode } from "./agentNode";
 import { currentTool, IconButton, KIND_LABEL, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
 import { type Edge, type Flow, Lines, link, linkCircles, type Tone } from "./graphParts";
-import { Bot, Code, Diagram, FolderTree, GitGraph, Globe, OpenOut, Person, Plug, Terminal, Zzz } from "./icons";
+import { Bot, Code, Diagram, Files, GitGraph, Globe, OpenOut, Person, Plug, Terminal, Zzz } from "./icons";
 import type { Activity, Agent, HelperActivity, Project, Status, ToolGroup } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
@@ -93,7 +93,7 @@ export default function AgentGraph(props: Props) {
             </IconButton>
           )}
           <IconButton label="이 저장소의 파일 목록" onClick={() => props.onFiles(lead.cwd)}>
-            <FolderTree size={16} />
+            <Files size={16} />
           </IconButton>
           <IconButton label="이 저장소의 깃 그래프 (⌃⇧G)" onClick={() => props.onGit(lead.cwd)}>
             <GitGraph size={16} />
