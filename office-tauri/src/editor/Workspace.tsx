@@ -24,6 +24,7 @@ import {
   themeSlot,
   wrapSlot,
 } from "./extensions";
+import { openFind } from "./find";
 import { languageFor, mayHaveServer } from "./languages";
 import { FOLLOW, palette, PALETTES, themeExtension } from "./themes";
 
@@ -231,6 +232,9 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
         const line = v.state.doc.line(Number(sel));
         v.dispatch({ selection: { anchor: line.from + 2, head: line.to - 1 } });
       }
+      // 개발 빌드에서만: 미리보기 주소 `find=<글>`이면 찾기 상자를 열어 둔다 (`find=<글>|<바꿀 글>`이면 바꾸기 줄까지)
+      const find = import.meta.env.DEV ? new URLSearchParams(location.search).get("find") : null;
+      if (find) window.setTimeout(() => openFind(v, ...(find.split("|") as [string, string?])), 100);
       cursorSink.current?.(v.state);
     }
     window.requestAnimationFrame(() => {

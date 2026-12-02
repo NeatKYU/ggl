@@ -36,11 +36,12 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from "@codemirror/autocomplete";
-import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap } from "@codemirror/search";
+import { gotoLine, highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { lintGutter, lintKeymap } from "@codemirror/lint";
 import { Chunk, unifiedMergeView } from "@codemirror/merge";
 import { call } from "../bridge";
 import type { LspItem } from "../types";
+import { findWidget, openReplace } from "./find";
 
 export type FileInfo = { root: string; path: string; abs: string };
 export const fileInfo = Facet.define<FileInfo, FileInfo | null>({ combine: (v) => v[0] ?? null });
@@ -193,7 +194,7 @@ const vscodeKeys = keymap.of([
   { key: "Mod-w", run: () => (actions.closeTab(), true), preventDefault: true },
   { key: "Mod-l", run: selectLine, preventDefault: true },
   { key: "Ctrl-g", run: gotoLine, preventDefault: true },
-  { key: "Mod-Alt-f", run: openSearchPanel, preventDefault: true },
+  { key: "Mod-Alt-f", run: openReplace, preventDefault: true },
   { key: "Alt-z", run: () => (actions.toggleWrap(), true), preventDefault: true },
   { key: "Mod-=", run: () => (actions.zoom(1), true), preventDefault: true },
   { key: "Mod--", run: () => (actions.zoom(-1), true), preventDefault: true },
@@ -261,6 +262,7 @@ export function createState(o: StateOptions): EditorState {
       crosshairCursor(),
       highlightActiveLine(),
       highlightSelectionMatches(),
+      findWidget(),
       indentUnit.of(detectIndent(o.doc)),
       vscodeKeys,
       keymap.of([

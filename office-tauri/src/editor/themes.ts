@@ -138,7 +138,22 @@ const SELECTION = [
 export function themeExtension(p: Palette): Extension {
   const view = EditorView.theme(
     {
-      "&": { color: p.fg, backgroundColor: p.bg, height: "100%" },
+      "&": {
+        color: p.fg,
+        backgroundColor: p.bg,
+        height: "100%",
+        // 찾기 상자(find.ts) 색
+        "--find-bg": p.chrome,
+        "--find-fg": p.fg,
+        "--find-muted": p.gutter,
+        "--find-input": p.bg,
+        "--find-border": `color-mix(in srgb, ${p.fg} ${p.dark ? 22 : 16}%, transparent)`,
+        "--find-hover": `color-mix(in srgb, ${p.fg} 10%, transparent)`,
+        "--find-accent": p.dark ? "#4d9cf6" : "#2f72d6",
+        "--find-accent-soft": p.dark ? "rgba(77, 156, 246, 0.22)" : "rgba(47, 114, 214, 0.14)",
+        "--find-err": p.dark ? "#f38ba8" : "#d20f39",
+        "--find-shadow": p.dark ? "rgba(0, 0, 0, 0.5)" : "rgba(0, 0, 0, 0.14)",
+      },
       ".cm-content": { caretColor: p.cursor },
       ".cm-cursor, .cm-dropCursor": { borderLeftColor: p.cursor, borderLeftWidth: "2px" },
       [SELECTION]: { backgroundColor: p.selection },
@@ -147,8 +162,16 @@ export function themeExtension(p: Palette): Extension {
       ".cm-activeLineGutter": { backgroundColor: p.line, color: p.gutterActive },
       ".cm-selectionMatch": { backgroundColor: p.match },
       "&.cm-focused .cm-matchingBracket": { backgroundColor: p.match, outline: `1px solid ${p.gutter}` },
-      ".cm-searchMatch": { backgroundColor: p.match, outline: `1px solid ${p.gutter}` },
-      ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: p.selection },
+      // 찾기: 맞는 곳은 모두 옅은 주황, 지금 것은 진한 주황에 테두리 (VS Code처럼, 테마마다 같은 색이라 어디서든 눈에 띈다)
+      ".cm-searchMatch": {
+        backgroundColor: p.dark ? "rgba(234, 92, 0, 0.3)" : "rgba(234, 92, 0, 0.2)",
+        outline: "none",
+        borderRadius: "2px",
+      },
+      ".cm-searchMatch.cm-searchMatch-selected": {
+        backgroundColor: p.dark ? "rgba(255, 140, 40, 0.55)" : "rgba(234, 92, 0, 0.42)",
+        outline: `1px solid ${p.dark ? "rgba(255, 160, 70, 0.95)" : "rgba(214, 80, 0, 0.9)"}`,
+      },
       ".cm-foldPlaceholder": { backgroundColor: p.line, border: "none", color: p.gutter },
       ".cm-tooltip": { backgroundColor: p.chrome, color: p.fg, border: `1px solid ${p.line}` },
       ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: p.selection, color: p.fg },
