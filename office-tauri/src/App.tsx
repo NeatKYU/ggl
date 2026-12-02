@@ -131,7 +131,14 @@ export default function App() {
   const ws = useRef<WorkspaceHandle>(null);
   const tabsRef = useRef<Tab[]>([]);
   tabsRef.current = tabs;
-  const lastStatus = useRef("");
+  /** 에이전트마다 지난번 상태 (어느 에이전트가 바뀌었는지 보려고) */
+  const lastStatus = useRef(new Map<string, string>());
+  /** 바뀌면 다시 읽어야 하는 저장소들: 파일 목록·상태 줄의 저장소와 열린 깃 그래프 탭들 */
+  const watched = useRef<string[]>([]);
+  watched.current = [...(root ? [root] : []), ...tabs.flatMap((t) => (t.kind === "git" ? [t.root] : []))];
+  const stampTimer = useRef<number>();
+  /** 폴더 → 저장소 맨 위 폴더. 에이전트를 누를 때마다 git을 띄우지 않게 기억해 둔다. */
+  const roots_ = useRef(new Map<string, string | null>());
 
   const agents = office ? agentsOf(office) : [];
   const desks = allDesks(agents);
@@ -149,7 +156,12 @@ export default function App() {
     remember("ggl.root", r);
   };
   /** 에이전트가 일하는 폴더 → 저장소 맨 위 폴더 */
-  const rootOf = async (cwd: string) => (await call<string[]>("project_roots", { cwds: [cwd] }).catch(() => []))[0] ?? null;
+  const rootOf = async (cwd: string) => {
+    if (roots_.current.has(cwd)) return roots_.current.get(cwd)!;
+    const found = (await call<string[]>("project_roots", { cwds: [cwd] }).catch(() => []))[0] ?? null;
+    roots_.current.set(cwd, found);
+    return found;
+  };
 
   // ── 탭 ──
   const addTab = (tab: Tab) => {
@@ -233,13 +245,21 @@ export default function App() {
   useEffect(() => {
     const apply = (next: Office) => {
       setOffice(next);
-      // 상태가 바뀌면 에이전트가 파일을 고쳤을 수 있다: 바뀐 파일 표시와 깃 그래프를 다시 읽는다
-      const status = agentsOf(next)
-        .map((a) => `${a.lead.id}${a.lead.status}`)
-        .join();
-      if (status !== lastStatus.current) {
-        lastStatus.current = status;
-        setStamp((n) => n + 1);
+      // 지금 보는 저장소에서 일하는 에이전트의 상태가 바뀌면 파일을 고쳤을 수 있다: 바뀐 파일 표시와 깃 그래프를 다시 읽는다.
+      // 다른 저장소의 에이전트까지 따라가면 큰 저장소에서 git을 쓸데없이 자주 돌렸다 (Sun-Onboarding 한 번에 70~130ms).
+      // 몰려오면 1.5초에 한 번으로 모은다.
+      let here = false;
+      for (const a of agentsOf(next)) {
+        const before = lastStatus.current.get(a.lead.id);
+        lastStatus.current.set(a.lead.id, a.lead.status);
+        const mine = watched.current.some((r) => a.lead.cwd.startsWith(r));
+        if (before !== undefined && before !== a.lead.status && mine) here = true;
+      }
+      if (here && stampTimer.current === undefined) {
+        stampTimer.current = window.setTimeout(() => {
+          stampTimer.current = undefined;
+          setStamp((n) => n + 1);
+        }, 1500);
       }
     };
     call<Office>("office").then(apply);
@@ -295,6 +315,8 @@ export default function App() {
       if (q.get("pick")) select(q.get("pick")!, false);
       if (q.get("quick") === "1") setQuick(true);
       if (q.get("agentGraph")) setGraphOn(q.get("agentGraph") === "on");
+      const v = q.get("view");
+      if (v === "agents" || v === "files") setView(v);
       if (q.get("motion") === "off") stopMotion();
       if (q.get("motion") === "always") alwaysMove();
       const test = q.get("selftest");

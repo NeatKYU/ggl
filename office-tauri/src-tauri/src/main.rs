@@ -434,3 +434,45 @@ fn main() {
             }
         });
 }
+
+#[cfg(test)]
+mod costs {
+    use std::time::Instant;
+
+    fn time<T>(label: &str, n: u32, mut f: impl FnMut() -> T) -> T {
+        let mut out = f();
+        let started = Instant::now();
+        for _ in 0..n {
+            out = f();
+        }
+        println!("{label}: {:.1}ms", started.elapsed().as_secs_f64() * 1000.0 / n as f64);
+        out
+    }
+
+    /// 뒤에서 도는 일의 비용을 잰다: `GGL_COST_REPO=<큰 저장소> cargo test --release measures_background_costs -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn measures_background_costs() {
+        let tmp = std::env::temp_dir().join("ggl-cost-sleepers.json");
+        let office = time("에이전트 목록 만들기 (office::build)", 5, || crate::office::build(&tmp));
+        let agents = office.shared.len() + office.rooms.len();
+        println!("  에이전트 {agents}명");
+        let projects = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".claude/projects");
+        println!("  Claude 프로젝트 폴더 {}개", std::fs::read_dir(&projects).map(|d| d.count()).unwrap_or(0));
+        let _ = time("  herdr 에이전트 목록 한 번", 5, || crate::herdr::agents().map(|a| a.len()));
+        let pane = office.shared.first().map(|d| d.id.clone()).unwrap_or_default();
+        time("  에이전트 하나의 메모리 (payroll)", 5, || crate::payroll::agent_mb(&pane));
+        for repo in [std::env::var("GGL_COST_REPO").unwrap_or_default(), env!("CARGO_MANIFEST_DIR").to_string()] {
+            if repo.is_empty() {
+                continue;
+            }
+            println!("저장소 {repo}");
+            let p = time("  바뀐 파일 (git status + diff)", 3, || crate::git::project(&repo));
+            println!("    바뀐 파일 {}개", p.map(|p| p.files.len()).unwrap_or(0));
+            let g = time("  깃 그래프 600개", 3, || crate::git::graph(&repo, 600));
+            println!("    줄 {}개", g.map(|g| g.rows.len()).unwrap_or(0));
+            let f = time("  파일 목록 (git ls-files)", 3, || crate::files::list(&repo));
+            println!("    파일 {}개", f.map(|f| f.len()).unwrap_or(0));
+        }
+    }
+}

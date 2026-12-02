@@ -70,7 +70,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   --window-size=1440,900 --force-device-scale-factor=2 --virtual-time-budget=5000 --screenshot=out.png
   "http://localhost:1420/?pick=w1:p1&theme=dark"`.
   주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `view=agents|files`,
-  `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때),
+  `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
   `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `theme=light|dark`.
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/ggl office.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
@@ -85,6 +85,9 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   모음과 받침이 사라졌다. 숨은 입력칸의 글을 앞과 비교해서 지우개(DEL) + 새 글로 보낸다. 글자를 만드는 키는 xterm이 손대지 않는다.
 - herdr는 터미널 하나에 attach를 하나만 받는다 ("already has an attached client"). 대화창 화면은 하나만 두고 에이전트를 바꾸면 attach만 갈아 끼운다.
 - 에이전트 목록 순서는 상태와 상관없이 고정한다. 상태 순으로 줄을 세우면 상태가 바뀔 때마다 줄이 움직여서 버벅여 보였다.
+- git을 다시 읽는 것(바뀐 파일, 파일 목록, 깃 그래프)은 그 저장소에서 일하는 에이전트의 상태가 바뀔 때만, 1.5초에 한 번으로 모아서 한다.
+  큰 저장소(Sun-Onboarding)는 한 번에 바뀐 파일 70ms, 깃 그래프 600개 130ms, 파일 목록 40ms가 든다.
+  뒤에서 도는 일의 비용: `GGL_COST_REPO=<저장소> cargo test --release measures_background_costs -- --ignored --nocapture`
 - 앱: `cd office-tauri && npx tauri build --bundles app` → `src-tauri/target/release/bundle/macos/ggl office.app`
 - 클래스 이름을 상태나 색 이름으로 지을 때는 앞말을 붙인다 (`t-shell`). `.shell` 같은 이름이 다른 규칙과 겹쳐서
   그래프 이름표가 화면 높이만큼 커진 적이 있다 (가짜 데이터에는 안 나오고 실제 앱에서만 나왔다).
