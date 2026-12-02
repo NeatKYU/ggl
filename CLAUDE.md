@@ -30,15 +30,20 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 바꾸려는 것 | 먼저 읽을 파일 |
 |---|---|
 | herdr에 묻고 보내는 것 (목록, 구독, 키, 화면, 시작), herdr에서 보기 (herdr를 띄운 터미널 앱을 앞으로) | `office-tauri/src-tauri/src/herdr.rs` |
-| 에이전트 대화창: `herdr agent attach <창>`을 가짜 터미널(PTY)에서 돌려 화면으로 보낸다. 탭을 닫으면 attach만 끝난다 | `office-tauri/src-tauri/src/term.rs`, `office-tauri/src/AgentTerminal.tsx` (xterm.js + WebGL, 처음 열 때만 불러옴) |
+| 에이전트 대화창: `herdr agent attach <창>`을 가짜 터미널(PTY)에서 돌려 화면으로 보낸다. 탭을 닫으면 attach만 끝난다. 대화창이 열려 있으면 창 어디에 파일을 끌어 놓아도 경로를 괄호 붙여넣기로 보낸다 (Claude가 그림을 [Image #N]으로) | `office-tauri/src-tauri/src/term.rs`, `office-tauri/src/AgentTerminal.tsx` (xterm.js + WebGL, 처음 열 때만 불러옴) |
 | 에이전트 목록 (도우미를 띄운 팀장, 혼자 일하는 에이전트, 퇴근 명부). Rust 이름은 아직 Office·Room·Desk | `office-tauri/src-tauri/src/office.rs` |
 | 에이전트 메모리 | `office-tauri/src-tauri/src/payroll.rs` |
 | 퇴근·깨우기·종료 (`~/Library/Application Support/com.neatkyu.ggl.office/sleepers.json`) | `office-tauri/src-tauri/src/sleep.rs` |
 | 에이전트가 하는 일 (시킨 일, 답, 도구 사용, 도우미). 대화 기록을 따라 읽는다: 처음엔 끝 4MB, 그 뒤로는 새 줄만 | `office-tauri/src-tauri/src/activity.rs` |
 | 바뀐 파일, 깃 그래프, 커밋 내용 (레인 배치는 egui 앱 `src/graph.rs`를 그대로 복사) | `office-tauri/src-tauri/src/git.rs`, `graph.rs` |
 | 화면 뼈대 (아이콘 줄, 옆 패널, 탭, 상태 줄, 단축키, 미리보기 주소 값) | `office-tauri/src/App.tsx` |
-| 에이전트 목록, 상태 점 (herdr와 같은 색, 일하면 맥박), 줄 끝 … 메뉴 | `office-tauri/src/agents.tsx` |
-| 에이전트 탭 (머리, 그래프 켜고 끄기, 대화창). 그래프는 나 ─ 에이전트 ─ 도우미, 코드·터미널·웹·도구, 오가는 점 | `office-tauri/src/AgentGraph.tsx` |
+| 에이전트 목록 (프로젝트 폴더 아래 파일 트리처럼, 끌어서 순서 바꾸기 → localStorage `ggl.agentOrder`), 상태 점, 줄 끝 … 메뉴 | `office-tauri/src/agents.tsx` |
+| 에이전트 동그라미 (안쪽 = 종류 공식 아이콘, 링 색 = 상태, 일하면 호가 돈다, 나 필요면 빛이 퍼진다) | `office-tauri/src/agentNode.tsx`, 아이콘은 `brandIcons.tsx` (lobe-icons, MIT) |
+| 에이전트 탭 (머리, 그래프 켜고 끄기, 대화창). 그래프는 나 ─ 에이전트 ─ 오른쪽 줄(도우미, 코드·터미널·웹·도구), 오가는 점 | `office-tauri/src/AgentGraph.tsx` |
+| 에이전트 지도 (⌃⇧A): 프로젝트마다 테두리 친 칸, 모든 것은 칸 안에서. 칸 왼쪽 아래 저장소 동그라미 → 이름표 아래 가로줄 → 에이전트로 곧게 올라가는 선 (일하면 점이 오간다), 동그라미 위 말풍선에 하는 일. 끌어서 움직이기, ⌘+휠·오므리기·단추로 확대. 칸은 여러 너비로 놓아 보고 화면에 가장 크게 들어가는 배치를 고른다 | `office-tauri/src/AgentsMap.tsx` |
+| 설정 탭 (⌘,, 아이콘 줄 톱니): 테마, 움직임(켜기·초당 횟수), 그래프, herdr 봤음 알리기, 목록 순서 초기화, 대화창 글자 크기·휠 줄 수, 편집기 | `office-tauri/src/SettingsView.tsx`, 값은 `settings.ts` (localStorage `ggl.settings`) |
+| 탭 줄 + : 새 터미널 (ggl 안에서 그 폴더의 로그인 셸, `term.rs`의 `Target::Shell`), 새 Claude·Codex (herdr `tab.create` + `agent.start`, herdr 화면은 그대로) | `office-tauri/src/App.tsx`의 `AddMenu`, `herdr.rs`의 `new_tab` |
+| 그래프 공용 부품 (곡선, 오가는 점) | `office-tauri/src/graphParts.tsx` |
 | 움직이는 것 (그래프 점, 맥박)을 한꺼번에 옮기는 타이머 하나 | `office-tauri/src/ticker.ts` |
 | 마우스를 올리면 뜨는 말풍선 (title이 있는 요소면 다 된다) | `office-tauri/src/tips.tsx` |
 | 실제 앱 안에서 재는 자가 시험 (대화창 입력, 화면 끊김, 에이전트 바꾸기) | `office-tauri/src/selftest.ts` (`selftest` 값을 줄 때만 불러옴) |
@@ -69,33 +74,54 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --user-data-dir=<임시 폴더>
   --window-size=1440,900 --force-device-scale-factor=2 --virtual-time-budget=5000 --screenshot=out.png
   "http://localhost:1420/?pick=w1:p1&theme=dark"`.
-  주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `view=agents|files`,
+  주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `map=1`(에이전트 지도), `view=agents|files`,
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
   `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `theme=light|dark`.
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/ggl office.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
   화면이 잠겨 있거나 창이 가려져 있으면 WebKit이 그리지 않아서 하얗게 찍힌다.
-- 자가 시험 (사용자 화면을 누르지 않고 실제 앱 안에서 잰다): `open --env "GGL_OFFICE_OPEN=<값>&selftest=<종류>&log=<임시 폴더의 파일>" "…/ggl office.app"`
+- 사용자 화면을 가리지 않는다: 시험용으로 앱을 켤 때는 `open -g`(뒤에서 켜기)로, 창을 앞으로 가져오는(`activate`) 시험이나 측정은 하지 않는다.
+  창이 앞에 있어야만 되는 측정(창 앞에서 CPU 재기, 진짜 키 보내기)은 사용자에게 먼저 묻는다.
+- 자가 시험 (사용자 화면을 누르지 않고 실제 앱 안에서 잰다): `open -g --env "GGL_OFFICE_OPEN=<값>&selftest=<종류>&log=<임시 폴더의 파일>" "…/ggl office.app"`
   - `type`: 열린 대화창에 글자를 넣고 화면에 나오기까지 (`pick=<버려도 되는 에이전트 창>&agentGraph=off`와 함께)
   - `keys`: 밖에서 진짜 키를 보낼 때 입력기 이벤트 순서와 보낸 글자를 적는다. 키는 ggl 프로세스에만 보낸다
     (`CGEvent.postToPid`, 다른 앱으로 안 감). 이때 ggl이 앞에 있어야 해서 잠깐 앞으로 가져왔다가 iTerm을 돌려 놓는다
   - `jank`: 지금 화면 20초 동안 그림 간격과 목록 바뀜 알림 수, `switch`: 에이전트를 차례로 누르고 상태 알림을 보낼 때 가장 긴 멈춤
+  - `drop`: Tauri가 파일을 떨어뜨렸을 때 보내는 알림을 창 왼쪽 위 구석으로 흉내 내서 (`file=<그림 경로>`, `pick=<버려도 되는 Claude 창>`) 입력창에 `[Image #N]`이 들어가는지
+  - `order`: 목록 첫 줄을 끌어 둘째 줄 뒤에 놓고, 순서가 바뀌고 저장되는지 본 뒤 원래 순서로 되돌린다
+  - `map`: 에이전트 지도를 열고 칸끼리·이름표끼리 겹치는 곳, 처음에 가려지거나 밖으로 나간 칸을 센다. 끌기·⌘+휠·맞춤 뒤 화면 이동 값도 적는다
+  - `shiftenter`: 대화창에 글자 · Shift+Enter · 숫자를 넣고 그려진 입력칸과 커서 줄을 적는다
+  - `wheel`: 트랙패드처럼 작은 휠 이벤트 60번(240px)을 보내고 herdr로 나간 휠 신호 수를 센다
+  - `newtab`: 탭 줄 + → 새 터미널을 눌러 셸 화면이 오는지 본다
+  - `count`: 켠 뒤 14초부터 30초 동안 그래프 점을 실제로 옮긴 장면 수 (CPU를 잴 때 점이 정말 움직였는지 확인).
+    `fps=<N>`으로 움직임 횟수를 바꿔 잴 수 있다. 창이 가려지면 WebKit이 그리지 않으니 ggl을 맨 앞에 두고 잰다.
 - 대화창 글자 입력은 xterm에 맡기지 않는다 (`AgentTerminal.tsx`의 `handleTextInput`). 이 WebKit에서 macOS 한글 입력기는
   조합 이벤트 없이 앞 글자를 바꿔 끼우는데 (`insertText "ㅁ"` → `insertReplacementText "뮤"`), xterm은 바꿔 끼우기를 버려서
   모음과 받침이 사라졌다. 숨은 입력칸의 글을 앞과 비교해서 지우개(DEL) + 새 글로 보낸다. 글자를 만드는 키는 xterm이 손대지 않는다.
 - herdr는 터미널 하나에 attach를 하나만 받는다 ("already has an attached client"). 대화창 화면은 하나만 두고 에이전트를 바꾸면 attach만 갈아 끼운다.
 - 에이전트 목록 순서는 상태와 상관없이 고정한다. 상태 순으로 줄을 세우면 상태가 바뀔 때마다 줄이 움직여서 버벅여 보였다.
+  사용자가 끌어서 바꾼 순서만 따르고, 새 에이전트는 그 묶음 맨 아래에 붙는다 (일을 시켰다고 위로 올라오지 않는다). 지도도 같은 순서.
+- herdr의 끝남(done)은 "안 읽음"이다. herdr는 그 창에 포커스가 갈 때만 지우고(`agent.focus` → `mark_active_tab_seen`),
+  따로 "봤음" API는 없다 (herdr 0.9.1 소스). 그래서 ggl 창이 앞에 있고 끝난 에이전트 탭을 보고 있으면 `seen` 명령으로
+  `agent.focus`를 보낸다. 대신 herdr 화면도 그 창으로 옮겨 간다. 일을 다시 시키면(상태가 idle이 아니게 되면) herdr가 알아서 봤음으로 친다.
+- `herdr agent attach`는 에이전트가 떠 있는 창에만 붙는다 (셸만 있으면 `agent_not_found`). 그래서 새 터미널은 herdr 창이 아니라 ggl의 셸이다.
+- 대화창 스크롤: xterm은 휠 이벤트 하나에 (얼마나 굴렸든) 휠 신호를 하나만 보내고 herdr는 한 칸에 3줄을 넘겨서 튀었다.
+  `AgentTerminal.tsx`의 `smoothWheel`이 쓸어 넘긴 거리를 모아 (설정의 휠 줄 수 × 줄 높이)마다 한 칸씩 보낸다. 화면은 16ms마다 모아 보낸다 (`term.rs` BATCH).
+- 앱을 `open -g`로 뒤에서 켜면 WebKit이 타이머를 크게 늦춘다. 자가 시험의 `sleep`이 몇 배 길어지니 결과를 기다릴 때는 기록 파일을 조금씩 확인한다.
+- herdr attach에 키를 보낼 때 PTY 크기가 0이면 attach가 바로 끝나 EIO가 난다. 시험 스크립트도 TIOCSWINSZ로 크기를 먼저 준다.
 - git을 다시 읽는 것(바뀐 파일, 파일 목록, 깃 그래프)은 그 저장소에서 일하는 에이전트의 상태가 바뀔 때만, 1.5초에 한 번으로 모아서 한다.
   큰 저장소(Sun-Onboarding)는 한 번에 바뀐 파일 70ms, 깃 그래프 600개 130ms, 파일 목록 40ms가 든다.
   뒤에서 도는 일의 비용: `GGL_COST_REPO=<저장소> cargo test --release measures_background_costs -- --ignored --nocapture`
 - 앱: `cd office-tauri && npx tauri build --bundles app` → `src-tauri/target/release/bundle/macos/ggl office.app`
 - 클래스 이름을 상태나 색 이름으로 지을 때는 앞말을 붙인다 (`t-shell`). `.shell` 같은 이름이 다른 규칙과 겹쳐서
   그래프 이름표가 화면 높이만큼 커진 적이 있다 (가짜 데이터에는 안 나오고 실제 앱에서만 나왔다).
-- 움직임은 CSS 애니메이션 말고 `ticker.ts`의 타이머 하나로 한꺼번에 옮긴다 (창이 앞이면 초당 8번, 뒤면 그 1/3, 가리면 멈춤).
+- 움직임은 CSS 애니메이션 말고 `ticker.ts`의 타이머 하나(requestAnimationFrame)로 한꺼번에 옮긴다
+  (창이 앞이면 초당 30번, 뒤면 10번, 가리면 멈춤. 초당 8번은 끊겨 보인다고 해서 2026-12-02에 30번으로 올렸다).
   이 WebKit은 CSS 애니메이션도 초당 60번 스타일과 레이어를 다시 계산해서 점 몇 개에 CPU를 20% 넘게 썼다.
   한 번 옮길 때마다 창 전체(대화창까지)를 다시 합성하므로, 초당 12번에 대화창까지 열면 15% 가까이 썼다.
-- 상태 색은 herdr와 같다 (herdr 소스 `src/client/shell.rs`의 `status_color`): 일함 노랑, 허락 빨강, 끝남 청록,
-  쉼 초록 빈 동그라미, 모름 회색. 밝은 테마는 catppuccin latte, 어두운 테마는 mocha 값 (`app.css`의 `--st-*`).
+- 상태 색은 herdr와 같다 (herdr 소스 `src/client/shell.rs`의 `status_color`): 일함 노랑, 허락 빨강, 끝남 청록, 모름 회색.
+  쉼만 herdr의 초록 대신 회색 빈 동그라미 (일하는 중·끝남과 갈리게, 2026-12-02). 일함과 끝남(안 읽음)은 맥박이 뛴다.
+  밝은 테마는 catppuccin latte, 어두운 테마는 mocha 값 (`app.css`의 `--st-*`).
 - 2026-12-01 기준 (밝은 테마, 한 화면): 앱 4.3MB, 메모리 약 105MB (앱 26 + 웹뷰 79), 60초 평균 CPU 0.3%
 - 편집기를 넣은 뒤: 앱 4.7MB. 사무실만 볼 때 약 103MB (편집기 코드는 처음 열 때만 읽는다).
   Sun-Onboarding의 Dart 파일을 열면 웹뷰 +39MB, Dart 언어 서버 0.7~1.0GB (처음 분석 약 15초, 그 뒤 자동완성 0.1~0.9초).
@@ -107,6 +133,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 - 2026-12-02 입력 고친 뒤 (자가 시험): 친 글자가 화면에 나오기까지 중간 24ms · 최대 62ms (전에는 56 · 160ms).
   에이전트를 바꿀 때 가장 긴 멈춤 20~29ms, 대화창 글자 약 63ms (전에는 40~113ms, 100~450ms).
   가만히 있거나 상태 알림이 올 때 그림 간격 최대 20~30ms (끊김 없음).
+- 2026-12-02 그래프 점의 초당 횟수별 CPU (계속 바쁜 에이전트 탭, 그래프 끔 기준 9~12%에 더해지는 값, 점 2개):
+  초당 8번 +0~1%, 15번 +2.5%, 30번 +7%, 60번(실제 50번) +9%. 대부분 WebContent와 앱(레이어 반영) 몫.
 
 ## 규칙
 
