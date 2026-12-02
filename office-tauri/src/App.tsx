@@ -8,7 +8,7 @@ import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
 import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
-import { alwaysMove, stopMotion } from "./ticker";
+import { alwaysMove, setFps, stopMotion } from "./ticker";
 import { Tips } from "./tips";
 import {
   Branch,
@@ -319,6 +319,7 @@ export default function App() {
       if (v === "agents" || v === "files") setView(v);
       if (q.get("motion") === "off") stopMotion();
       if (q.get("motion") === "always") alwaysMove();
+      if (q.get("fps")) setFps(Number(q.get("fps")));
       const test = q.get("selftest");
       if (test) import("./selftest").then((m) => m.run(test, q.get("log") ?? "/tmp/ggl-selftest.log"));
     })();
