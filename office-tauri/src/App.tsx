@@ -65,6 +65,16 @@ function remember(key: string, value: string) {
   }
 }
 
+/** 사용자가 + 로 더한 프로젝트 (깃 그래프·파일 목록에서 고를 수 있다). 에이전트가 일하는 곳은 따로 저절로 들어간다. */
+function savedProjects(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem("ggl.projects") ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function savedRoot(): string | null {
   if (query.get("root")) return query.get("root");
   try {
@@ -128,6 +138,9 @@ export default function App() {
   const [editorWanted, setEditorWanted] = useState(false);
   const [root, setRootState] = useState<string | null>(savedRoot);
   const [roots, setRoots] = useState<string[]>([]);
+  const [projects, setProjects] = useState<string[]>(savedProjects);
+  /** 고를 수 있는 저장소: 에이전트가 일하는 곳 + 더한 프로젝트 */
+  const allRoots = [...new Set([...roots, ...projects])];
   const [files, setFiles] = useState<string[] | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [quick, setQuick] = useState(false);
@@ -261,10 +274,26 @@ export default function App() {
   const openGit = (r: string) => addTab({ key: `git:${r}`, kind: "git", root: r });
   const toggleMap = () => (activeTab?.kind === "map" ? closeTab("map") : addTab({ key: "map", kind: "map" }));
   const openSettings = () => addTab({ key: "settings", kind: "settings" });
+  const saveProjects = (ps: string[]) => {
+    setProjects(ps);
+    remember("ggl.projects", JSON.stringify(ps));
+  };
+  /** 폴더 고르기 창으로 프로젝트를 더하고 `then`으로 연다 */
+  const addProject = async (then: (r: string) => void) => {
+    try {
+      const r = await call<string | null>("pick_project", { start: root ?? undefined });
+      if (!r) return;
+      if (!projects.includes(r)) saveProjects([...projects, r]);
+      then(r);
+      say(`${base(r)} 프로젝트를 더했어요`);
+    } catch (e) {
+      say(String(e));
+    }
+  };
   const toggleGit = () => {
     if (activeTab?.kind === "git") return closeTab(activeTab.key);
     if (root) openGit(root);
-    else say("저장소를 먼저 골라 주세요");
+    else addProject(openGit);
   };
   const removeTab = (key: string) => {
     const ts = tabsRef.current;
@@ -560,8 +589,9 @@ export default function App() {
           ) : root ? (
             <FilesPanel
               root={root}
-              roots={roots}
+              roots={allRoots}
               onRoot={setRoot}
+              onAdd={() => addProject(setRoot)}
               files={files}
               project={project}
               active={activeTab?.kind === "file" && activeTab.file.root === root && !activeTab.file.rev ? activeTab.file.path : null}
@@ -570,7 +600,12 @@ export default function App() {
               onRefresh={() => setStamp((n) => n + 1)}
             />
           ) : (
-            <p className="notice">에이전트가 일하는 저장소가 아직 없어요</p>
+            <div className="notice">
+              <p>에이전트가 일하는 저장소가 아직 없어요</p>
+              <button type="button" className="set-btn" onClick={() => addProject(setRoot)}>
+                <FolderPlus size={14} /> 프로젝트 추가
+              </button>
+            </div>
           )}
         </aside>
       )}
@@ -700,6 +735,10 @@ export default function App() {
               onEditor={(p) => ws.current?.setEditor(p)}
               onResetOrder={resetAgentOrder}
               herdrError={office.error ?? null}
+              projects={projects}
+              agentRoots={roots}
+              onAddProject={() => addProject(setRoot)}
+              onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
               agents={agents}
               sleepers={office.sleepers}
               onOpen={(id) => openAgent(id, true)}
@@ -720,11 +759,17 @@ export default function App() {
             <GitGraph
               key={activeTab.key}
               root={activeTab.root}
-              roots={roots}
+              roots={allRoots}
               onRoot={(r) => {
                 closeTab(activeTab.key);
                 openGit(r);
               }}
+              onAdd={() =>
+                addProject((r) => {
+                  closeTab(activeTab.key);
+                  openGit(r);
+                })
+              }
               onOpenFile={openFile}
               stamp={stamp}
             />

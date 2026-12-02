@@ -2,10 +2,12 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { IconButton } from "./agents";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
-import { ChevronDown, ChevronRight, Folder, Refresh, Search } from "./icons";
+import { ChevronDown, ChevronRight, Folder, FolderPlus, Refresh, Search } from "./icons";
 import type { Changed, Project } from "./types";
 
 export const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+/** 저장소 고르기 목록 끝의 "프로젝트 추가" 항목 값 */
+export const ADD_PROJECT = "\u0000add";
 
 /** 빠른 열기 점수: 글자가 차례로 들어 있어야 하고, 이어지거나 파일 이름·단어 앞에서 맞으면 더 높다 */
 function score(path: string, q: string): number {
@@ -101,6 +103,8 @@ type TreeProps = {
   root: string;
   roots: string[];
   onRoot: (root: string) => void;
+  /** 프로젝트 추가 (폴더 고르기 창) */
+  onAdd: () => void;
   files: string[] | null;
   project: Project | null;
   /** 지금 편집기에서 보고 있는 이 저장소 안의 파일 */
@@ -149,14 +153,22 @@ export function FilesPanel(props: TreeProps) {
       <header className="pane-head">
         <label className="root-pick" title="저장소">
           <Folder size={13} />
-          <select value={root} onChange={(e) => onRoot(e.target.value)} aria-label="저장소">
+          <select
+            value={root}
+            onChange={(e) => (e.target.value === ADD_PROJECT ? props.onAdd() : onRoot(e.target.value))}
+            aria-label="저장소"
+          >
             {[...new Set([root, ...roots])].map((r) => (
               <option key={r} value={r}>
                 {base(r)}
               </option>
             ))}
+            <option value={ADD_PROJECT}>＋ 프로젝트 추가…</option>
           </select>
         </label>
+        <IconButton label="프로젝트 추가 (폴더를 골라 이 목록에 더해요)" onClick={props.onAdd}>
+          <FolderPlus size={14} />
+        </IconButton>
         <span className="grow" />
         <IconButton label="파일 찾기 (⌘P)" onClick={props.onQuick}>
           <Search size={15} />

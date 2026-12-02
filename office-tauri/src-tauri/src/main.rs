@@ -8,6 +8,7 @@ mod herdr;
 mod lsp;
 mod office;
 mod payroll;
+mod pick;
 mod sleep;
 mod term;
 
@@ -83,6 +84,25 @@ async fn new_tab(cwd: Option<String>, agent: Option<String>, args: Option<Vec<St
             None => format!("{name} · 터미널"),
         };
         herdr::new_tab(&cwd, &label, kind, &args.unwrap_or_default())
+    })
+    .await
+}
+
+/// 프로젝트 추가: 폴더 고르기 창을 띄우고 고른 폴더의 저장소 맨 위 폴더를 돌려준다.
+/// 그만두면 None, git 저장소가 아니면 에러.
+#[tauri::command]
+async fn pick_project(app: AppHandle, start: Option<String>) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(pick::folder(start.as_deref()));
+    })
+    .map_err(|e| e.to_string())?;
+    blocking(move || {
+        let Some(folder) = rx.recv().map_err(|e| e.to_string())? else { return Ok(None) };
+        match files::roots(&[folder.clone()]).into_iter().next() {
+            Some(root) => Ok(Some(root)),
+            None => Err(format!("git 저장소가 아니에요: {folder}")),
+        }
     })
     .await
 }
@@ -457,6 +477,7 @@ fn main() {
             seen,
             new_tab,
             forget_sleeper,
+            pick_project,
             sleep_agents,
             end_agent,
             wake,

@@ -18,6 +18,11 @@ type Props = {
   onEditor: (p: Partial<EditorPrefs>) => void;
   onResetOrder: () => void;
   herdrError: string | null;
+  /** 사용자가 더한 프로젝트와 에이전트가 일하는 저장소 */
+  projects: string[];
+  agentRoots: string[];
+  onAddProject: () => void;
+  onRemoveProject: (root: string) => void;
   /** 에이전트 세션 */
   agents: Agent[];
   sleepers: Sleeper[];
@@ -158,6 +163,30 @@ export default function SettingsView(props: Props) {
           <Row title="herdr" desc={props.herdrError ?? "연결됨"}>
             <span className={`set-dot ${props.herdrError ? "bad" : "good"}`} />
           </Row>
+        </section>
+
+        <section className="set-card">
+          <h2>프로젝트</h2>
+          <Row title="프로젝트 추가" desc="폴더를 고르면 깃 그래프와 파일 목록의 저장소 고르기에 들어가요. 에이전트가 일하는 저장소는 저절로 들어가요">
+            <button type="button" className="set-btn" onClick={props.onAddProject}>
+              <FolderPlus size={14} /> 추가
+            </button>
+          </Row>
+          {props.projects.map((r) => (
+            <div key={r} className="set-sess">
+              <Folder size={16} />
+              <span className="set-sess-text">
+                <b>{r.slice(r.lastIndexOf("/") + 1)}</b>
+                <small title={r}>{r}</small>
+              </span>
+              <span className="set-sess-btns">
+                {props.agentRoots.includes(r) && <small className="set-tag">에이전트도 일해요</small>}
+                <button type="button" className="set-btn" onClick={() => props.onRemoveProject(r)} title="목록에서만 빼요. 폴더는 그대로예요">
+                  빼기
+                </button>
+              </span>
+            </div>
+          ))}
         </section>
 
         <section className="set-card">

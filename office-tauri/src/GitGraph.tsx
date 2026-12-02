@@ -3,9 +3,9 @@
 // 보이는 줄 근처만 그린다 (커밋이 수천 개여도 가볍게).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ago, IconButton } from "./agents";
-import { ChangedRow } from "./files";
+import { ADD_PROJECT, ChangedRow } from "./files";
 import { call } from "./bridge";
-import { Branch, Folder, GitGraph as GitIcon, Refresh } from "./icons";
+import { Branch, Folder, FolderPlus, GitGraph as GitIcon, Refresh } from "./icons";
 import type { CommitInfo, FileRef, Graph, GraphRow, Project } from "./types";
 
 const ROW = 30;
@@ -20,6 +20,8 @@ type Props = {
   root: string;
   roots: string[];
   onRoot: (root: string) => void;
+  /** 프로젝트 추가 (폴더 고르기 창) */
+  onAdd: () => void;
   onOpenFile: (f: FileRef) => void;
   /** 바뀌면 다시 읽는다 (저장, 에이전트 상태 변화) */
   stamp: number;
@@ -41,7 +43,8 @@ function Refs({ row }: { row: GraphRow }) {
   );
 }
 
-export default function GitGraph({ root, roots, onRoot, onOpenFile, stamp }: Props) {
+export default function GitGraph(props: Props) {
+  const { root, roots, onRoot, onOpenFile, stamp } = props;
   const [graph, setGraph] = useState<Graph | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [limit, setLimit] = useState(LIMIT);
@@ -127,14 +130,22 @@ export default function GitGraph({ root, roots, onRoot, onOpenFile, stamp }: Pro
         <GitIcon size={16} />
         <label className="gg-root" title="저장소">
           <Folder size={13} />
-          <select value={root} onChange={(e) => onRoot(e.target.value)} aria-label="저장소">
+          <select
+            value={root}
+            onChange={(e) => (e.target.value === ADD_PROJECT ? props.onAdd() : onRoot(e.target.value))}
+            aria-label="저장소"
+          >
             {[...new Set([root, ...roots])].map((r) => (
               <option key={r} value={r}>
                 {base(r)}
               </option>
             ))}
+            <option value={ADD_PROJECT}>＋ 프로젝트 추가…</option>
           </select>
         </label>
+        <IconButton label="프로젝트 추가 (폴더를 골라 이 목록에 더해요)" onClick={props.onAdd}>
+          <FolderPlus size={15} />
+        </IconButton>
         {graph && (
           <span className="chip" title="지금 브랜치">
             <Branch size={12} /> {graph.branch}
