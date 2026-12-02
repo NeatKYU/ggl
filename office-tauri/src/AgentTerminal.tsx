@@ -155,6 +155,41 @@ export function shellQuote(path: string): string {
   return path.replace(/([\s\\'"()&;|<>$`!*?[\]{}#~])/g, "\\$1");
 }
 
+/** herdr가 휠 한 칸에 넘기는 줄 수 (herdr 설정 기본값) */
+const HERDR_WHEEL_LINES = 3;
+
+/**
+ * 휠·트랙패드 스크롤을 herdr에 보낸다. xterm은 휠 이벤트 하나에 (얼마나 굴렸든) 휠 한 칸 신호를 하나만 보내고,
+ * herdr는 한 칸에 3줄을 넘겨서, 트랙패드로 조금만 쓸어도 3줄씩 튀고 세게 쓸면 오히려 덜 움직였다.
+ * 쓸어 넘긴 거리를 모아서 3줄 높이가 될 때마다 한 칸씩 보낸다 (손가락과 화면이 같은 거리만큼 움직인다).
+ * 프로그램이 마우스를 받지 않을 때(셸 등)는 xterm에 맡긴다.
+ */
+function smoothWheel(t: Terminal, el: HTMLElement, send: (d: string) => void): () => void {
+  let acc = 0;
+  t.attachCustomWheelEventHandler((ev) => {
+    if (t.modes.mouseTrackingMode === "none") return true;
+    ev.preventDefault();
+    const cell = el.clientHeight / Math.max(1, t.rows);
+    const px = ev.deltaMode === 1 ? ev.deltaY * cell : ev.deltaMode === 2 ? ev.deltaY * el.clientHeight : ev.deltaY;
+    // 방향이 바뀌면 모아 둔 것을 버린다
+    if (Math.sign(px) !== Math.sign(acc)) acc = 0;
+    acc += px;
+    const step = cell * HERDR_WHEEL_LINES;
+    let n = Math.trunc(acc / step);
+    if (n === 0) return false;
+    acc -= n * step;
+    n = Math.max(-8, Math.min(8, n));
+    const r = el.getBoundingClientRect();
+    const col = Math.max(1, Math.min(t.cols, Math.floor(((ev.clientX - r.left) / r.width) * t.cols) + 1));
+    const row = Math.max(1, Math.min(t.rows, Math.floor(((ev.clientY - r.top) / r.height) * t.rows) + 1));
+    // SGR 마우스 형식 (herdr가 켠 1006): 64 = 위로, 65 = 아래로
+    const report = `\x1b[<${n < 0 ? 64 : 65};${col};${row}M`;
+    send(report.repeat(Math.abs(n)));
+    return false;
+  });
+  return () => t.attachCustomWheelEventHandler(() => true);
+}
+
 /** 지금 열린 대화창 (자가 시험이 쓴다). paste는 파일을 떨어뜨렸을 때와 같은 길로 경로를 보낸다. */
 export const live: { term?: Terminal; paste?: (paths: string[]) => void } = {};
 
@@ -221,6 +256,7 @@ export default function AgentTerminal({ pane, dark }: Props) {
       if (a?.opened) call("term_write", { id: a.id, data: d }).catch(() => {});
     };
     const data = t.onData(send);
+    const stopWheel = smoothWheel(t, box.current!, send);
     const stopText = handleTextInput(t, (d) => {
       // 자가 시험이 보낸 글자를 셀 수 있게 알린다
       typed.forEach((f) => f(d));
@@ -272,6 +308,7 @@ export default function AgentTerminal({ pane, dark }: Props) {
     return () => {
       alive = false;
       stopDrop?.();
+      stopWheel();
       if (live.paste === paste) live.paste = undefined;
       ro.disconnect();
       data.dispose();

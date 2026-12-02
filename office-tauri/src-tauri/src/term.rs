@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-/// 화면으로 보내기 전에 글자를 모으는 시간 (초당 최대 약 30번 보낸다)
-const BATCH: Duration = Duration::from_millis(30);
+/// 화면으로 보내기 전에 글자를 모으는 시간 (화면 한 장 = 초당 최대 약 60번 보낸다).
+/// 30ms였을 때는 스크롤처럼 화면이 잇달아 바뀔 때 초당 33번으로 끊겨 보였다.
+const BATCH: Duration = Duration::from_millis(16);
 
 #[derive(Serialize, Clone)]
 pub struct Output {
