@@ -154,6 +154,17 @@ pub fn screen(pane: &str, ansi: bool) -> Result<String, String> {
     Ok(result["read"]["text"].as_str().unwrap_or_default().to_string())
 }
 
+/// herdr에 새 탭을 만들고 첫 창 id를 돌려준다. herdr 화면은 그 탭으로 옮기지 않는다 (`focus: false`).
+/// `agent`(claude, codex)를 주면 그 창에서 에이전트를 띄우고 입력을 받을 준비가 될 때까지 기다린다.
+pub fn new_tab(cwd: &str, label: &str, agent: Option<&str>) -> Result<String, String> {
+    let created = request("tab.create", json!({ "cwd": cwd, "label": label, "focus": false }))?;
+    let pane = created["root_pane"]["pane_id"].as_str().ok_or("herdr가 새 창 id를 주지 않았어요")?.to_string();
+    if let Some(kind) = agent {
+        start_agent(&pane, kind, label, &[])?;
+    }
+    Ok(pane)
+}
+
 /// 셸 프롬프트에 있는 창에서 에이전트를 띄우고, 입력을 받을 준비가 될 때까지 기다린다.
 pub fn start_agent(pane: &str, kind: &str, name: &str, args: &[&str]) -> Result<(), String> {
     let params = json!({ "pane_id": pane, "kind": kind, "name": name, "args": args, "timeout_ms": 30000 });

@@ -3,6 +3,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import AgentGraph from "./AgentGraph";
 import AgentsMap from "./AgentsMap";
+import { KindMark } from "./agentNode";
 import { AgentsPanel, agentsOf, allDesks, mb, StatusIcon, STATUS_TEXT } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
@@ -27,6 +28,8 @@ import {
   Search,
   Sparkles,
   Sun,
+  Plus,
+  Terminal,
 } from "./icons";
 import type { Activity, Agent, FileFlags, FileRef, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
 
@@ -34,6 +37,7 @@ type Theme = "light" | "dark";
 type View = "agents" | "files";
 
 const Workspace = lazy(() => import("./editor/Workspace"));
+const AgentTerminal = lazy(() => import("./AgentTerminal"));
 
 const query = new URLSearchParams(location.search);
 
@@ -72,6 +76,7 @@ function tabTitle(t: Tab): string {
   if (t.kind === "file") return base(t.file.path) + (t.file.rev ? ` @${t.file.rev.slice(0, 7)}` : "");
   if (t.kind === "agent") return t.title;
   if (t.kind === "map") return "에이전트 지도";
+  if (t.kind === "term") return t.title;
   return `깃 그래프 · ${base(t.root)}`;
 }
 
@@ -130,6 +135,8 @@ export default function App() {
   const [waking, setWaking] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string | null>(null);
+  /** 탭 줄 + 메뉴가 열렸다 (단추 자리) */
+  const [addMenu, setAddMenu] = useState<DOMRect | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   const ws = useRef<WorkspaceHandle>(null);
   const tabsRef = useRef<Tab[]>([]);
@@ -447,6 +454,25 @@ export default function App() {
   const activeAgent = activeTab?.kind === "agent" ? (agents.find((a) => a.lead.id === activeTab.id) ?? null) : null;
   const pane = activeAgent?.lead.pane;
 
+  // ── 탭 줄의 +: 폴더는 보고 있는 에이전트의 폴더, 없으면 고른 저장소, 없으면 홈.
+  //    새 터미널은 ggl 안에서 셸을 띄운다 (herdr attach는 에이전트가 떠 있는 창에만 붙는다).
+  //    새 Claude·Codex는 herdr에 새 탭을 만들어 띄우고 (herdr 화면은 그대로) 그 에이전트 탭을 연다. ──
+  const newTabCwd = activeAgent?.lead.cwd ?? root ?? null;
+  const newTab = async (agent: "claude" | "codex" | null) => {
+    setAddMenu(null);
+    if (!agent) {
+      const key = `term:${Date.now()}`;
+      addTab({ key, kind: "term", pane: key, cwd: newTabCwd ?? "", title: `${newTabCwd ? base(newTabCwd) : "~"} · 터미널` });
+      return;
+    }
+    say(`새 ${agent === "claude" ? "Claude" : "Codex"}를 herdr에 켜는 중…`);
+    try {
+      openAgent(await call<string>("new_tab", { cwd: newTabCwd, agent }), true);
+    } catch (e) {
+      say(`열지 못했어요: ${e}`);
+    }
+  };
+
   return (
     <div className={`frame${view ? "" : " no-side"}`}>
       <nav className="actbar" aria-label="화면 고르기">
@@ -519,49 +545,61 @@ export default function App() {
       )}
 
       <main className="main">
-        {tabs.length > 0 && (
-          <div className="tabs" role="tablist" aria-label="열린 탭">
-            {tabs.map((t) => {
-              const f = flags[t.key];
-              const on = t.key === active;
-              const icon =
-                t.kind === "file" ? (
-                  <FileTypeIcon path={t.file.path} size={15} />
-                ) : t.kind === "agent" ? (
-                  <Sparkles size={13} />
-                ) : t.kind === "map" ? (
-                  <Graph size={13} />
-                ) : (
-                  <GitIcon size={13} />
-                );
-              const preview = t.kind === "agent" && t.preview;
-              return (
-                <div key={t.key} className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}`} role="tab" aria-selected={on}>
-                  <button
-                    type="button"
-                    className="tab-name"
-                    onClick={() => setActive(t.key)}
-                    onDoubleClick={() => t.kind === "agent" && openAgent(t.id, true)}
-                    onAuxClick={(e) => e.button === 1 && closeTab(t.key)}
-                    title={t.kind === "file" ? `${t.file.root}/${t.file.path}` : tabTitle(t)}
-                  >
-                    {icon}
-                    {tabTitle(t)}
-                  </button>
-                  <button
-                    type="button"
-                    className={`tab-x${f?.dirty ? " dirty" : ""}`}
-                    onClick={() => closeTab(t.key)}
-                    title="닫기 (⌘W)"
-                    aria-label={`${tabTitle(t)} 닫기`}
-                  >
-                    {f?.dirty ? <i className="dirty-dot" /> : <Close size={12} />}
-                  </button>
-                </div>
+        <div className="tabs" role="tablist" aria-label="열린 탭">
+          {tabs.map((t) => {
+            const f = flags[t.key];
+            const on = t.key === active;
+            const icon =
+              t.kind === "file" ? (
+                <FileTypeIcon path={t.file.path} size={15} />
+              ) : t.kind === "agent" ? (
+                <Sparkles size={13} />
+              ) : t.kind === "map" ? (
+                <Graph size={13} />
+              ) : t.kind === "term" ? (
+                <Terminal size={13} />
+              ) : (
+                <GitIcon size={13} />
               );
-            })}
-          </div>
-        )}
+            const preview = t.kind === "agent" && t.preview;
+            return (
+              <div key={t.key} className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}`} role="tab" aria-selected={on}>
+                <button
+                  type="button"
+                  className="tab-name"
+                  onClick={() => setActive(t.key)}
+                  onDoubleClick={() => t.kind === "agent" && openAgent(t.id, true)}
+                  onAuxClick={(e) => e.button === 1 && closeTab(t.key)}
+                  title={t.kind === "file" ? `${t.file.root}/${t.file.path}` : tabTitle(t)}
+                >
+                  {icon}
+                  {tabTitle(t)}
+                </button>
+                <button
+                  type="button"
+                  className={`tab-x${f?.dirty ? " dirty" : ""}`}
+                  onClick={() => closeTab(t.key)}
+                  title="닫기 (⌘W)"
+                  aria-label={`${tabTitle(t)} 닫기`}
+                >
+                  {f?.dirty ? <i className="dirty-dot" /> : <Close size={12} />}
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className={`tab-add${addMenu ? " open" : ""}`}
+            title="새 터미널 · 새 에이전트"
+            aria-label="새 터미널 또는 새 에이전트"
+            aria-haspopup="menu"
+            aria-expanded={!!addMenu}
+            onClick={(e) => setAddMenu(addMenu ? null : e.currentTarget.getBoundingClientRect())}
+          >
+            <Plus size={15} />
+          </button>
+        </div>
+        {addMenu && <AddMenu at={addMenu} folder={newTabCwd} onPick={newTab} onClose={() => setAddMenu(null)} />}
 
         <div className="stage">
           {editorWanted && (
@@ -608,6 +646,13 @@ export default function App() {
               leaving={leaving}
               error={pane ? errors[pane] : undefined}
             />
+          )}
+          {activeTab?.kind === "term" && (
+            <div className="term-tab" key={activeTab.key}>
+              <Suspense fallback={<div className="stage-empty">터미널 여는 중…</div>}>
+                <AgentTerminal pane={activeTab.pane} cwd={activeTab.cwd} dark={theme === "dark"} />
+              </Suspense>
+            </div>
           )}
           {activeTab?.kind === "map" && (
             <AgentsMap agents={agents} activities={activities} onOpen={openAgent} selected={selected} />
@@ -697,6 +742,44 @@ function ActButton(props: { on?: boolean; label: string; onClick: () => void; ch
     >
       {props.children}
     </button>
+  );
+}
+
+/** 탭 줄 + 메뉴: 새 터미널 (ggl 안의 셸), 새 Claude·Codex (herdr 새 탭에서) */
+function AddMenu(props: {
+  at: DOMRect;
+  folder: string | null;
+  onPick: (agent: "claude" | "codex" | null) => void;
+  onClose: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: MouseEvent) => {
+      if ((e.target as Element).closest?.(".tab-add")) return;
+      if (!box.current?.contains(e.target as Node)) props.onClose();
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("mousedown", away);
+      window.removeEventListener("keydown", key);
+    };
+  }, []);
+  const where = props.folder ? base(props.folder) : "홈 폴더";
+  return (
+    <div className="menu add-menu" role="menu" ref={box} style={{ top: props.at.bottom + 4, left: Math.max(8, props.at.right - 240) }}>
+      <span className="menu-note">{where}에서 열어요</span>
+      <button type="button" role="menuitem" onClick={() => props.onPick(null)} title="ggl 안에서 셸을 띄워요. 탭을 닫으면 셸도 끝나요">
+        <Terminal size={14} /> 새 터미널
+      </button>
+      <button type="button" role="menuitem" onClick={() => props.onPick("claude")} title="herdr에 새 탭을 만들어 띄워요 (herdr 화면은 그대로)">
+        <KindMark kind="claude" size={14} /> 새 Claude
+      </button>
+      <button type="button" role="menuitem" onClick={() => props.onPick("codex")} title="herdr에 새 탭을 만들어 띄워요 (herdr 화면은 그대로)">
+        <KindMark kind="codex" size={14} /> 새 Codex
+      </button>
+    </div>
   );
 }
 

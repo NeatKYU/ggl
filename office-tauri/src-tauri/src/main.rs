@@ -64,6 +64,29 @@ async fn focus(pane: String) -> Result<(), String> {
     blocking(move || herdr::focus(&pane)).await
 }
 
+/// 새 터미널 (탭 줄의 + 단추): herdr에 새 탭을 만들고 그 창 id를 돌려준다. `agent`가 있으면 그 에이전트를 띄운다.
+/// 폴더를 안 주면 홈 폴더에서 연다.
+#[tauri::command]
+async fn new_tab(cwd: Option<String>, agent: Option<String>) -> Result<String, String> {
+    blocking(move || {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        let cwd = cwd.filter(|c| std::path::Path::new(c).is_dir()).unwrap_or(home);
+        let kind = match agent.as_deref() {
+            None => None,
+            Some(k @ ("claude" | "codex")) => Some(k),
+            Some(other) => return Err(format!("모르는 에이전트예요: {other}")),
+        };
+        let name = std::path::Path::new(&cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "~".into());
+        let label = match kind {
+            Some("claude") => format!("{name} · Claude"),
+            Some(_) => format!("{name} · Codex"),
+            None => format!("{name} · 터미널"),
+        };
+        herdr::new_tab(&cwd, &label, kind)
+    })
+    .await
+}
+
 /// ggl에서 끝난 에이전트를 열었다: herdr에도 봤다고 알려서 끝남(안 읽음)을 지운다
 #[tauri::command]
 async fn seen(pane: String) -> Result<(), String> {
@@ -71,12 +94,27 @@ async fn seen(pane: String) -> Result<(), String> {
 }
 
 /// 에이전트 대화창을 연다 (`herdr agent attach`). 글자는 "term-output", 끝나면 "term-exit"로 알린다.
+/// `cwd`를 주면 herdr에 붙는 대신 그 폴더에서 셸을 띄운다 (탭 줄 + → 새 터미널). 없는 폴더면 홈.
 #[tauri::command]
-fn term_open(app: AppHandle, terms: tauri::State<term::Terms>, id: u32, pane: String, rows: u16, cols: u16) -> Result<(), String> {
+fn term_open(
+    app: AppHandle,
+    terms: tauri::State<term::Terms>,
+    id: u32,
+    pane: String,
+    rows: u16,
+    cols: u16,
+    cwd: Option<String>,
+) -> Result<(), String> {
     let (out, end) = (app.clone(), app.clone());
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+    let dir = cwd.as_ref().map(|c| if std::path::Path::new(c).is_dir() { c.clone() } else { home.clone() });
+    let target = match &dir {
+        Some(d) => term::Target::Shell(d),
+        None => term::Target::Attach(&pane),
+    };
     terms.open(
         id,
-        &pane,
+        target,
         rows,
         cols,
         move |o| {
@@ -406,6 +444,7 @@ fn main() {
             office,
             focus,
             seen,
+            new_tab,
             sleep_agents,
             end_agent,
             wake,

@@ -80,22 +80,39 @@ fn take_text(carry: &mut Vec<u8>) -> String {
     text
 }
 
+/// 대화창에 무엇을 띄울지: herdr 에이전트 창에 붙기, 또는 ggl 안에서 셸 하나 (탭 줄 + → 새 터미널)
+pub enum Target<'a> {
+    Attach(&'a str),
+    /// 이 폴더에서 로그인 셸
+    Shell(&'a str),
+}
+
 impl Terms {
     /// `id`는 화면이 정한다 (화면이 먼저 듣기 시작해야 첫 화면을 놓치지 않는다).
     pub fn open(
         &self,
         id: u32,
-        pane: &str,
+        target: Target,
         rows: u16,
         cols: u16,
         emit: impl Fn(Output) + Send + 'static,
         ended: impl Fn(u32) + Send + 'static,
     ) -> Result<(), String> {
-        let bin = herdr_bin().ok_or("herdr를 찾지 못했어요")?;
         let (master, slave) = openpty(rows, cols)?;
-        let mut cmd = Command::new(bin);
-        cmd.args(["agent", "attach", pane])
-            .env("TERM", "xterm-256color")
+        let mut cmd = match target {
+            Target::Attach(pane) => {
+                let mut c = Command::new(herdr_bin().ok_or("herdr를 찾지 못했어요")?);
+                c.args(["agent", "attach", pane]);
+                c
+            }
+            Target::Shell(cwd) => {
+                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+                let mut c = Command::new(shell);
+                c.arg("-l").current_dir(cwd);
+                c
+            }
+        };
+        cmd.env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
             .stdin(Stdio::from(slave.try_clone().map_err(|e| e.to_string())?))
             .stdout(Stdio::from(slave.try_clone().map_err(|e| e.to_string())?))
@@ -217,6 +234,30 @@ mod tests {
     }
 
     /// 진짜 herdr 에이전트 창에 붙어 본다 (보기만 하고 키는 안 보낸다):
+    /// 탭 줄 + → 새 터미널: 폴더에서 로그인 셸을 띄우고 친 명령의 결과가 돌아온다
+    #[test]
+    fn opens_a_shell_in_a_folder() {
+        let dir = std::env::temp_dir().join("ggl-shell-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let terms = Terms::default();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let sink = seen.clone();
+        terms
+            .open(7, Target::Shell(dir.to_str().unwrap()), 24, 80, move |o| sink.lock().unwrap().push_str(&o.data), |_| {})
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        terms.write(7, "echo ggl-$((40+2)) && pwd\r").unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < until && !seen.lock().unwrap().contains("ggl-42") {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let out = seen.lock().unwrap().clone();
+        terms.close(7);
+        assert!(out.contains("ggl-42"), "셸 출력에 결과가 없어요: {out:?}");
+        assert!(out.contains(dir.to_str().unwrap()), "셸이 그 폴더에서 열리지 않았어요: {out:?}");
+    }
+
     /// `GGL_TERM_TEST_PANE=<창> cargo test attaches_to_a_real_agent -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -226,7 +267,7 @@ mod tests {
         let got = Arc::new(Mutex::new(String::new()));
         let sink = got.clone();
         let terms = Terms::default();
-        terms.open(1, &pane, 30, 90, move |o| sink.lock().unwrap().push_str(&o.data), |_| {}).unwrap();
+        terms.open(1, Target::Attach(&pane), 30, 90, move |o| sink.lock().unwrap().push_str(&o.data), |_| {}).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1500));
         let first = got.lock().unwrap().len();
         terms.resize(1, 40, 120);

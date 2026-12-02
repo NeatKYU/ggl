@@ -207,4 +207,6 @@ export type Tab =
     }
   | { key: string; kind: "git"; root: string }
   /** 에이전트 지도 (하나만) */
-  | { key: string; kind: "map" };
+  | { key: string; kind: "map" }
+  /** 탭 줄의 +로 연 터미널: ggl 안에서 그 폴더의 셸 (탭을 닫으면 셸도 끝난다) */
+  | { key: string; kind: "term"; pane: string; title: string; cwd: string };

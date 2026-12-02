@@ -320,6 +320,8 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     lsp_status: [{ lang: "dart", root: `${HOME}/dev/Sun-Onboarding`, mem_mb: 420, busy: false }],
     dev_query: "",
     term_write: null,
+    new_tab: "w1:pN",
+    seen: null,
     term_resize: null,
     term_close: null,
     end_agent: null,

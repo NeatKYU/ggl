@@ -200,9 +200,14 @@ export const typed = new Set<(data: string) => void>();
 const devKeys: string[] = [];
 if (import.meta.env.DEV) (window as unknown as { __ggl: unknown }).__ggl = { live, keys: devKeys };
 
-type Props = { pane: string; dark: boolean };
+type Props = {
+  pane: string;
+  dark: boolean;
+  /** 주면 herdr에 붙는 대신 이 폴더에서 셸을 띄운다 (탭 줄 + → 새 터미널, 빈 값이면 홈) */
+  cwd?: string;
+};
 
-export default function AgentTerminal({ pane, dark }: Props) {
+export default function AgentTerminal({ pane, dark, cwd }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   /** 지금 붙어 있는 attach. 다른 에이전트로 바꾸면 이것만 갈아 끼우고 화면(xterm, GPU)은 그대로 쓴다. */
@@ -341,7 +346,7 @@ export default function AgentTerminal({ pane, dark }: Props) {
       await listening.current;
       if (attach.current !== a) return;
       try {
-        await call("term_open", { id: a.id, pane, rows: t.rows, cols: t.cols });
+        await call("term_open", { id: a.id, pane, rows: t.rows, cols: t.cols, cwd });
         if (attach.current !== a) {
           call("term_close", { id: a.id }).catch(() => {});
           return;
@@ -363,7 +368,7 @@ export default function AgentTerminal({ pane, dark }: Props) {
       <div className="agt-screen" ref={box} />
       {state === "opening" && !error && <div className="agt-note">대화창 여는 중…</div>}
       {error && <div className="agt-note bad">대화창을 열지 못했어요: {error}</div>}
-      {state === "ended" && <div className="agt-note">에이전트가 끝났어요</div>}
+      {state === "ended" && <div className="agt-note">{cwd === undefined ? "에이전트가 끝났어요" : "셸이 끝났어요. 탭을 닫아도 돼요"}</div>}
       {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}
       {dropping && <div className="agt-drop">놓으면 대화에 붙여요 · 그림은 [Image #]로 들어가요</div>}
     </div>
