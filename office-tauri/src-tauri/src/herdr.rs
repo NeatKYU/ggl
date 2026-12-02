@@ -161,13 +161,14 @@ pub fn screen(pane: &str, ansi: bool) -> Result<String, String> {
 }
 
 /// herdr에 새 탭을 만들고 첫 창 id를 돌려준다. herdr 화면은 그 탭으로 옮기지 않는다 (`focus: false`).
-/// `agent`(claude, codex)를 주면 그 창에서 에이전트를 띄우고 입력을 받을 준비가 될 때까지 기다린다.
-pub fn new_tab(cwd: &str, label: &str, agent: Option<&str>) -> Result<String, String> {
+/// `agent`(claude, codex)를 주면 그 창에서 `args`(설정의 실행 옵션)로 에이전트를 띄우고 입력을 받을 준비가 될 때까지 기다린다.
+pub fn new_tab(cwd: &str, label: &str, agent: Option<&str>, args: &[String]) -> Result<String, String> {
     let created = request("tab.create", json!({ "cwd": cwd, "label": label, "focus": false }))?;
     let pane = created["root_pane"]["pane_id"].as_str().ok_or("herdr가 새 창 id를 주지 않았어요")?.to_string();
     if let Some(kind) = agent {
         let folder = std::path::Path::new(cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if let Err(e) = start_agent(&pane, kind, &agent_name(kind, &folder, &pane), &[]) {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        if let Err(e) = start_agent(&pane, kind, &agent_name(kind, &folder, &pane), &args) {
             // 띄우지 못했으면 만든 탭도 지운다 (빈 셸 탭이 남지 않게)
             if let Some(tab) = created["tab"]["tab_id"].as_str() {
                 let _ = request("tab.close", json!({ "tab_id": tab }));

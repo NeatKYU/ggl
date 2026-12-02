@@ -13,9 +13,52 @@ export type Settings = {
   termFontSize: number;
   /** herdr가 휠 한 칸에 넘기는 줄 수 (herdr 설정과 같게) */
   wheelLines: number;
+  /** + 단추로 새 Claude를 켤 때 권한 확인 건너뛰기 (`--dangerously-skip-permissions`) */
+  claudeBypass: boolean;
+  /** 새 Claude에 더 붙일 옵션 (셸처럼 빈칸으로 나누고 따옴표로 묶는다) */
+  claudeArgs: string;
+  /** 새 Codex를 켤 때 승인·샌드박스 건너뛰기 (`--dangerously-bypass-approvals-and-sandbox`) */
+  codexBypass: boolean;
+  codexArgs: string;
 };
 
-export const DEFAULTS: Settings = { motion: true, fps: 30, markSeen: true, termFontSize: 13, wheelLines: 3 };
+export const DEFAULTS: Settings = {
+  motion: true,
+  fps: 30,
+  markSeen: true,
+  termFontSize: 13,
+  wheelLines: 3,
+  claudeBypass: false,
+  claudeArgs: "",
+  codexBypass: false,
+  codexArgs: "",
+};
+
+export const BYPASS_FLAG = { claude: "--dangerously-skip-permissions", codex: "--dangerously-bypass-approvals-and-sandbox" };
+
+/** 셸처럼 옵션 글을 나눈다: 빈칸으로 나누고, 따옴표('…', "…") 안의 빈칸은 그대로 둔다 */
+export function splitArgs(text: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  let has = false;
+  for (const c of text) {
+    if (quote) {
+      if (c === quote) quote = null;
+      else cur += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      has = true;
+    } else if (/\s/.test(c)) {
+      if (has || cur) out.push(cur);
+      cur = "";
+      has = false;
+    } else cur += c;
+  }
+  if (has || cur) out.push(cur);
+  return out;
+}
+
 const KEY = "ggl.settings";
 
 function load(): Settings {
@@ -34,12 +77,15 @@ export function getSettings(): Settings {
   return current;
 }
 
-export function setSettings(patch: Partial<Settings>) {
+/** `save: false`면 이번 실행 동안만 바꾼다 (자가 시험이 사용자 설정을 남기지 않게) */
+export function setSettings(patch: Partial<Settings>, { save = true } = {}) {
   current = { ...current, ...patch };
-  try {
-    localStorage.setItem(KEY, JSON.stringify(current));
-  } catch {
-    // 저장할 수 없는 곳: 이번 실행 동안만
+  if (save) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(current));
+    } catch {
+      // 저장할 수 없는 곳: 이번 실행 동안만
+    }
   }
   subs.forEach((f) => f());
 }
@@ -51,4 +97,11 @@ export function onSettings(f: () => void): () => void {
 
 export function useSettings(): Settings {
   return useSyncExternalStore(onSettings, getSettings);
+}
+
+/** 새 에이전트를 켤 때 붙일 옵션 (설정에서) */
+export function launchArgs(kind: "claude" | "codex", s: Settings = current): string[] {
+  const bypass = kind === "claude" ? s.claudeBypass : s.codexBypass;
+  const extra = splitArgs(kind === "claude" ? s.claudeArgs : s.codexArgs);
+  return [...(bypass && !extra.includes(BYPASS_FLAG[kind]) ? [BYPASS_FLAG[kind]] : []), ...extra];
 }

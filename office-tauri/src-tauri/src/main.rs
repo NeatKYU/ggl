@@ -67,7 +67,7 @@ async fn focus(pane: String) -> Result<(), String> {
 /// 새 터미널 (탭 줄의 + 단추): herdr에 새 탭을 만들고 그 창 id를 돌려준다. `agent`가 있으면 그 에이전트를 띄운다.
 /// 폴더를 안 주면 홈 폴더에서 연다.
 #[tauri::command]
-async fn new_tab(cwd: Option<String>, agent: Option<String>) -> Result<String, String> {
+async fn new_tab(cwd: Option<String>, agent: Option<String>, args: Option<Vec<String>>) -> Result<String, String> {
     blocking(move || {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
         let cwd = cwd.filter(|c| std::path::Path::new(c).is_dir()).unwrap_or(home);
@@ -82,7 +82,7 @@ async fn new_tab(cwd: Option<String>, agent: Option<String>) -> Result<String, S
             Some(_) => format!("{name} · Codex"),
             None => format!("{name} · 터미널"),
         };
-        herdr::new_tab(&cwd, &label, kind)
+        herdr::new_tab(&cwd, &label, kind, &args.unwrap_or_default())
     })
     .await
 }

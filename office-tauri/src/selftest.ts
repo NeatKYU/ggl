@@ -318,8 +318,12 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     return;
   }
   if (kind === "newtab") {
-    // 탭 줄 + → 새 터미널(또는 which=claude|codex)을 눌러 보고, 새 탭의 대화창에 화면이 오는지 본다
+    // 탭 줄 + → 새 터미널(또는 which=claude|codex)을 눌러 보고, 새 탭의 대화창에 화면이 오는지 본다.
+    // bypass=1: 설정의 권한 건너뛰기를 잠깐 켜고 연다 (끝나면 되돌린다). exit=1: 에이전트를 /exit로 끄고 터미널이 남는지 본다.
     await sleep(3000);
+    const { getSettings, setSettings } = await import("./settings");
+    const before = getSettings();
+    if (q?.get("bypass") === "1") setSettings({ claudeBypass: true, codexBypass: true }, { save: false });
     document.querySelector<HTMLElement>(".tab-add")?.click();
     await sleep(300);
     const which = q?.get("which") === "claude" ? "새 Claude" : q?.get("which") === "codex" ? "새 Codex" : "새 터미널";
@@ -332,7 +336,21 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     const term = hooks.term;
     const b = term?.buffer.active;
     const lines = b ? Array.from({ length: term!.rows }, (_, y) => b.getLine(b.baseY + y)?.translateToString(true).trim() ?? "").filter(Boolean) : [];
+    setSettings({ claudeBypass: before.claudeBypass, codexBypass: before.codexBypass }, { save: false });
     await write(`  ${which} · 탭: ${document.querySelector(".tab.on .tab-name")?.textContent ?? "없음"} · 알림: ${document.querySelector(".toast")?.textContent ?? ""} · 화면 끝 ${JSON.stringify(lines.slice(-3))}`);
+    if (q?.get("exit") === "1" && term) {
+      term.input("/exit");
+      await sleep(800);
+      term.input("\r");
+      await sleep(12000);
+      const after = Array.from({ length: term.rows }, (_, y) => b!.getLine(b!.baseY + y)?.translateToString(true).trim() ?? "").filter(Boolean);
+      const head = document.querySelector(".ag-head .state")?.textContent ?? `없음 (화면: ${document.body.innerText.replace(/\s+/g, " ").slice(0, 400)})`;
+      await write(`  /exit 뒤 · 머리 상태: ${head} · 화면 끝 ${JSON.stringify(after.slice(-2))}`);
+      term.input("echo ggl-after-exit\r");
+      await sleep(3000);
+      const echo = Array.from({ length: term.rows }, (_, y) => b!.getLine(b!.baseY + y)?.translateToString(true).trim() ?? "").filter(Boolean);
+      await write(`  셸에 친 글 · 화면 끝 ${JSON.stringify(echo.slice(-2))}`);
+    }
     return;
   }
   if (kind === "switch") {

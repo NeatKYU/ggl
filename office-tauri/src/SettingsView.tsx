@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ago, KindIcon, mb, STATUS_TEXT, StatusIcon } from "./agents";
 import { FOLLOW, PALETTES } from "./editor/themes";
 import { Alarm, Folder, FolderPlus, Minus, OpenOut, Plus, Power, Zzz } from "./icons";
-import { DEFAULTS, setSettings, useSettings } from "./settings";
+import { BYPASS_FLAG, DEFAULTS, launchArgs, setSettings, useSettings } from "./settings";
 import type { Agent, Sleeper } from "./types";
 
 export type EditorPrefs = { themeId: string; font: number; wrap: boolean };
@@ -158,6 +158,13 @@ export default function SettingsView(props: Props) {
           <Row title="herdr" desc={props.herdrError ?? "연결됨"}>
             <span className={`set-dot ${props.herdrError ? "bad" : "good"}`} />
           </Row>
+        </section>
+
+        <section className="set-card">
+          <h2>에이전트 켜기</h2>
+          <p className="set-note">탭 줄의 + 로 새 Claude·Codex를 켤 때 붙이는 옵션이에요. 깨우기는 처음 켤 때의 옵션을 그대로 써요.</p>
+          <Launch kind="claude" />
+          <Launch kind="codex" />
         </section>
 
         <Sessions {...props} />
@@ -324,5 +331,51 @@ function Sessions(props: Props) {
         </div>
       ))}
     </section>
+  );
+}
+
+/** 새 Claude·Codex 실행 옵션: 권한 건너뛰기 스위치, 더 붙일 옵션, 실제로 칠 명령 미리보기 */
+function Launch({ kind }: { kind: "claude" | "codex" }) {
+  const s = useSettings();
+  const claude = kind === "claude";
+  const bypass = claude ? s.claudeBypass : s.codexBypass;
+  const extra = claude ? s.claudeArgs : s.codexArgs;
+  const [draft, setDraft] = useState(extra);
+  const command = [kind, ...launchArgs(kind, s)].join(" ");
+  const save = () => {
+    if (draft !== extra) setSettings(claude ? { claudeArgs: draft.trim() } : { codexArgs: draft.trim() });
+  };
+  return (
+    <>
+      <Row
+        title={claude ? "Claude 권한 확인 건너뛰기" : "Codex 승인·샌드박스 건너뛰기"}
+        desc={`${BYPASS_FLAG[kind]} · ${claude ? "파일 고치기와 명령을 묻지 않고 해요" : "명령을 묻지 않고 샌드박스 없이 돌려요"}`}
+      >
+        <Toggle
+          on={bypass}
+          onChange={(v) => setSettings(claude ? { claudeBypass: v } : { codexBypass: v })}
+          label={claude ? "Claude 권한 확인 건너뛰기" : "Codex 승인 건너뛰기"}
+        />
+      </Row>
+      <div className="set-row set-launch">
+        <span className="set-text">
+          <b>{claude ? "Claude" : "Codex"} 추가 옵션</b>
+          <small>빈칸으로 나눠요. 빈칸이 든 값은 따옴표로 묶어요</small>
+        </span>
+        <input
+          className="set-input"
+          value={draft}
+          spellCheck={false}
+          placeholder={claude ? "--model opus --effort high" : "-s workspace-write -a on-request"}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.currentTarget.blur(), save())}
+          aria-label={`${claude ? "Claude" : "Codex"} 추가 옵션`}
+        />
+      </div>
+      <code className="set-cmd" title="새로 켤 때 실제로 치는 명령">
+        $ {command}
+      </code>
+    </>
   );
 }

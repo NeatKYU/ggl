@@ -10,7 +10,7 @@ import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
 import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
-import { useSettings } from "./settings";
+import { launchArgs, useSettings } from "./settings";
 import SettingsView from "./SettingsView";
 import { alwaysMove, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
@@ -495,7 +495,7 @@ export default function App() {
     }
     say(`새 ${agent === "claude" ? "Claude" : "Codex"}를 herdr에 켜는 중…`);
     try {
-      openAgent(await call<string>("new_tab", { cwd: newTabCwd, agent }), true);
+      openAgent(await call<string>("new_tab", { cwd: newTabCwd, agent, args: launchArgs(agent) }), true);
     } catch (e) {
       say(`열지 못했어요: ${e}`);
     }
