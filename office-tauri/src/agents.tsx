@@ -1,6 +1,7 @@
 // 왼쪽 에이전트 목록 (herdr처럼): 프로젝트 폴더 아래에 파일 트리처럼 들여 쓴다. 순서는 상태가 바뀌어도 그대로다.
 // 줄이나 폴더를 끌어서 순서를 바꿀 수 있고, 바꾼 순서는 이 컴퓨터에 남는다 (새 에이전트는 그 묶음 맨 아래에 붙는다).
-// 상태 점의 색은 herdr와 같다 (일함 노랑, 허락 빨강, 끝남 청록, 쉼 초록 빈 동그라미). 일하는 점은 맥박이 뛴다.
+// 상태 점의 색은 herdr와 같다 (일함 노랑, 허락 빨강, 끝남 청록). 쉼만 회색 빈 동그라미 (herdr는 초록).
+// 일하는 점과 끝난(보고를 아직 안 본) 점은 맥박이 뛴다.
 // 누르면 오른쪽에 그 에이전트 탭이 열린다. 줄 끝의 … 를 누르면 메뉴 (herdr에서 보기, 퇴근, 종료).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onFrame, reducedMotion } from "./ticker";
@@ -210,7 +211,7 @@ function PulseRing() {
 export function StatusIcon({ status, small }: { status: Status; small?: boolean }) {
   return (
     <span className={`sd ${status}${small ? " sm" : ""}`} title={STATUS_TEXT[status]}>
-      {status === "working" && <PulseRing />}
+      {(status === "working" || status === "done") && <PulseRing />}
     </span>
   );
 }

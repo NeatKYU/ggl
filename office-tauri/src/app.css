@@ -29,9 +29,10 @@
   --st-done: #179299;
   --st-done-ink: #11777c;
   --st-done-soft: #dcf0f0;
-  --st-idle: #40a02b;
-  --st-idle-ink: #2f7f1f;
-  --st-idle-soft: #e5f2e0;
+  /* 쉬는 중은 herdr의 초록 대신 회색: 일하는 중·끝남과 한눈에 갈리게 */
+  --st-idle: #9ca0b0;
+  --st-idle-ink: #5c5f77;
+  --st-idle-soft: #eceef2;
   --st-unknown: #9ca0b0;
   --shell: #7656d6;
   --web: #0f8a99;
@@ -84,9 +85,9 @@
   --st-done: #94e2d5;
   --st-done-ink: #94e2d5;
   --st-done-soft: #1f3834;
-  --st-idle: #a6e3a1;
-  --st-idle-ink: #a6e3a1;
-  --st-idle-soft: #23361f;
+  --st-idle: #7f849c;
+  --st-idle-ink: #a6adc8;
+  --st-idle-soft: #2a2c33;
   --st-unknown: #6c7086;
   --shell: #b4a0ff;
   --web: #5fd0de;
@@ -264,6 +265,7 @@ svg { flex: 0 0 auto; }
 .sd.unknown { background: var(--st-unknown); transform: scale(0.6); }
 .sd.sleeping { border: 1.6px solid var(--line-2); }
 .sd-ring { position: absolute; inset: 0; border-radius: 50%; background: var(--st-work); opacity: 0; pointer-events: none; will-change: transform, opacity; }
+.sd.done .sd-ring { background: var(--st-done); }
 .state {
   display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; flex: 0 0 auto;
   background: var(--surface-2); color: var(--text-2); font-size: 11.5px; font-weight: 600; white-space: nowrap;
@@ -495,6 +497,7 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .an.idle .an-disk { stroke: var(--st-idle); }
 .an-arc { fill: none; stroke: var(--st-work); stroke-width: 2.6; stroke-linecap: round; }
 .an-ping { fill: none; stroke: var(--st-ask); stroke-width: 2; opacity: 0; }
+.an.done .an-ping { stroke: var(--st-done); }
 .an-icon { position: relative; display: grid; place-items: center; }
 .an.idle .an-icon, .an.unknown .an-icon { opacity: 0.6; }
 .an-badge {
