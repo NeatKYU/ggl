@@ -3,7 +3,7 @@
 // 도는 호와 퍼지는 빛은 공용 타이머(ticker.ts) 하나로 옮긴다. 다른 앱을 쓰는 동안은 멈춘다.
 import { useRef } from "react";
 import { ClaudeMark, CodexMark } from "./brandIcons";
-import { Sparkles } from "./icons";
+import { Bot } from "./icons";
 import { onFrame, reducedMotion } from "./ticker";
 import type { Kind, Status } from "./types";
 
@@ -40,7 +40,7 @@ function track<T extends SVGElement>(set: Set<T>, el: T | null, prev: { el: T | 
 export function KindMark({ kind, size }: { kind: Kind; size: number }) {
   if (kind === "claude") return <ClaudeMark size={size} />;
   if (kind === "codex") return <CodexMark size={size} />;
-  return <Sparkles size={size} />;
+  return <Bot size={size} />;
 }
 
 type Props = {

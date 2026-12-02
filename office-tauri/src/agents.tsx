@@ -8,18 +8,19 @@ import { onFrame, reducedMotion } from "./ticker";
 import { KindMark } from "./agentNode";
 import { FolderIcon } from "./fileIcons";
 import {
+  Alarm,
   ChevronDown,
   ChevronRight,
   Eye,
   Globe,
-  LogIn,
-  LogOut,
   More,
+  OpenOut,
   Pencil,
   Plug,
   Power,
   Sparkles,
   Terminal,
+  Zzz,
 } from "./icons";
 import type { Activity, Agent, Desk, Kind, Office, Sleeper, Status, ToolGroup, ToolUse } from "./types";
 
@@ -361,7 +362,7 @@ export function AgentsPanel(props: PanelProps) {
           onClick={() => setConfirm((c) => !c)}
           disabled={leaving.length > 0 || sleepable.length === 0}
         >
-          <LogOut size={15} />
+          <Zzz size={15} />
         </IconButton>
       </header>
 
@@ -379,7 +380,7 @@ export function AgentsPanel(props: PanelProps) {
                 onSleep(sleepable.map((d) => d.pane!));
               }}
             >
-              <LogOut size={13} /> 퇴근
+              <Zzz size={13} /> 퇴근
             </button>
             <button type="button" className="pill" onClick={() => setConfirm(false)}>
               그만두기
@@ -453,7 +454,7 @@ export function AgentsPanel(props: PanelProps) {
               aria-expanded={showSleepers}
             >
               {showSleepers ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              <LogOut size={13} />
+              <Zzz size={13} />
               <span className="group-name">퇴근</span>
               <span className="count">{office.sleepers.length}</span>
             </button>
@@ -473,7 +474,7 @@ export function AgentsPanel(props: PanelProps) {
                     onClick={() => props.onWake(s)}
                     disabled={props.waking !== null}
                   >
-                    <LogIn size={15} />
+                    <Alarm size={15} />
                   </IconButton>
                 </div>
               ))}
@@ -623,7 +624,7 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
       ) : (
         <>
           <button type="button" role="menuitem" onClick={run(() => props.onFocus(pane))}>
-            <Terminal size={14} /> herdr에서 보기
+            <OpenOut size={14} /> herdr에서 보기
           </button>
           {desk.can_sleep && (
             <button
@@ -633,7 +634,7 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
               onClick={run(() => props.onSleep([pane]))}
               title="Ctrl+C로 닫고, 퇴근 목록에서 같은 대화로 다시 깨울 수 있어요"
             >
-              <LogOut size={14} /> 퇴근시키기
+              <Zzz size={14} /> 퇴근시키기
             </button>
           )}
           <hr />

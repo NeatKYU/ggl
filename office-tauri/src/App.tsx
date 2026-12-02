@@ -15,24 +15,25 @@ import SettingsView from "./SettingsView";
 import { alwaysMove, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
 import {
+  Bot,
   Branch,
   Chip,
   Close,
-  Files,
+  FileSearch,
+  FolderPlus,
+  FolderTree,
+  Gear,
   GitGraph as GitIcon,
-  Graph,
   Hand,
   Inbox,
-  LogOut,
+  MapFold,
   Moon,
   PanelLeft,
-  Pulse,
-  Search,
-  Sparkles,
-  Sun,
-  Gear,
   Plus,
+  Pulse,
+  Sun,
   Terminal,
+  Zzz,
 } from "./icons";
 import type { Activity, Agent, FileFlags, FileRef, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
 
@@ -507,19 +508,19 @@ export default function App() {
           g
         </span>
         <ActButton on={view === "agents"} label="에이전트 (⌘⇧A)" onClick={() => showView("agents")}>
-          <Sparkles size={21} />
+          <Bot size={21} />
           {(waiting.length > 0 || reports.length > 0) && (
             <i className={`badge ${waiting.length ? "ask" : "report"}`}>{waiting.length || reports.length}</i>
           )}
         </ActButton>
         <ActButton on={activeTab?.kind === "map"} label="에이전트 지도 (⌃⇧A)" onClick={toggleMap}>
-          <Graph size={20} />
+          <MapFold size={20} />
         </ActButton>
         <ActButton on={view === "files"} label="파일 (⌘⇧E)" onClick={() => showView("files")}>
-          <Files size={20} />
+          <FolderTree size={20} />
         </ActButton>
         <ActButton label="파일 찾기 (⌘P)" onClick={openQuick}>
-          <Search size={20} />
+          <FileSearch size={20} />
         </ActButton>
         <ActButton on={activeTab?.kind === "git"} label="깃 그래프 (⌃⇧G)" onClick={toggleGit}>
           <GitIcon size={20} />
@@ -583,9 +584,9 @@ export default function App() {
               t.kind === "file" ? (
                 <FileTypeIcon path={t.file.path} size={15} />
               ) : t.kind === "agent" ? (
-                <Sparkles size={13} />
+                <Bot size={13} />
               ) : t.kind === "map" ? (
-                <Graph size={13} />
+                <MapFold size={13} />
               ) : t.kind === "term" ? (
                 <Terminal size={13} />
               ) : t.kind === "settings" ? (
@@ -756,7 +757,7 @@ export default function App() {
         </span>
         {office.sleepers.length > 0 && (
           <span className="sb-item" title="퇴근한 에이전트">
-            <LogOut size={12} /> {office.sleepers.length}
+            <Zzz size={12} /> {office.sleepers.length}
           </span>
         )}
         {project && (

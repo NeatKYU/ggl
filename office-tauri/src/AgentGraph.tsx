@@ -7,7 +7,7 @@ import { call } from "./bridge";
 import { AgentNode } from "./agentNode";
 import { currentTool, IconButton, KIND_LABEL, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
 import { type Edge, type Flow, Lines, link, linkCircles, type Tone } from "./graphParts";
-import { Code, Files, GitGraph, Globe, Graph, LogOut, Person, Plug, Sparkles, Terminal } from "./icons";
+import { Bot, Code, Diagram, FolderTree, GitGraph, Globe, OpenOut, Person, Plug, Terminal, Zzz } from "./icons";
 import type { Activity, Agent, HelperActivity, Project, Status, ToolGroup } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
@@ -83,15 +83,15 @@ export default function AgentGraph(props: Props) {
             aria-label="그래프"
             aria-pressed={graph}
           >
-            <Graph size={16} />
+            <Diagram size={16} />
           </button>
           {pane && (
             <IconButton label="herdr에서 보기 (터미널 앱을 앞으로 가져와요)" onClick={() => props.onFocus(pane)}>
-              <Terminal size={16} />
+              <OpenOut size={16} />
             </IconButton>
           )}
           <IconButton label="이 저장소의 파일 목록" onClick={() => props.onFiles(lead.cwd)}>
-            <Files size={16} />
+            <FolderTree size={16} />
           </IconButton>
           <IconButton label="이 저장소의 깃 그래프 (⌃⇧G)" onClick={() => props.onGit(lead.cwd)}>
             <GitGraph size={16} />
@@ -102,7 +102,7 @@ export default function AgentGraph(props: Props) {
               onClick={() => props.onSleep([pane])}
               disabled={props.leaving.length > 0}
             >
-              <LogOut size={16} />
+              <Zzz size={16} />
             </IconButton>
           )}
         </header>
@@ -125,7 +125,7 @@ export default function AgentGraph(props: Props) {
         </div>
       ) : (
         <div className="ag-gone">
-          <Sparkles size={28} />
+          <Bot size={28} />
         </div>
       )}
     </div>

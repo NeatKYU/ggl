@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ago, KindIcon, mb, STATUS_TEXT, StatusIcon } from "./agents";
 import { FOLLOW, PALETTES } from "./editor/themes";
-import { LogIn, LogOut, Minus, Plus, Power, Terminal } from "./icons";
+import { Alarm, Folder, FolderPlus, Minus, OpenOut, Plus, Power, Zzz } from "./icons";
 import { DEFAULTS, setSettings, useSettings } from "./settings";
 import type { Agent, Sleeper } from "./types";
 
@@ -259,7 +259,7 @@ function Sessions(props: Props) {
               </button>
               {d.pane && (
                 <button type="button" className="set-icon" title="herdr에서 보기" aria-label="herdr에서 보기" onClick={() => props.onFocus(d.pane!)}>
-                  <Terminal size={15} />
+                  <OpenOut size={15} />
                 </button>
               )}
               {!(d.can_sleep && d.pane) && <span className="set-icon-gap" aria-hidden="true" />}
@@ -272,7 +272,7 @@ function Sessions(props: Props) {
                   disabled={props.leaving.length > 0}
                   onClick={() => props.onSleep([d.pane!])}
                 >
-                  <LogOut size={15} />
+                  <Zzz size={15} />
                 </button>
               )}
               {d.pane && (
@@ -310,7 +310,7 @@ function Sessions(props: Props) {
               onClick={() => props.onWake(s)}
               title="같은 대화로 다시 열어요"
             >
-              <LogIn size={13} /> {props.waking === s.pane ? "깨우는 중…" : "깨우기"}
+              <Alarm size={13} /> {props.waking === s.pane ? "깨우는 중…" : "깨우기"}
             </button>
             <button
               type="button"

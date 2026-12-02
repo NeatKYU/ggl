@@ -44,10 +44,10 @@ export const Branch = (p: Props) => (
 /** 커밋 그래프: 세로줄 두 개와 갈라졌다 합치는 선 */
 export const GitGraph = (p: Props) => (
   <Svg {...p}>
-    <circle cx="6" cy="5" r="2" />
-    <circle cx="6" cy="19" r="2" />
-    <circle cx="18" cy="12" r="2" />
-    <path d="M6 7v10M7.6 6.2 16.4 10.8M16.4 13.2 7.6 17.8" />
+    <circle cx="6" cy="5.5" r="2.5" />
+    <circle cx="6" cy="18.5" r="2.5" />
+    <circle cx="18" cy="7.5" r="2.5" />
+    <path d="M6 8v8M18 10c0 4.6-5.5 4.6-10.2 6.6" />
   </Svg>
 );
 
@@ -141,6 +141,13 @@ export const FileIcon = (p: Props) => (
   <Svg {...p}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
     <path d="M14 3v5h5" />
+  </Svg>
+);
+
+export const FolderPlus = (p: Props) => (
+  <Svg {...p}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <path d="M12 10.5v5M9.5 13h5" />
   </Svg>
 );
 
@@ -326,5 +333,68 @@ export const Keyboard = (p: Props) => (
   <Svg {...p}>
     <rect x="2" y="6" width="20" height="12" rx="2.5" />
     <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+  </Svg>
+);
+
+// ── 뜻이 바로 보이게 고른 모양 (2026-12-02): 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 폴더 트리,
+//    파일 찾기 = 문서 + 돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표
+
+export const Bot = (p: Props) => (
+  <Svg {...p}>
+    <rect x="4" y="8" width="16" height="12" rx="3" />
+    <circle cx="12" cy="3.8" r="1.3" />
+    <path d="M12 5.1V8M9.3 13v2M14.7 13v2M2 12.5v3M22 12.5v3" />
+  </Svg>
+);
+
+export const MapFold = (p: Props) => (
+  <Svg {...p}>
+    <path d="M9 4 3.6 6.1a1 1 0 0 0-.6.9v12.2a.7.7 0 0 0 1 .6L9 17.8l6 2.4 5.4-2.1a1 1 0 0 0 .6-.9V5a.7.7 0 0 0-1-.6L15 6.4z" />
+    <path d="M9 4v13.8M15 6.4v13.8" />
+  </Svg>
+);
+
+export const Diagram = (p: Props) => (
+  <Svg {...p}>
+    <rect x="9" y="3" width="6" height="5" rx="1.3" />
+    <rect x="3" y="16" width="6" height="5" rx="1.3" />
+    <rect x="15" y="16" width="6" height="5" rx="1.3" />
+    <path d="M12 8v4M6 16v-2.5A1.5 1.5 0 0 1 7.5 12h9a1.5 1.5 0 0 1 1.5 1.5V16" />
+  </Svg>
+);
+
+export const FolderTree = (p: Props) => (
+  <Svg {...p}>
+    <path d="M13 4h2.6l1.2 1.4H20a1 1 0 0 1 1 1V9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
+    <path d="M13 14h2.6l1.2 1.4H20a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z" />
+    <path d="M4 3v12a2 2 0 0 0 2 2h6M4 7h8" />
+  </Svg>
+);
+
+export const FileSearch = (p: Props) => (
+  <Svg {...p}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5M14 3l5 5v2.5M14 3v5h5" />
+    <circle cx="15.5" cy="16" r="3.5" />
+    <path d="m18 18.5 3 3" />
+  </Svg>
+);
+
+export const Zzz = (p: Props) => (
+  <Svg {...p}>
+    <path d="M3 11h7l-7 8h7M12.5 6h5l-5 6h5M18.5 2.5h3l-3 3.5h3" />
+  </Svg>
+);
+
+export const Alarm = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="12" cy="13" r="7.5" />
+    <path d="M12 9.5V13l2.5 2M5 3.5 2.5 6M19 3.5 21.5 6M6.5 19.5 5 21.5M17.5 19.5l1.5 2" />
+  </Svg>
+);
+
+export const OpenOut = (p: Props) => (
+  <Svg {...p}>
+    <path d="M14 4h6v6M20 4l-8.5 8.5" />
+    <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
   </Svg>
 );
