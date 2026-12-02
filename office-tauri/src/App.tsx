@@ -2,6 +2,7 @@
 // 아래 상태 줄. 편집기(CodeMirror)는 파일을 처음 열 때만 불러온다.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import AgentGraph from "./AgentGraph";
+import AgentsMap from "./AgentsMap";
 import { AgentsPanel, agentsOf, allDesks, mb, StatusIcon, STATUS_TEXT } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
@@ -16,6 +17,7 @@ import {
   Close,
   Files,
   GitGraph as GitIcon,
+  Graph,
   Hand,
   Inbox,
   LogOut,
@@ -69,6 +71,7 @@ const fileKey = (f: FileRef) => `${f.root}/${f.path}${f.rev ? `@${f.rev}` : ""}`
 function tabTitle(t: Tab): string {
   if (t.kind === "file") return base(t.file.path) + (t.file.rev ? ` @${t.file.rev.slice(0, 7)}` : "");
   if (t.kind === "agent") return t.title;
+  if (t.kind === "map") return "에이전트 지도";
   return `깃 그래프 · ${base(t.root)}`;
 }
 
@@ -162,8 +165,17 @@ export default function App() {
     call("seen", { pane: viewing.pane }).catch(() => {});
   }, [viewing?.pane, viewing?.status, windowFocused]);
 
-  // 활동은 그래프에만 쓴다: 그래프를 끄면 읽지 않는다
-  const activities = useActivities(activeTab?.kind === "agent" && graphOn ? [activeTab.id] : [], agents);
+  // 에이전트 탭은 그 에이전트의 활동을, 지도는 일하거나 나를 기다리는 에이전트들의 활동을 읽는다 (말풍선)
+  const activities = useActivities(
+    activeTab?.kind === "agent" && graphOn
+      ? [activeTab.id]
+      : activeTab?.kind === "map"
+        ? agents
+            .filter((a) => a.lead.status === "blocked" || a.lead.status === "working" || a.lead.status === "quiet")
+            .map((a) => a.lead.id)
+        : [],
+    agents,
+  );
 
   const say = (text: string) => {
     setToast(text);
@@ -215,6 +227,7 @@ export default function App() {
     setActive(key);
   };
   const openGit = (r: string) => addTab({ key: `git:${r}`, kind: "git", root: r });
+  const toggleMap = () => (activeTab?.kind === "map" ? closeTab("map") : addTab({ key: "map", kind: "map" }));
   const toggleGit = () => {
     if (activeTab?.kind === "git") return closeTab(activeTab.key);
     if (root) openGit(root);
@@ -331,6 +344,7 @@ export default function App() {
       const graph = q.get("graph");
       if (graph) openAgent(graph, true);
       if (r && q.get("git") === "1") openGit(r);
+      if (q.get("map") === "1") addTab({ key: "map", kind: "map" });
       if (q.get("pick")) select(q.get("pick")!, false);
       if (q.get("quick") === "1") setQuick(true);
       if (q.get("agentGraph")) setGraphOn(q.get("agentGraph") === "on");
@@ -352,6 +366,7 @@ export default function App() {
       let done = true;
       if (cmd && !e.shiftKey && e.code === "KeyP") openQuick();
       else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyG") toggleGit();
+      else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyA") toggleMap();
       else if (cmd && e.shiftKey && e.code === "KeyA") showView("agents");
       else if (cmd && e.shiftKey && e.code === "KeyE") showView("files");
       else if (cmd && !e.shiftKey && e.code === "KeyB") setView((v) => (v ? null : "agents"));
@@ -444,6 +459,9 @@ export default function App() {
             <i className={`badge ${waiting.length ? "ask" : "report"}`}>{waiting.length || reports.length}</i>
           )}
         </ActButton>
+        <ActButton on={activeTab?.kind === "map"} label="에이전트 지도 (⌃⇧A)" onClick={toggleMap}>
+          <Graph size={20} />
+        </ActButton>
         <ActButton on={view === "files"} label="파일 (⌘⇧E)" onClick={() => showView("files")}>
           <Files size={20} />
         </ActButton>
@@ -511,6 +529,8 @@ export default function App() {
                   <FileTypeIcon path={t.file.path} size={15} />
                 ) : t.kind === "agent" ? (
                   <Sparkles size={13} />
+                ) : t.kind === "map" ? (
+                  <Graph size={13} />
                 ) : (
                   <GitIcon size={13} />
                 );
@@ -588,6 +608,9 @@ export default function App() {
               leaving={leaving}
               error={pane ? errors[pane] : undefined}
             />
+          )}
+          {activeTab?.kind === "map" && (
+            <AgentsMap agents={agents} activities={activities} onOpen={openAgent} selected={selected} />
           )}
           {activeTab?.kind === "git" && (
             <GitGraph
@@ -708,6 +731,8 @@ function Welcome({ agents, onGraph }: { agents: Agent[]; onGraph: (id: string) =
           <dd>파일 찾기</dd>
           <dt>⌃⇧G</dt>
           <dd>깃 그래프</dd>
+          <dt>⌃⇧A</dt>
+          <dd>에이전트 지도</dd>
           <dt>⌘⇧A</dt>
           <dd>에이전트 목록</dd>
           <dt>⌘⇧E</dt>

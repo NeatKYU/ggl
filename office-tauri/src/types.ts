@@ -205,4 +205,6 @@ export type Tab =
       /** 목록에서 한 번 눌러 연 미리보기 탭. 다른 에이전트를 누르면 이 탭이 바뀐다. */
       preview: boolean;
     }
-  | { key: string; kind: "git"; root: string };
+  | { key: string; kind: "git"; root: string }
+  /** 에이전트 지도 (하나만) */
+  | { key: string; kind: "map" };
