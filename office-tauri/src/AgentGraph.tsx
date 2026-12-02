@@ -42,6 +42,8 @@ type Props = {
   agent: Agent | null;
   /** 탭을 열 때의 제목. 에이전트가 끝나도 남는다. */
   title: string;
+  /** 탭이 붙은 herdr 창. 에이전트가 끝나 목록에서 빠져도 그 창의 셸을 계속 보여 준다. */
+  tabPane: string | null;
   activity: Activity | null;
   /** 그래프를 보여 준다 (끄면 대화창만) */
   graph: boolean;
@@ -60,7 +62,7 @@ type Props = {
 export default function AgentGraph(props: Props) {
   const { agent, graph } = props;
   const lead = agent?.lead;
-  const pane = lead?.pane ?? null;
+  const pane = lead?.pane ?? props.tabPane;
   return (
     <div className="ag">
       {lead ? (
@@ -110,8 +112,17 @@ export default function AgentGraph(props: Props) {
         <header className="ag-head">
           <span className="ag-title">
             <b>{props.title}</b>
-            <span>이 에이전트는 끝났거나 퇴근했어요. 탭을 닫아도 돼요.</span>
+            <span>
+              {pane ? "에이전트가 끝나서 그 창의 터미널이에요. 여기서 다시 claude를 켜면 에이전트로 돌아와요" : "이 에이전트는 끝났거나 퇴근했어요. 탭을 닫아도 돼요."}
+            </span>
           </span>
+          <span className="state shell">터미널</span>
+          <span className="grow" />
+          {pane && (
+            <IconButton label="herdr에서 보기 (터미널 앱을 앞으로 가져와요)" onClick={() => props.onFocus(pane)}>
+              <OpenOut size={16} />
+            </IconButton>
+          )}
         </header>
       )}
 

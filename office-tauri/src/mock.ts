@@ -282,6 +282,17 @@ const SCREEN = [
 ].join("\r\n");
 
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  // 미리보기 주소 값 vanish=<에이전트 id>: 2.5초 뒤 그 에이전트가 끝난 것처럼 목록에서 뺀다 (끝난 뒤 터미널 보기 확인)
+  const vanish = new URLSearchParams(location.search).get("vanish");
+  if (cmd === "office" && vanish) {
+    window.setTimeout(() => {
+      mockEmit("office-changed", {
+        ...OFFICE,
+        rooms: OFFICE.rooms.filter((r) => r.lead.id !== vanish),
+        shared: OFFICE.shared.filter((d) => d.id !== vanish),
+      });
+    }, 2500);
+  }
   if (cmd === "term_write") {
     // 진짜 터미널처럼 친 글자를 되돌려 보낸다 (Ctrl+U는 줄을 지운다)
     const data = String(args?.data ?? "");

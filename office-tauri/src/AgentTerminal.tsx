@@ -388,7 +388,7 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
       <div className="agt-screen" ref={box} />
       {state === "opening" && !error && <div className="agt-note">대화창 여는 중…</div>}
       {error && <div className="agt-note bad">대화창을 열지 못했어요: {error}</div>}
-      {state === "ended" && <div className="agt-note">{cwd === undefined ? "에이전트가 끝났어요" : "셸이 끝났어요. 탭을 닫아도 돼요"}</div>}
+      {state === "ended" && <div className="agt-note">{cwd === undefined ? "herdr 창이 닫혔어요. 탭을 닫아도 돼요" : "셸이 끝났어요. 탭을 닫아도 돼요"}</div>}
       {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}
       {dropping && <div className="agt-drop">놓으면 대화에 붙여요 · 그림은 [Image #]로 들어가요</div>}
     </div>

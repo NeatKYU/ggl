@@ -1,6 +1,8 @@
-//! 에이전트 대화창: `herdr agent attach <창>`을 ggl이 연 가짜 터미널(PTY)에서 돌리고, 나오는 글자를 화면(xterm.js)으로 보낸다.
-//! 화면에서 친 키는 그대로 PTY로 보낸다. attach가 우리 크기에 맞춰 다시 그리므로 herdr 창의 크기는 바뀌지 않는다.
-//! 탭을 닫으면 attach만 끝낸다. 에이전트는 herdr 안에서 그대로 돈다.
+//! 에이전트 대화창: `herdr terminal attach <창의 터미널 id>`를 ggl이 연 가짜 터미널(PTY)에서 돌리고,
+//! 나오는 글자를 화면(xterm.js)으로 보낸다. 화면에서 친 키는 그대로 PTY로 보낸다.
+//! attach가 우리 크기에 맞춰 다시 그리므로 herdr 창의 크기는 바뀌지 않는다.
+//! `herdr agent attach <창>`이 아니라 터미널에 붙어서, 에이전트가 끝나도 끊기지 않고 그 창의 셸이 그대로 보인다
+//! (agent attach는 에이전트가 떠 있는 창에만 붙는다). 탭을 닫으면 attach만 끝낸다. 에이전트는 herdr 안에서 그대로 돈다.
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -102,7 +104,7 @@ impl Terms {
         let mut cmd = match target {
             Target::Attach(pane) => {
                 let mut c = Command::new(herdr_bin().ok_or("herdr를 찾지 못했어요")?);
-                c.args(["agent", "attach", pane]);
+                c.args(["terminal", "attach", &crate::herdr::terminal_id(pane)?]);
                 c
             }
             Target::Shell(cwd) => {

@@ -662,6 +662,7 @@ export default function App() {
               key="agent"
               agent={activeAgent}
               title={activeTab.title}
+              tabPane={activeTab.id.includes("/") ? null : activeTab.id}
               activity={activities[activeTab.id] ?? null}
               graph={graphOn}
               onGraph={() =>

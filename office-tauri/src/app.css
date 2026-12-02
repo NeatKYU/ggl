@@ -274,6 +274,7 @@ svg { flex: 0 0 auto; }
 .state.blocked { background: var(--st-ask-soft); color: var(--st-ask-ink); }
 .state.done { background: var(--st-done-soft); color: var(--st-done-ink); }
 .state.idle { background: var(--st-idle-soft); color: var(--st-idle-ink); }
+.state.shell { background: var(--st-idle-soft); color: var(--st-idle-ink); }
 
 /* 말풍선 (tips.tsx) */
 .tip {

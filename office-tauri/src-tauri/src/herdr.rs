@@ -142,6 +142,12 @@ pub fn process_info(pane: &str) -> Result<ProcessInfo, String> {
     serde_json::from_value(result["process_info"].clone()).map_err(|e| e.to_string())
 }
 
+/// 창의 터미널 id. `herdr terminal attach`는 이것으로 붙는다 (에이전트가 없는 셸 창에도).
+pub fn terminal_id(pane: &str) -> Result<String, String> {
+    let result = request("pane.get", json!({ "pane_id": pane }))?;
+    result["pane"]["terminal_id"].as_str().map(String::from).ok_or_else(|| format!("{pane} 창의 터미널을 찾지 못했어요"))
+}
+
 /// 키를 누른다. 이름은 herdr 형식 (`ctrl+c`, `esc`, `enter` …)
 pub fn send_keys(pane: &str, keys: &[&str]) -> Result<(), String> {
     request("agent.send_keys", json!({ "target": pane, "keys": keys })).map(|_| ())
