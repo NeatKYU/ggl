@@ -735,3 +735,23 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .set-dot { width: 10px; height: 10px; border-radius: 50%; }
 .set-dot.good { background: var(--work); }
 .set-dot.bad { background: var(--danger); }
+.set-btn:disabled { opacity: 0.45; cursor: default; }
+.set-btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.set-btn { display: inline-flex; align-items: center; gap: 5px; }
+/* 설정 · 에이전트 세션 */
+.set-sub { margin: 10px 0 2px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.set-sess { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--line); }
+.set-sess-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.set-sess-text b, .set-sess-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-sess-text b { font-size: 13px; font-weight: 600; }
+.set-sess-text small { color: var(--muted); font-size: 11.5px; }
+.set-sess-btns, .set-sess-ask { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
+.set-sess-ask { color: var(--danger); font-size: 12.5px; font-weight: 600; gap: 6px; }
+.set-icon {
+  display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--text-2); cursor: pointer;
+}
+.set-icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.set-icon.danger:hover:not(:disabled) { color: var(--danger); }
+.set-icon:disabled { opacity: 0.4; cursor: default; }
+.set-icon-gap { width: 30px; flex: 0 0 auto; }

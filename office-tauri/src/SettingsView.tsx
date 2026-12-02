@@ -1,8 +1,11 @@
-// 설정 탭 (⌘,): 모양, 움직임, 에이전트, 대화창, 편집기. 바꾸면 바로 적용되고 이 컴퓨터에 남는다.
+// 설정 탭 (⌘,): 모양, 움직임, 에이전트, 에이전트 세션, 대화창, 편집기. 바꾸면 바로 적용되고 이 컴퓨터에 남는다.
+// 에이전트 세션: 켜진 에이전트와 퇴근 명부를 한곳에서 보고 열기·herdr에서 보기·퇴근·종료·깨우기·명부에서 지우기.
 import { useState } from "react";
+import { ago, KindIcon, mb, STATUS_TEXT, StatusIcon } from "./agents";
 import { FOLLOW, PALETTES } from "./editor/themes";
-import { Minus, Plus } from "./icons";
+import { LogIn, LogOut, Minus, Plus, Power, Terminal } from "./icons";
 import { DEFAULTS, setSettings, useSettings } from "./settings";
+import type { Agent, Sleeper } from "./types";
 
 export type EditorPrefs = { themeId: string; font: number; wrap: boolean };
 
@@ -15,6 +18,18 @@ type Props = {
   onEditor: (p: Partial<EditorPrefs>) => void;
   onResetOrder: () => void;
   herdrError: string | null;
+  /** 에이전트 세션 */
+  agents: Agent[];
+  sleepers: Sleeper[];
+  onOpen: (id: string) => void;
+  onFocus: (pane: string) => void;
+  onSleep: (panes: string[]) => void;
+  onEnd: (pane: string) => void;
+  onWake: (s: Sleeper) => void;
+  onForget: (session: string) => void;
+  leaving: string[];
+  ending: string[];
+  waking: string | null;
 };
 
 function readJSON<T>(key: string, fallback: T): T {
@@ -145,6 +160,8 @@ export default function SettingsView(props: Props) {
           </Row>
         </section>
 
+        <Sessions {...props} />
+
         <section className="set-card">
           <h2>대화창</h2>
           <Row title="글자 크기">
@@ -176,5 +193,136 @@ export default function SettingsView(props: Props) {
         </section>
       </div>
     </div>
+  );
+}
+
+/** 에이전트 세션: 켜진 에이전트 (herdr), 퇴근 명부 (ggl이 Ctrl+C로 닫고 대화를 기억해 둔 것) */
+function Sessions(props: Props) {
+  const { agents, sleepers } = props;
+  /** 종료를 한 번 더 묻는 줄 */
+  const [asking, setAsking] = useState<string | null>(null);
+  const leads = agents.map((a) => a.lead);
+  const memory = leads.reduce((n, d) => n + (d.mem_mb ?? 0), 0);
+  const saved = sleepers.reduce((n, s) => n + s.saved_mb, 0);
+  const idle = leads.filter((d) => d.can_sleep && d.status === "idle" && !d.focused && d.pane);
+  return (
+    <section className="set-card">
+      <h2>에이전트 세션</h2>
+      <Row
+        title={`켜진 에이전트 ${leads.length}개 · 메모리 ${mb(memory)}`}
+        desc={`퇴근 명부 ${sleepers.length}개${sleepers.length ? ` · ${mb(saved)} 아낌` : ""}. 퇴근은 Ctrl+C로 닫고 대화를 기억해 둬서, 나중에 같은 대화로 깨울 수 있어요`}
+      >
+        <button
+          type="button"
+          className="set-btn"
+          disabled={idle.length === 0 || props.leaving.length > 0}
+          onClick={() => props.onSleep(idle.map((d) => d.pane!))}
+          title="쉬는 에이전트를 모두 퇴근시켜요 (herdr에서 보고 있는 창은 빼요)"
+        >
+          쉬는 {idle.length}개 퇴근
+        </button>
+      </Row>
+      {leads.length > 0 && <h3 className="set-sub">켜진 에이전트</h3>}
+      {leads.map((d) => (
+        <div key={d.id} className="set-sess">
+          <StatusIcon status={d.status} />
+          <KindIcon kind={d.kind} />
+          <span className="set-sess-text">
+            <b title={d.title}>{d.title}</b>
+            <small>
+              {d.project} · {STATUS_TEXT[d.status]}
+              {d.mem_mb != null && ` · ${mb(d.mem_mb)}`}
+              {d.session && ` · ${d.session.slice(0, 8)}`}
+            </small>
+          </span>
+          {asking === d.id && d.pane ? (
+            <span className="set-sess-ask">
+              종료할까요?
+              <button
+                type="button"
+                className="set-btn danger"
+                onClick={() => {
+                  setAsking(null);
+                  props.onEnd(d.pane!);
+                }}
+              >
+                종료
+              </button>
+              <button type="button" className="set-btn" onClick={() => setAsking(null)}>
+                그만두기
+              </button>
+            </span>
+          ) : (
+            <span className="set-sess-btns">
+              <button type="button" className="set-btn" onClick={() => props.onOpen(d.id)}>
+                열기
+              </button>
+              {d.pane && (
+                <button type="button" className="set-icon" title="herdr에서 보기" aria-label="herdr에서 보기" onClick={() => props.onFocus(d.pane!)}>
+                  <Terminal size={15} />
+                </button>
+              )}
+              {!(d.can_sleep && d.pane) && <span className="set-icon-gap" aria-hidden="true" />}
+              {d.can_sleep && d.pane && (
+                <button
+                  type="button"
+                  className="set-icon"
+                  title="퇴근시키기 (나중에 같은 대화로 깨워요)"
+                  aria-label="퇴근시키기"
+                  disabled={props.leaving.length > 0}
+                  onClick={() => props.onSleep([d.pane!])}
+                >
+                  <LogOut size={15} />
+                </button>
+              )}
+              {d.pane && (
+                <button
+                  type="button"
+                  className="set-icon danger"
+                  title={props.ending.includes(d.pane) ? "종료하는 중…" : "에이전트 종료"}
+                  aria-label="에이전트 종료"
+                  disabled={props.ending.includes(d.pane)}
+                  onClick={() => setAsking(d.id)}
+                >
+                  <Power size={15} />
+                </button>
+              )}
+            </span>
+          )}
+        </div>
+      ))}
+      {sleepers.length > 0 && <h3 className="set-sub">퇴근 명부</h3>}
+      {sleepers.map((s) => (
+        <div key={s.session} className="set-sess">
+          <span className="sd sleeping" />
+          <KindIcon kind={s.kind} />
+          <span className="set-sess-text">
+            <b title={s.title}>{s.title}</b>
+            <small>
+              {s.project} · {ago(s.slept_at * 1000)} 퇴근 · {mb(s.saved_mb)} 아낌 · {s.session.slice(0, 8)}
+            </small>
+          </span>
+          <span className="set-sess-btns">
+            <button
+              type="button"
+              className="set-btn"
+              disabled={props.waking !== null}
+              onClick={() => props.onWake(s)}
+              title="같은 대화로 다시 열어요"
+            >
+              <LogIn size={13} /> {props.waking === s.pane ? "깨우는 중…" : "깨우기"}
+            </button>
+            <button
+              type="button"
+              className="set-btn"
+              onClick={() => props.onForget(s.session)}
+              title="명부에서만 지워요. 대화 기록은 남아서 claude --resume으로 열 수 있어요"
+            >
+              명부에서 지우기
+            </button>
+          </span>
+        </div>
+      ))}
+    </section>
   );
 }

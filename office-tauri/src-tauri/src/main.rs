@@ -87,6 +87,17 @@ async fn new_tab(cwd: Option<String>, agent: Option<String>) -> Result<String, S
     .await
 }
 
+/// 퇴근 명부에서 지운다 (설정의 에이전트 세션). 대화 기록은 그대로라 `claude --resume`으로는 열 수 있다.
+#[tauri::command]
+fn forget_sleeper(app: AppHandle, session: String) -> Result<(), String> {
+    let file = app.state::<SleepersFile>().0.clone();
+    let mut list = sleep::load(&file);
+    list.retain(|s| s.session != session);
+    sleep::save(&file, &list)?;
+    app.state::<Kick>().send();
+    Ok(())
+}
+
 /// ggl에서 끝난 에이전트를 열었다: herdr에도 봤다고 알려서 끝남(안 읽음)을 지운다
 #[tauri::command]
 async fn seen(pane: String) -> Result<(), String> {
@@ -445,6 +456,7 @@ fn main() {
             focus,
             seen,
             new_tab,
+            forget_sleeper,
             sleep_agents,
             end_agent,
             wake,
