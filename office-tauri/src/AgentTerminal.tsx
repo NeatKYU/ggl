@@ -1,0 +1,279 @@
+// 에이전트 대화창: herdr에서 보는 그 Claude Code 화면을 그대로 띄운다 (`herdr agent attach`를 Rust가 돌린다).
+// 눌러서 고르면 키가 에이전트로 간다. 탭을 닫거나 다른 탭으로 가면 attach만 끝나고 에이전트는 그대로다.
+// xterm.js는 이 화면을 처음 열 때만 불러온다.
+import { useEffect, useRef, useState } from "react";
+import { Terminal, type ITheme } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
+import "@xterm/xterm/css/xterm.css";
+import { call, listenTo } from "./bridge";
+
+// herdr와 같은 catppuccin 색 (밝게: latte, 어둡게: mocha). 바탕은 앱 바탕과 맞춘다.
+const LIGHT: ITheme = {
+  background: "#ffffff",
+  foreground: "#4c4f69",
+  cursor: "#d97757",
+  cursorAccent: "#ffffff",
+  selectionBackground: "#d9764a40",
+  black: "#5c5f77",
+  red: "#d20f39",
+  green: "#40a02b",
+  yellow: "#df8e1d",
+  blue: "#1e66f5",
+  magenta: "#ea76cb",
+  cyan: "#179299",
+  white: "#acb0be",
+  brightBlack: "#6c6f85",
+  brightRed: "#d20f39",
+  brightGreen: "#40a02b",
+  brightYellow: "#df8e1d",
+  brightBlue: "#1e66f5",
+  brightMagenta: "#ea76cb",
+  brightCyan: "#179299",
+  brightWhite: "#bcc0cc",
+};
+
+const DARK: ITheme = {
+  background: "#1b1c20",
+  foreground: "#cdd6f4",
+  cursor: "#e48a69",
+  cursorAccent: "#1b1c20",
+  selectionBackground: "#e48a6940",
+  black: "#45475a",
+  red: "#f38ba8",
+  green: "#a6e3a1",
+  yellow: "#f9e2af",
+  blue: "#89b4fa",
+  magenta: "#f5c2e7",
+  cyan: "#94e2d5",
+  white: "#bac2de",
+  brightBlack: "#585b70",
+  brightRed: "#f38ba8",
+  brightGreen: "#a6e3a1",
+  brightYellow: "#f9e2af",
+  brightBlue: "#89b4fa",
+  brightMagenta: "#f5c2e7",
+  brightCyan: "#94e2d5",
+  brightWhite: "#a6adc8",
+};
+
+let lastId = 0;
+
+/**
+ * 글자 입력은 xterm 대신 직접 보낸다.
+ * 이 WebKit에서 macOS 한글 입력기는 조합 이벤트를 쓰지 않고, 앞 글자를 바꿔 끼운다
+ * (`insertText "ㅁ"` 다음 `insertReplacementText "뮤"`). xterm은 바꿔 끼우기를 버려서 모음과 받침이 사라졌다
+ * (뮤 → ㅁ, 호 → ㅎ). 그래서 숨은 입력칸의 글이 바뀔 때마다 앞과 비교해서, 바뀐 글자 수만큼 지우개(DEL)를 보내고
+ * 새 글을 보낸다. 에이전트 입력창에도 조합 중인 글자가 바로 보인다.
+ * Enter·지우개·화살표처럼 입력기를 거치지 않은 키는 xterm이 처리하고, 그때 입력칸을 비워서 다음 조합이 새로 시작되게 한다.
+ */
+function handleTextInput(t: Terminal, send: (data: string) => void): () => void {
+  const ta = t.textarea!;
+  const host = t.element!;
+  let last = ta.value;
+  let composing = false;
+  const flush = () => {
+    const now = ta.value;
+    let same = 0;
+    while (same < last.length && same < now.length && last[same] === now[same]) same++;
+    const removed = last.length - same;
+    const added = now.slice(same);
+    if (removed > 0 || added) send("\x7f".repeat(removed) + added);
+    last = now;
+  };
+  const mine = (e: Event) => e.target === ta;
+  const onInput = (e: Event) => {
+    if (!mine(e)) return;
+    e.stopImmediatePropagation();
+    if (!composing) flush();
+  };
+  // 조합 이벤트를 쓰는 입력기(일본어 등)는 조합이 끝날 때 한 번에 보낸다
+  const onStart = (e: Event) => {
+    if (!mine(e)) return;
+    e.stopImmediatePropagation();
+    composing = true;
+  };
+  const onUpdate = (e: Event) => mine(e) && e.stopImmediatePropagation();
+  const onEnd = (e: Event) => {
+    if (!mine(e)) return;
+    e.stopImmediatePropagation();
+    composing = false;
+    window.setTimeout(flush, 0);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (!mine(e) || e.isComposing || e.keyCode === 229) return;
+    // xterm이 이 키를 처리한 뒤에 본다 (처리했으면 입력칸을 비운다)
+    queueMicrotask(() => {
+      if (e.defaultPrevented) ta.value = "";
+      last = ta.value;
+    });
+  };
+  // 글자를 만드는 키(입력기가 처리하는 키 229, 글자·숫자·기호·빈칸)는 xterm이 손대지 않게 한다.
+  // 이런 키는 입력칸에 글자가 들어가면서 input 이벤트가 오고, 위에서 그것만 보낸다. 한글 입력기가 켜져 있으면
+  // 빈칸 같은 키는 input 이벤트와 keydown이 둘 다 와서, xterm에도 맡기면 두 번 들어갔다.
+  // Enter·지우개·화살표·Ctrl 조합처럼 글자를 만들지 않는 키만 xterm이 처리한다.
+  t.attachCustomKeyEventHandler((e) => {
+    if (e.type === "keypress") return false;
+    if (e.type !== "keydown") return true;
+    if (e.isComposing || e.keyCode === 229) return false;
+    const makesText = e.key.length === 1 && !e.ctrlKey && !e.metaKey;
+    return !makesText;
+  });
+  const pairs: [string, EventListener][] = [
+    ["input", onInput],
+    ["compositionstart", onStart],
+    ["compositionupdate", onUpdate],
+    ["compositionend", onEnd],
+    ["keydown", onKey as EventListener],
+  ];
+  for (const [name, f] of pairs) host.addEventListener(name, f, true);
+  return () => {
+    for (const [name, f] of pairs) host.removeEventListener(name, f, true);
+  };
+}
+
+/** 지금 열린 대화창 (자가 시험이 쓴다) */
+export const live: { term?: Terminal } = {};
+
+/** 직접 보낸 글자 입력을 듣는 곳 (자가 시험) */
+export const typed = new Set<(data: string) => void>();
+
+/** 개발 빌드에서만: 키가 xterm을 거쳐 나간 기록 (화면 밖 WebKit 시험이 읽는다) */
+const devKeys: string[] = [];
+if (import.meta.env.DEV) (window as unknown as { __ggl: unknown }).__ggl = { live, keys: devKeys };
+
+type Props = { pane: string; dark: boolean };
+
+export default function AgentTerminal({ pane, dark }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const term = useRef<Terminal | null>(null);
+  /** 지금 붙어 있는 attach. 다른 에이전트로 바꾸면 이것만 갈아 끼우고 화면(xterm, GPU)은 그대로 쓴다. */
+  const attach = useRef<{ id: number; opened: boolean } | null>(null);
+  /** term-output을 듣기 시작했다 (그 뒤에 attach를 열어야 첫 화면을 놓치지 않는다) */
+  const listening = useRef<Promise<unknown> | null>(null);
+  const [state, setState] = useState<"opening" | "open" | "ended">("opening");
+  const [error, setError] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+
+  // 화면은 한 번만 만든다
+  useEffect(() => {
+    const t = new Terminal({
+      // herdr를 띄운 iTerm2와 같은 글꼴 (한글은 macOS가 고르는 글꼴로)
+      fontFamily: 'Monaco, "SF Mono", ui-monospace, Menlo, monospace',
+      fontSize: 13,
+      lineHeight: 1.1,
+      cursorBlink: false,
+      scrollback: 2000,
+      theme: dark ? DARK : LIGHT,
+      allowProposedApi: false,
+    });
+    const fit = new FitAddon();
+    t.loadAddon(fit);
+    t.open(box.current!);
+    // GPU로 그린다 (기본인 DOM 그리기는 계속 바뀌는 화면에서 CPU를 많이 쓴다). 안 되면 기본으로.
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => gl.dispose());
+      t.loadAddon(gl);
+    } catch {
+      // WebGL을 못 쓰는 창
+    }
+    term.current = t;
+    live.term = t;
+    try {
+      fit.fit();
+    } catch {
+      // 크기가 0일 때 (탭이 막 열리는 중)
+    }
+    const offs = [
+      listenTo<{ id: number; data: string }>("term-output", (o) => o.id === attach.current?.id && t.write(o.data)),
+      listenTo<number>("term-exit", (x) => x === attach.current?.id && setState("ended")),
+    ];
+    listening.current = Promise.all(offs);
+    const send = (d: string) => {
+      if (import.meta.env.DEV) devKeys.push(d);
+      const a = attach.current;
+      if (a?.opened) call("term_write", { id: a.id, data: d }).catch(() => {});
+    };
+    const data = t.onData(send);
+    const stopText = handleTextInput(t, (d) => {
+      // 자가 시험이 보낸 글자를 셀 수 있게 알린다
+      typed.forEach((f) => f(d));
+      send(d);
+    });
+    const size = t.onResize(({ rows, cols }) => {
+      const a = attach.current;
+      if (a?.opened) call("term_resize", { id: a.id, rows, cols }).catch(() => {});
+    });
+    const ro = new ResizeObserver(() => {
+      try {
+        fit.fit();
+      } catch {
+        // 탭이 숨는 중
+      }
+    });
+    ro.observe(box.current!);
+    const textarea = t.textarea;
+    const onFocus = () => setFocused(true);
+    const onBlur = () => setFocused(false);
+    textarea?.addEventListener("focus", onFocus);
+    textarea?.addEventListener("blur", onBlur);
+    return () => {
+      ro.disconnect();
+      data.dispose();
+      stopText();
+      size.dispose();
+      textarea?.removeEventListener("focus", onFocus);
+      textarea?.removeEventListener("blur", onBlur);
+      offs.forEach((p) => p.then((f) => f()));
+      const a = attach.current;
+      attach.current = null;
+      if (a) call("term_close", { id: a.id }).catch(() => {});
+      t.dispose();
+      term.current = null;
+      if (live.term === t) live.term = undefined;
+    };
+  }, []);
+
+  // 에이전트가 바뀌면 attach만 갈아 끼운다
+  useEffect(() => {
+    const t = term.current;
+    if (!t) return;
+    const old = attach.current;
+    if (old) call("term_close", { id: old.id }).catch(() => {});
+    const a = { id: ++lastId, opened: false };
+    attach.current = a;
+    t.reset();
+    setState("opening");
+    setError(null);
+    (async () => {
+      await listening.current;
+      if (attach.current !== a) return;
+      try {
+        await call("term_open", { id: a.id, pane, rows: t.rows, cols: t.cols });
+        if (attach.current !== a) {
+          call("term_close", { id: a.id }).catch(() => {});
+          return;
+        }
+        a.opened = true;
+        setState("open");
+      } catch (e) {
+        if (attach.current === a) setError(String(e));
+      }
+    })();
+  }, [pane]);
+
+  useEffect(() => {
+    if (term.current) term.current.options.theme = dark ? DARK : LIGHT;
+  }, [dark]);
+
+  return (
+    <div className={`agt${focused ? " focused" : ""}`}>
+      <div className="agt-screen" ref={box} />
+      {state === "opening" && !error && <div className="agt-note">대화창 여는 중…</div>}
+      {error && <div className="agt-note bad">대화창을 열지 못했어요: {error}</div>}
+      {state === "ended" && <div className="agt-note">에이전트가 끝났어요</div>}
+      {state === "open" && !focused && <div className="agt-hint">눌러서 입력</div>}
+    </div>
+  );
+}
