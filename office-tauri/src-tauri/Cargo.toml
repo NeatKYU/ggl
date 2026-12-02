@@ -12,6 +12,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Claude 도우미 기록 폴더가 바뀌면 바로 알기 위해 (ggl과 같은 버전)
 notify = "8.2.0"
+# 에이전트 프로세스의 메모리(footprint)를 macOS에 직접 묻는다 (ps를 띄우지 않고)
+libc = "0.2"
 
 [profile.release]
 opt-level = 3

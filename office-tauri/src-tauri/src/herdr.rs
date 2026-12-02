@@ -23,6 +23,9 @@ pub struct Agent {
     pub foreground_cwd: Option<String>,
     #[serde(default)]
     pub agent_session: Option<Session>,
+    /// herdr에서 지금 보고 있는 창
+    #[serde(default)]
+    pub focused: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -57,9 +60,105 @@ pub fn agents() -> Result<Vec<Agent>, String> {
     serde_json::from_value(result["agents"].clone()).map_err(|e| e.to_string())
 }
 
-/// herdr에서 그 에이전트의 창으로 간다.
+/// 열려 있는 모든 창 (에이전트가 없는 셸 창도)
+pub fn panes() -> Result<Vec<String>, String> {
+    let result = request("pane.list", json!({}))?;
+    let panes = result["panes"].as_array().cloned().unwrap_or_default();
+    Ok(panes.iter().filter_map(|p| p["pane_id"].as_str().map(str::to_string)).collect())
+}
+
+/// herdr에서 그 에이전트의 창으로 가고, herdr를 띄운 터미널 앱을 앞으로 가져온다.
 pub fn focus(pane: &str) -> Result<(), String> {
-    request("agent.focus", json!({ "target": pane })).map(|_| ())
+    request("agent.focus", json!({ "target": pane }))?;
+    if let Some(app) = host_app() {
+        let _ = std::process::Command::new("/usr/bin/open").arg(app).status();
+    }
+    Ok(())
+}
+
+/// herdr 화면(클라이언트)이 떠 있는 터미널 앱 (예: `/Applications/iTerm.app`).
+/// herdr 프로세스에서 부모를 따라 올라가다 처음 만나는 `.app` 안의 실행 파일. ggl이 띄운 attach는 뺀다.
+fn host_app() -> Option<String> {
+    let out = std::process::Command::new("/bin/ps").args(["-axo", "pid=,ppid=,comm="]).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let procs: std::collections::HashMap<u32, (u32, &str)> = text
+        .lines()
+        .filter_map(|l| {
+            // 번호 칸은 오른쪽으로 맞춰져서 앞에 빈칸이 있다. 실행 파일 경로에는 빈칸이 있을 수 있다.
+            let (pid, rest) = l.trim_start().split_once(char::is_whitespace)?;
+            let (ppid, comm) = rest.trim_start().split_once(char::is_whitespace)?;
+            Some((pid.parse().ok()?, (ppid.parse().ok()?, comm.trim())))
+        })
+        .collect();
+    let me = std::env::current_exe().ok()?.to_string_lossy().into_owned();
+    let bundle = |comm: &str| comm.find(".app/Contents/MacOS/").map(|i| comm[..i + 4].to_string());
+    procs.iter().filter(|(_, (_, comm))| comm.ends_with("/herdr") || *comm == "herdr").find_map(|(pid, _)| {
+        let mut at = *pid;
+        for _ in 0..32 {
+            let (ppid, comm) = procs.get(&at)?;
+            if let Some(app) = bundle(comm) {
+                // ggl이 대화창으로 띄운 attach는 빼고
+                return (!me.starts_with(&app) && !app.ends_with("/ggl office.app")).then_some(app);
+            }
+            at = *ppid;
+        }
+        None
+    })
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct ProcessInfo {
+    #[serde(default)]
+    pub foreground_process_group_id: Option<i64>,
+    #[serde(default)]
+    pub foreground_processes: Vec<Process>,
+    #[serde(default)]
+    pub shell_pid: Option<i64>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Process {
+    pub pid: i32,
+}
+
+impl ProcessInfo {
+    /// 셸이 터미널을 잡고 있다 (에이전트가 나갔다)
+    pub fn shell_in_front(&self) -> bool {
+        self.shell_pid.is_some() && self.foreground_process_group_id == self.shell_pid
+    }
+}
+
+/// 창의 앞쪽 프로세스들 (에이전트 본체와 그 아래 MCP 서버 등)
+pub fn process_info(pane: &str) -> Result<ProcessInfo, String> {
+    let result = request("pane.process_info", json!({ "pane_id": pane }))?;
+    serde_json::from_value(result["process_info"].clone()).map_err(|e| e.to_string())
+}
+
+/// 키를 누른다. 이름은 herdr 형식 (`ctrl+c`, `esc`, `enter` …)
+pub fn send_keys(pane: &str, keys: &[&str]) -> Result<(), String> {
+    request("agent.send_keys", json!({ "target": pane, "keys": keys })).map(|_| ())
+}
+
+/// 지금 보이는 화면. `ansi`면 색과 굵기 같은 글자 모양 코드도 남긴다.
+pub fn screen(pane: &str, ansi: bool) -> Result<String, String> {
+    let format = if ansi { "ansi" } else { "text" };
+    let result = request("agent.read", json!({ "target": pane, "source": "visible", "format": format }))?;
+    Ok(result["read"]["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// 셸 프롬프트에 있는 창에서 에이전트를 띄우고, 입력을 받을 준비가 될 때까지 기다린다.
+pub fn start_agent(pane: &str, kind: &str, name: &str, args: &[&str]) -> Result<(), String> {
+    let params = json!({ "pane_id": pane, "kind": kind, "name": name, "args": args, "timeout_ms": 30000 });
+    let mut stream = connect()?;
+    stream.set_read_timeout(Some(Duration::from_secs(35))).ok();
+    writeln!(stream, "{}", json!({ "id": "ggl", "method": "agent.start", "params": params })).map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).map_err(|e| e.to_string())?;
+    let reply: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+    match reply.get("error") {
+        Some(err) => Err(err["message"].as_str().map(str::to_string).unwrap_or_else(|| err.to_string())),
+        None => Ok(()),
+    }
 }
 
 /// 상태가 바뀔 때마다 `changed`를 부른다. 창이 생기거나 사라지면 구독할 창 목록이 달라지므로 돌아온다.
@@ -86,4 +185,17 @@ pub fn subscribe(panes: &[String], changed: &dyn Fn()) -> Result<(), String> {
         }
     }
     Err("herdr 구독이 끊겼어요".into())
+}
+
+#[cfg(test)]
+mod tests {
+    /// herdr를 띄운 터미널 앱을 찾는다 (앞으로 가져오지는 않는다):
+    /// `cargo test finds_the_terminal_app_running_herdr -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn finds_the_terminal_app_running_herdr() {
+        let app = super::host_app();
+        println!("터미널 앱: {app:?}");
+        assert!(app.is_some_and(|a| a.ends_with(".app")));
+    }
 }
