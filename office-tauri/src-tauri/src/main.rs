@@ -64,6 +64,12 @@ async fn focus(pane: String) -> Result<(), String> {
     blocking(move || herdr::focus(&pane)).await
 }
 
+/// ggl에서 끝난 에이전트를 열었다: herdr에도 봤다고 알려서 끝남(안 읽음)을 지운다
+#[tauri::command]
+async fn seen(pane: String) -> Result<(), String> {
+    blocking(move || herdr::mark_seen(&pane)).await
+}
+
 /// 에이전트 대화창을 연다 (`herdr agent attach`). 글자는 "term-output", 끝나면 "term-exit"로 알린다.
 #[tauri::command]
 fn term_open(app: AppHandle, terms: tauri::State<term::Terms>, id: u32, pane: String, rows: u16, cols: u16) -> Result<(), String> {
@@ -399,6 +405,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             office,
             focus,
+            seen,
             sleep_agents,
             end_agent,
             wake,

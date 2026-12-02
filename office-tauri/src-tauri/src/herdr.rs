@@ -76,6 +76,14 @@ pub fn focus(pane: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// herdr에 "사람이 이 에이전트를 봤다"고 알린다. herdr는 창에 포커스가 갈 때만 끝남(안 읽음)을 지운다
+/// (`agent.focus` → `mark_active_tab_seen`). 따로 "봤음" API가 없어서 포커스를 옮긴다: herdr 화면도 이 창으로 간다.
+/// 터미널 앱은 앞으로 가져오지 않는다 (ggl에서 보고 있으니까).
+pub fn mark_seen(pane: &str) -> Result<(), String> {
+    request("agent.focus", json!({ "target": pane }))?;
+    Ok(())
+}
+
 /// herdr 화면(클라이언트)이 떠 있는 터미널 앱 (예: `/Applications/iTerm.app`).
 /// herdr 프로세스에서 부모를 따라 올라가다 처음 만나는 `.app` 안의 실행 파일. ggl이 띄운 attach는 뺀다.
 fn host_app() -> Option<String> {

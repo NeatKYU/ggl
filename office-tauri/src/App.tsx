@@ -143,6 +143,25 @@ export default function App() {
   const agents = office ? agentsOf(office) : [];
   const desks = allDesks(agents);
   const activeTab = tabs.find((t) => t.key === active) ?? null;
+  // ── 끝난 에이전트를 ggl에서 보고 있으면 herdr에도 봤다고 알린다. herdr는 그 창에 포커스가 가야 끝남(안 읽음)을 지우는데,
+  //    ggl로만 보면 herdr가 모르니 목록과 herdr 둘 다 계속 끝남으로 남았다. ggl 창이 앞에 있을 때만 (herdr도 같은 규칙). ──
+  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const on = () => setWindowFocused(true);
+    const off = () => setWindowFocused(false);
+    window.addEventListener("focus", on);
+    window.addEventListener("blur", off);
+    return () => {
+      window.removeEventListener("focus", on);
+      window.removeEventListener("blur", off);
+    };
+  }, []);
+  const viewing = activeTab?.kind === "agent" ? agents.find((a) => a.lead.id === activeTab.id)?.lead : undefined;
+  useEffect(() => {
+    if (!viewing?.pane || viewing.status !== "done" || !windowFocused || document.hidden) return;
+    call("seen", { pane: viewing.pane }).catch(() => {});
+  }, [viewing?.pane, viewing?.status, windowFocused]);
+
   // 활동은 그래프에만 쓴다: 그래프를 끄면 읽지 않는다
   const activities = useActivities(activeTab?.kind === "agent" && graphOn ? [activeTab.id] : [], agents);
 
