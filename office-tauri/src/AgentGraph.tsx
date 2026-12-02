@@ -1,12 +1,12 @@
 // 에이전트 탭: 위에 상태 그래프(켜고 끌 수 있다), 아래에 herdr에서 보는 그 Claude Code 대화창.
 // 그래프는 hide처럼 동그라미: 나 ─ 에이전트(종류 아이콘, 링 색이 상태) ─ 오른쪽에 도우미들과 코드·터미널·웹·도구.
-// 선의 색과 모양은 상태를 따르고, 지금 주고받는 선에만 점이 오간다: 최근 8초 안에 쓴 도구의 선, 일하는 도우미의 선,
-// 허락 요청과 보고는 상태가 바뀐 뒤 6초 동안만. 점과 도는 호는 공용 타이머(ticker.ts)가 옮긴다.
+// 선의 색과 모양은 상태를 따르고, 지금 주고받는 선은 점선 무늬가 천천히 흐른다: 최근 8초 안에 쓴 도구의 선, 일하는 도우미의 선,
+// 허락 요청과 보고는 상태가 바뀐 뒤 6초 동안만. 점선 무늬와 도는 호는 공용 타이머(ticker.ts)가 옮긴다.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call } from "./bridge";
 import { AgentNode } from "./agentNode";
 import { currentTool, IconButton, KIND_LABEL, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
-import { type Dot, type Edge, type Flow, Lines, link, linkCircles, Packets, type Tone, useDots } from "./graphParts";
+import { type Edge, type Flow, Lines, link, linkCircles, type Tone } from "./graphParts";
 import { Code, Files, GitGraph, Globe, Graph, LogOut, Person, Plug, Sparkles, Terminal } from "./icons";
 import type { Activity, Agent, HelperActivity, Project, Status, ToolGroup } from "./types";
 
@@ -142,7 +142,6 @@ function AgentMap(props: Props & { agent: Agent }) {
   const [noRepo, setNoRepo] = useState(false);
   /** 허락 요청이나 보고가 막 생겼다 (잠깐만 점을 보낸다) */
   const [notice, setNotice] = useState(false);
-  const dots = useRef(new Map<string, Dot>());
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -182,7 +181,6 @@ function AgentMap(props: Props & { agent: Agent }) {
     };
   }, [lead.cwd, lead.status]);
 
-  useDots(dots, working || notice);
 
   const status: Status = lead.status;
   const pending = currentTool(status, activity);
@@ -292,9 +290,6 @@ function AgentMap(props: Props & { agent: Agent }) {
   return (
     <div className="ag-canvas" ref={box} style={{ height: H }}>
       <Lines edges={edges} w={W} h={H} />
-      {edges.map((e) => (
-        <Packets key={e.id} edge={e} dots={dots} />
-      ))}
       {edges.map(
         (e) =>
           e.label && (

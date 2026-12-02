@@ -109,7 +109,7 @@ export default function SettingsView(props: Props) {
 
         <section className="set-card">
           <h2>움직임</h2>
-          <Row title="움직임 켜기" desc="그래프의 오가는 점, 도는 호, 상태 점 맥박. 끄면 CPU를 가장 덜 써요">
+          <Row title="움직임 켜기" desc="그래프의 흐르는 점선, 도는 호, 상태 점 맥박. 끄면 CPU를 가장 덜 써요">
             <Toggle on={s.motion} onChange={(motion) => setSettings({ motion })} label="움직임" />
           </Row>
           <Row title="초당 움직임" desc="높을수록 부드럽고 CPU를 더 써요 (바쁜 대화창 기준 15번 +2.5%, 30번 +7%, 60번 +9%)">

@@ -149,7 +149,7 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     await sleep(14_000);
     movedFrames.n = 0;
     await sleep(30_000);
-    await write(`  점을 옮긴 장면 ${movedFrames.n}번 (30초) · 창 앞=${document.hasFocus()} 보임=${!document.hidden}`);
+    await write(`  점선을 민 장면 ${movedFrames.n}번 (30초) · 창 앞=${document.hasFocus()} 보임=${!document.hidden}`);
     return;
   }
   if (kind === "drop") {

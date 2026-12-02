@@ -1,6 +1,6 @@
 // 에이전트 지도 (⌃⇧A): 에이전트 전부를 한 화면에. 프로젝트마다 테두리 친 칸, 모든 것은 그 칸 안에서 움직인다.
 // 칸 왼쪽 아래의 프로젝트 동그라미(저장소)에서 이름표 아래로 가로줄이 지나고, 에이전트마다 곧게 올라가는 선이 이어진다
-// (한 줄에 놓인 에이전트들을 선이 꿰뚫지 않게 꺾은 곧은 선). 일하는 에이전트의 선에는 점이 오가고,
+// (한 줄에 놓인 에이전트들을 선이 꿰뚫지 않게 꺾은 곧은 선). 일하는 에이전트의 선은 점선 무늬가 천천히 흐르고,
 // 동그라미 위 말풍선에 지금 하는 일이 뜬다 (나를 기다리면 무엇을 묻는지와 "답하기", 끝났으면 "보고 도착").
 // 바탕을 끌면 움직이고, 트랙패드를 오므리거나 ⌘+휠로 확대·축소한다. 오른쪽 아래 단추로도 된다.
 // 프로젝트 순서와 그 안의 순서는 왼쪽 목록에서 끌어 바꾼 순서를 따른다.
@@ -9,7 +9,7 @@ import { AgentNode } from "./agentNode";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
 import { ClaudeMark, CodexMark } from "./brandIcons";
 import { FolderIcon } from "./fileIcons";
-import { type Dot, type Edge, Packets, type Pt, straight, type Tone, useDots } from "./graphParts";
+import { EdgePath, type Edge, type Pt, straight, type Tone } from "./graphParts";
 
 /** 꺾은 곧은 선 (점이 따라갈 지점들 포함) */
 function polyline(pts: Pt[]) {
@@ -134,7 +134,6 @@ export default function AgentsMap({ agents, activities, onOpen, selected }: Prop
   const [grabbing, setGrabbing] = useState(false);
   /** 방금 끌었다: 이어지는 click은 무시 */
   const dragged = useRef(false);
-  const dots = useRef(new Map<string, Dot>());
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -148,8 +147,6 @@ export default function AgentsMap({ agents, activities, onOpen, selected }: Prop
 
   const asking = agents.filter((a) => a.lead.status === "blocked");
   const reports = agents.filter((a) => a.lead.status === "done");
-  const working = agents.some((a) => a.lead.status === "working");
-  useDots(dots, working);
 
   const availW = size.w - 40;
   const availH = size.h - 32;
@@ -234,7 +231,7 @@ export default function AgentsMap({ agents, activities, onOpen, selected }: Prop
 
   // ── 선: 프로젝트 동그라미 ─ 가로줄 ─ 에이전트 (꺾인 곧은 선), 에이전트 ─ 도우미. 칸 안에서만. ──
   // 가로줄과 기둥은 칸 색으로 한 번만 긋고, 에이전트마다 가로줄에서 올라가는 짧은 선만 상태 색으로 긋는다.
-  // 일하는 에이전트는 저장소와 주고받는다: 점이 프로젝트 동그라미에서 가로줄을 따라 그 에이전트까지 오간다.
+  // 일하는 에이전트는 저장소와 주고받는다: 프로젝트 동그라미에서 가로줄을 따라 그 에이전트까지 점선 무늬가 흐른다.
   const edges: Edge[] = [];
   const routes: Edge[] = [];
   for (const { agent, at, hub, rail } of placed) {
@@ -255,7 +252,7 @@ export default function AgentsMap({ agents, activities, onOpen, selected }: Prop
         id: `${agent.lead.id}:route`,
         ...polyline([hub, [hub[0], rail], [at[0], rail], top]),
         tone,
-        flow: "both",
+        flow: "out",
         dashed: false,
         label: "",
       });
@@ -330,12 +327,12 @@ export default function AgentsMap({ agents, activities, onOpen, selected }: Prop
               )),
             )}
             {edges.map((e) => (
-              <path key={e.id} d={e.d} className={`ge t-${e.tone}${e.dashed ? " dashed" : ""}${e.faint ? " faint" : ""}`} />
+              <EdgePath key={e.id} e={e} />
+            ))}
+            {routes.map((e) => (
+              <EdgePath key={e.id} e={e} />
             ))}
           </svg>
-          {routes.map((e) => (
-            <Packets key={e.id} edge={e} dots={dots} />
-          ))}
           {regions.map((r) => (
             <span
               key={r.name}

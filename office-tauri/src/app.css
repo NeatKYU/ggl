@@ -458,23 +458,8 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .ge.t-web { stroke: var(--web); }
 .ge.t-mcp { stroke: var(--mcp); }
 .ge.dashed { stroke-dasharray: 5 5; }
-/* 오가는 점: 나가는 점은 꽉 찬 점, 돌아오는 점은 고리. 노드보다 위에 둬서 노드가 같이 합성되지 않게 한다. */
-.pk {
-  position: absolute; left: 0; top: 0; z-index: 6; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%;
-  background: currentColor; box-shadow: 0 0 8px currentColor; pointer-events: none; opacity: 0; will-change: transform;
-}
-.pk.in { background: var(--surface); border: 2.5px solid currentColor; }
-.pk.t-work { color: var(--st-work); }
-.pk.t-ask { color: var(--st-ask); }
-.pk.t-report { color: var(--st-done); }
-.pk.t-read { color: var(--report); }
-.pk.t-write { color: var(--brand); }
-.pk.t-shell { color: var(--shell); }
-.pk.t-web { color: var(--web); }
-.pk.t-mcp { color: var(--mcp); }
-@media (prefers-reduced-motion: reduce) {
-  .pk { display: none; }
-}
+/* 주고받는 중인 선: 점선 무늬가 천천히 흐른다 (graphParts.tsx의 FlowPath가 stroke-dashoffset을 민다) */
+.ge.flow { stroke-dasharray: 6 6; stroke-width: 2.4; }
 .gl {
   position: absolute; z-index: 3; transform: translate(-50%, -50%); padding: 2px 9px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--line); color: var(--text-2); font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none;

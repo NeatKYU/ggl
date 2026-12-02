@@ -1,6 +1,6 @@
-// 그래프 공용 부품: 곡선, 그 위를 오가는 점. 에이전트 탭 그래프와 에이전트 지도가 같이 쓴다.
-// 점은 공용 타이머(ticker.ts)가 옮긴다.
-import { useEffect } from "react";
+// 그래프 공용 부품: 곡선과 곧은 선, 주고받는 중인 선의 흐르는 점선. 에이전트 탭 그래프와 에이전트 지도가 같이 쓴다.
+// 점선 무늬는 공용 타이머(ticker.ts)가 민다.
+import { useRef } from "react";
 import { onFrame, reducedMotion } from "./ticker";
 
 export type Pt = [number, number];
@@ -21,9 +21,6 @@ export type Edge = {
   /** 흐리게 (지금 아무 일도 없는 연결) */
   faint?: boolean;
 };
-
-/** 선 하나에 한 방향으로 오가는 점 수 */
-const DOTS = 1;
 
 function cubic(a: Pt, b: Pt, c: Pt, d: Pt, t: number): Pt {
   const u = 1 - t;
@@ -67,60 +64,47 @@ export function straight(a: Pt, ra: number, b: Pt, rb: number) {
   return { d: `M${n(from)} L${n(to)}`, pts: Array.from({ length: 17 }, (_, i) => at(i / 16)), mid: at(0.5) };
 }
 
-/** 꺾은선 위 `t`(0~1) 자리 */
-function along(pts: Pt[], t: number): Pt {
-  const at = t * (pts.length - 1);
-  const i = Math.min(Math.floor(at), pts.length - 2);
-  const f = at - i;
-  return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
-}
-
-export type Dot = { el: HTMLElement; pts: Pt[]; dur: number; phase: number; back: boolean };
-
-/** 재기용: 점을 하나라도 옮긴 장면 수 */
+/** 재기용: 흐르는 점선을 한 번이라도 민 장면 수 */
 export const movedFrames = { n: 0 };
 
-/** 등록된 점들을 공용 타이머에 맞춰 옮긴다 */
-export function useDots(dots: React.MutableRefObject<Map<string, Dot>>, on: boolean) {
-  useEffect(() => {
-    if (!on || reducedMotion()) return;
-    return onFrame(({ t: now }) => {
-      if (dots.current.size) movedFrames.n++;
-      for (const d of dots.current.values()) {
-        let t = (now / d.dur + d.phase) % 1;
-        if (d.back) t = 1 - t;
-        const [x, y] = along(d.pts, t);
-        d.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
-        // 양 끝에서 나타나고 사라진다
-        d.el.style.opacity = Math.min(1, t / 0.1, (1 - t) / 0.1).toFixed(2);
-      }
-    });
-  }, [on]);
+// ── 흐르는 점선: 주고받는 중인 선은 점선 무늬를 공용 타이머로 조금씩 민다 (오가는 동그라미 대신) ──
+const flows = new Map<SVGPathElement, number>();
+let stopFlows: (() => void) | null = null;
+/** 무늬가 흐르는 빠르기 (px/초), 무늬 한 마디 (점선 6 + 빈칸 6) */
+const FLOW_SPEED = 14;
+const FLOW_PERIOD = 12;
+
+function flowTick({ t, focused }: { t: number; focused: boolean }) {
+  if (!focused || flows.size === 0) return;
+  movedFrames.n++;
+  for (const [el, dir] of flows) {
+    const off = (((-dir * t * FLOW_SPEED) % FLOW_PERIOD) + FLOW_PERIOD) % FLOW_PERIOD;
+    el.setAttribute("stroke-dashoffset", off.toFixed(1));
+  }
 }
 
-export function Packets({ edge, dots }: { edge: Edge; dots: React.MutableRefObject<Map<string, Dot>> }) {
-  if (edge.flow === "none") return null;
-  const dur = edge.slow ? 2.8 : 2.2;
-  const dirs = edge.flow === "both" ? (["out", "in"] as const) : [edge.flow];
-  return (
-    <>
-      {dirs.flatMap((dir, di) =>
-        Array.from({ length: DOTS }, (_, k) => {
-          const key = `${edge.id}:${dir}${k}`;
-          return (
-            <i
-              key={key}
-              className={`pk t-${edge.tone} ${dir}`}
-              ref={(el) => {
-                if (el) dots.current.set(key, { el, pts: edge.pts, dur, phase: (k + di * 0.5) / DOTS, back: dir === "in" });
-                else dots.current.delete(key);
-              }}
-            />
-          );
-        }),
-      )}
-    </>
-  );
+function trackFlow(el: SVGPathElement | null, dir: number, prev: { el: SVGPathElement | null }) {
+  if (prev.el) flows.delete(prev.el);
+  prev.el = el;
+  if (el && !reducedMotion()) flows.set(el, dir);
+  if (flows.size > 0 && !stopFlows) stopFlows = onFrame(flowTick);
+  if (flows.size === 0 && stopFlows) {
+    stopFlows();
+    stopFlows = null;
+  }
+}
+
+/** 흐르는 점선 하나. `dir` 1이면 선의 처음 → 끝으로, -1이면 거꾸로 흐른다. */
+export function FlowPath({ d, className, dir }: { d: string; className: string; dir: number }) {
+  const prev = useRef<{ el: SVGPathElement | null }>({ el: null });
+  return <path d={d} className={className} ref={(el) => trackFlow(el, dir, prev.current)} />;
+}
+
+/** 선 하나: 주고받는 중이면 흐르는 점선, 아니면 그냥 선 */
+export function EdgePath({ e }: { e: Edge }) {
+  const cls = `ge t-${e.tone}${e.dashed ? " dashed" : ""}${e.faint ? " faint" : ""}`;
+  if (e.flow === "none") return <path d={e.d} className={cls} />;
+  return <FlowPath d={e.d} className={`${cls} flow`} dir={e.flow === "in" ? -1 : 1} />;
 }
 
 /** 선들 (뒤에 깔린다) */
@@ -128,7 +112,7 @@ export function Lines({ edges, w, h }: { edges: Edge[]; w: number; h: number }) 
   return (
     <svg className="ag-lines" width={w} height={h} aria-hidden="true">
       {edges.map((e) => (
-        <path key={e.id} d={e.d} className={`ge t-${e.tone}${e.dashed ? " dashed" : ""}${e.faint ? " faint" : ""}`} />
+        <EdgePath key={e.id} e={e} />
       ))}
     </svg>
   );
