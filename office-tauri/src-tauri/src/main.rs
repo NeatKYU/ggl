@@ -1,16 +1,58 @@
-//! ggl 사무실 시제품: herdr 에이전트와 Claude 도우미를 방과 책상으로 보여 준다.
+//! ggl office 시제품: 편집기 옆에 herdr 에이전트와 Claude 도우미를 보여 준다.
 //! 화면은 바뀔 때만 다시 그린다. herdr 구독과 파일 감시가 깨우고, 그 사이에는 아무것도 하지 않는다.
+mod activity;
+mod files;
+mod git;
+mod graph;
 mod herdr;
+mod lsp;
 mod office;
+mod payroll;
+mod sleep;
+mod term;
 
-use std::sync::mpsc;
-use std::sync::Mutex;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use notify::{RecursiveMode, Watcher};
-use tauri::{AppHandle, Emitter, Manager};
+use notify::{EventKind, RecursiveMode, Watcher};
+use serde::Serialize;
+use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 struct Current(Mutex<office::Office>);
+/// 사무실을 다시 만들라고 깨우는 신호
+struct Kick(Mutex<Sender<()>>);
+/// 퇴근 명부 파일
+struct SleepersFile(PathBuf);
+/// 편집기에 열린 파일을 지켜보는 감시자. 에이전트가 고치면 편집기에 알린다.
+struct OpenFiles(Mutex<Option<notify::RecommendedWatcher>>);
+
+/// 오래 걸릴 수 있는 일(git, 파일, 언어 서버)은 화면을 막지 않게 따로 돌린다
+async fn blocking<T, F>(job: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(job).await.map_err(|e| e.to_string())?
+}
+
+impl Kick {
+    fn send(&self) {
+        let _ = self.0.lock().unwrap().send(());
+    }
+}
+
+#[derive(Serialize)]
+struct Outcome {
+    pane: String,
+    title: String,
+    ok: bool,
+    message: String,
+    saved_mb: u32,
+}
 
 #[tauri::command]
 fn office(current: tauri::State<Current>) -> office::Office {
@@ -18,15 +60,236 @@ fn office(current: tauri::State<Current>) -> office::Office {
 }
 
 #[tauri::command]
-fn focus(pane: String) -> Result<(), String> {
-    herdr::focus(&pane)
+async fn focus(pane: String) -> Result<(), String> {
+    blocking(move || herdr::focus(&pane)).await
+}
+
+/// 에이전트 대화창을 연다 (`herdr agent attach`). 글자는 "term-output", 끝나면 "term-exit"로 알린다.
+#[tauri::command]
+fn term_open(app: AppHandle, terms: tauri::State<term::Terms>, id: u32, pane: String, rows: u16, cols: u16) -> Result<(), String> {
+    let (out, end) = (app.clone(), app.clone());
+    terms.open(
+        id,
+        &pane,
+        rows,
+        cols,
+        move |o| {
+            let _ = out.emit("term-output", o);
+        },
+        move |id| {
+            let _ = end.emit("term-exit", id);
+        },
+    )
+}
+
+#[tauri::command]
+fn term_write(terms: tauri::State<term::Terms>, id: u32, data: String) -> Result<(), String> {
+    terms.write(id, &data)
+}
+
+#[tauri::command]
+fn term_resize(terms: tauri::State<term::Terms>, id: u32, rows: u16, cols: u16) {
+    terms.resize(id, rows, cols);
+}
+
+#[tauri::command]
+fn term_close(terms: tauri::State<term::Terms>, id: u32) {
+    terms.close(id);
+}
+
+/// 저장소의 브랜치와 바뀐 파일
+#[tauri::command]
+async fn project(cwd: String) -> Result<git::Project, String> {
+    blocking(move || git::project(&cwd)).await
+}
+
+#[tauri::command]
+async fn git_graph(root: String, limit: usize) -> Result<git::Graph, String> {
+    blocking(move || git::graph(&root, limit.clamp(1, 5000))).await
+}
+
+#[tauri::command]
+async fn commit_detail(root: String, sha: String) -> Result<git::CommitInfo, String> {
+    blocking(move || git::commit(&root, &sha)).await
+}
+
+/// 커밋 `rev`에 있던 파일 내용 (커밋의 바뀐 부분을 볼 때)
+#[tauri::command]
+async fn file_at(root: String, rev: String, path: String) -> Result<Option<String>, String> {
+    blocking(move || files::text_at(&root, &rev, &path)).await
+}
+
+/// 에이전트가 최근에 시킨 일, 답, 도구 사용, 도우미. 대화 기록 끝부분만 읽는다.
+#[tauri::command]
+async fn agent_activity(current: tauri::State<'_, Current>, pane: String) -> Result<activity::Activity, String> {
+    let lead = {
+        let o = current.0.lock().unwrap();
+        o.shared.iter().chain(o.rooms.iter().map(|r| &r.lead)).find(|d| d.pane.as_deref() == Some(&pane)).cloned()
+    };
+    let lead = lead.ok_or("에이전트를 찾지 못했어요")?;
+    let Some(session) = lead.session else { return Ok(activity::Activity::default()) };
+    blocking(move || Ok(activity::read(&session, &lead.cwd))).await
+}
+
+#[tauri::command]
+async fn list_files(root: String) -> Result<Vec<String>, String> {
+    blocking(move || files::list(&root)).await
+}
+
+#[tauri::command]
+async fn read_file(root: String, path: String) -> Result<files::Opened, String> {
+    blocking(move || files::read(&root, &path)).await
+}
+
+#[tauri::command]
+async fn write_file(root: String, path: String, text: String, expected: Option<u64>) -> Result<u64, String> {
+    blocking(move || files::write(&root, &path, &text, expected)).await
+}
+
+#[tauri::command]
+async fn head_text(root: String, path: String) -> Result<Option<String>, String> {
+    blocking(move || files::head_text(&root, &path)).await
+}
+
+#[tauri::command]
+async fn project_roots(cwds: Vec<String>) -> Result<Vec<String>, String> {
+    blocking(move || Ok(files::roots(&cwds))).await
+}
+
+/// 열린 파일들만 지켜본다 (그 폴더만, 하위 폴더는 빼고)
+#[tauri::command]
+fn watch_files(app: AppHandle, state: tauri::State<OpenFiles>, paths: Vec<String>) -> Result<(), String> {
+    let wanted: HashSet<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    let dirs: HashSet<PathBuf> = wanted.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        let Ok(event) = res else { return };
+        if matches!(event.kind, EventKind::Access(_)) {
+            return;
+        }
+        for p in event.paths.iter().filter(|p| wanted.contains(*p)) {
+            let _ = app.emit("file-changed", p.to_string_lossy());
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    for dir in &dirs {
+        let _ = watcher.watch(dir, RecursiveMode::NonRecursive);
+    }
+    *state.0.lock().unwrap() = Some(watcher);
+    Ok(())
+}
+
+#[tauri::command]
+async fn lsp_sync(app: AppHandle, root: String, path: String, text: String) -> Result<bool, String> {
+    blocking(move || app.state::<Arc<lsp::Lsp>>().sync(&root, &path, &text)).await
+}
+
+#[tauri::command]
+async fn lsp_complete(
+    app: AppHandle,
+    root: String,
+    path: String,
+    text: String,
+    line: u32,
+    character: u32,
+) -> Result<Vec<lsp::Item>, String> {
+    blocking(move || app.state::<Arc<lsp::Lsp>>().complete(&root, &path, &text, line, character)).await
+}
+
+#[tauri::command]
+fn lsp_close(lsp: tauri::State<Arc<lsp::Lsp>>, root: String, path: String) {
+    lsp.close(&root, &path);
+}
+
+/// 화면 확인용: 앱을 켤 때 `GGL_OFFICE_OPEN="root=<저장소>&edit=<파일>&diff=1"`을 주면 그 파일을 연다 (나머지는 App.tsx)
+#[tauri::command]
+fn dev_query() -> String {
+    std::env::var("GGL_OFFICE_OPEN").unwrap_or_default()
+}
+
+/// 자가 시험 기록: 임시 폴더 안의 파일에만 덧붙인다 (`selftest` 주소 값을 줄 때만 쓴다)
+#[tauri::command]
+fn dev_log(path: String, text: String) -> Result<(), String> {
+    use std::io::Write;
+    let tmp = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"];
+    if !tmp.iter().any(|t| path.starts_with(t)) || path.contains("..") {
+        return Err("임시 폴더 안에만 써요".into());
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| e.to_string())?;
+    writeln!(f, "{text}").map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn lsp_status(lsp: tauri::State<Arc<lsp::Lsp>>) -> Vec<lsp::Status> {
+    lsp.status()
+}
+
+/// 고른 에이전트들을 차례로 퇴근시킨다. 하나가 실패해도 나머지는 계속한다.
+#[tauri::command]
+async fn sleep_agents(app: AppHandle, panes: Vec<String>) -> Vec<Outcome> {
+    let job = tauri::async_runtime::spawn_blocking(move || {
+        let file = app.state::<SleepersFile>().0.clone();
+        let desks: Vec<office::Desk> = {
+            let current = app.state::<Current>();
+            let o = current.0.lock().unwrap();
+            o.shared.iter().chain(o.rooms.iter().map(|r| &r.lead)).cloned().collect()
+        };
+        let mut out = Vec::new();
+        for pane in panes {
+            let desk = desks.iter().find(|d| d.pane.as_deref() == Some(pane.as_str()));
+            let (title, project) = desk.map(|d| (d.title.clone(), d.project.clone())).unwrap_or_default();
+            match sleep::sleep_one(&pane, &title, &project) {
+                Ok(s) => {
+                    let saved_mb = s.saved_mb;
+                    let mut list = sleep::load(&file);
+                    list.retain(|x| x.session != s.session);
+                    list.push(s);
+                    let message = match sleep::save(&file, &list) {
+                        Ok(()) => "퇴근했어요".into(),
+                        Err(e) => format!("퇴근했지만 명부에 적지 못했어요: {e}"),
+                    };
+                    out.push(Outcome { pane, title, ok: true, message, saved_mb });
+                }
+                Err(message) => out.push(Outcome { pane, title, ok: false, message, saved_mb: 0 }),
+            }
+            app.state::<Kick>().send();
+        }
+        out
+    });
+    job.await.unwrap_or_default()
+}
+
+/// 에이전트를 끝낸다 (일하는 중이어도). 퇴근과 달리 명부에 적지 않는다.
+#[tauri::command]
+async fn end_agent(app: AppHandle, pane: String) -> Result<(), String> {
+    let job = tauri::async_runtime::spawn_blocking(move || {
+        let result = sleep::end_one(&pane);
+        app.state::<Kick>().send();
+        result
+    });
+    job.await.map_err(|e| e.to_string())?
+}
+
+/// 퇴근 명부에서 깨운다.
+#[tauri::command]
+async fn wake(app: AppHandle, pane: String) -> Result<(), String> {
+    let job = tauri::async_runtime::spawn_blocking(move || {
+        let file = app.state::<SleepersFile>().0.clone();
+        let mut list = sleep::load(&file);
+        let s = list.iter().find(|s| s.pane == pane).cloned().ok_or("퇴근 명부에 없어요")?;
+        let result = sleep::wake(&s);
+        if result.is_ok() || result.as_ref().is_err_and(|e| e.contains("이미 다른 창")) {
+            list.retain(|x| x.session != s.session);
+            sleep::save(&file, &list)?;
+        }
+        app.state::<Kick>().send();
+        result
+    });
+    job.await.map_err(|e| e.to_string())?
 }
 
 /// 바뀐 신호를 모아서 사무실을 다시 만들고, 달라졌을 때만 화면에 알린다.
-/// "조용함"은 시간이 지나야 생기므로 1분에 한 번은 다시 본다.
-fn watch(app: AppHandle) {
-    let (tx, rx) = mpsc::channel::<()>();
-
+/// "조용함"과 메모리는 시간이 지나며 바뀌므로 1분에 한 번은 다시 본다.
+fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
     let herdr_tx = tx.clone();
     std::thread::spawn(move || loop {
         let panes: Vec<String> = herdr::agents().unwrap_or_default().into_iter().map(|a| a.pane_id).collect();
@@ -48,16 +311,17 @@ fn watch(app: AppHandle) {
     })
     .ok();
     if let Some(w) = watcher.as_mut() {
-        let projects = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude/projects");
+        let projects = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude/projects");
         let _ = w.watch(&projects, RecursiveMode::Recursive);
     }
 
+    let file = app.state::<SleepersFile>().0.clone();
     loop {
         let _ = rx.recv_timeout(Duration::from_secs(60));
         // 한꺼번에 몰려오는 신호는 한 번으로 친다
         std::thread::sleep(Duration::from_millis(300));
         while rx.try_recv().is_ok() {}
-        let next = office::build();
+        let next = office::build(&file);
         let state = app.state::<Current>();
         let mut current = state.0.lock().unwrap();
         if *current != next {
@@ -68,15 +332,105 @@ fn watch(app: AppHandle) {
     }
 }
 
+/// macOS 메뉴. 기본 메뉴의 "창 닫기"(⌘W)를 뺀다: 편집기에서 ⌘W는 탭을 닫는다.
+/// 편집 메뉴는 남겨야 웹뷰에서 복사·붙여넣기 단축키가 돈다.
+fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let sep = || PredefinedMenuItem::separator(app);
+    let main = Submenu::with_items(
+        app,
+        "ggl office",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &sep()?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "편집",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "창",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&main, &edit, &window])
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
-            app.manage(Current(Mutex::new(office::build())));
+            app.set_menu(menu(app.handle())?)?;
+            let dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("ggl-office"));
+            let file = dir.join("sleepers.json");
+            let (tx, rx) = mpsc::channel::<()>();
+            app.manage(Current(Mutex::new(office::build(&file))));
+            app.manage(SleepersFile(file));
+            app.manage(Kick(Mutex::new(tx.clone())));
+            app.manage(OpenFiles(Mutex::new(None)));
+            app.manage(term::Terms::default());
             let handle = app.handle().clone();
-            std::thread::spawn(move || watch(handle));
+            app.manage(lsp::Lsp::new(Arc::new(move |d: lsp::Diagnostics| {
+                let _ = handle.emit("diagnostics", d);
+            })));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch(handle, tx, rx));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![office, focus])
-        .run(tauri::generate_context!())
-        .expect("ggl 사무실을 띄우지 못했어요");
+        .invoke_handler(tauri::generate_handler![
+            office,
+            focus,
+            sleep_agents,
+            end_agent,
+            wake,
+            project,
+            git_graph,
+            commit_detail,
+            file_at,
+            agent_activity,
+            term_open,
+            term_write,
+            term_resize,
+            term_close,
+            list_files,
+            read_file,
+            write_file,
+            head_text,
+            project_roots,
+            watch_files,
+            lsp_sync,
+            lsp_complete,
+            lsp_close,
+            lsp_status,
+            dev_query,
+            dev_log
+        ])
+        .build(tauri::generate_context!())
+        .expect("ggl office를 띄우지 못했어요")
+        .run(|app, event| {
+            // 언어 서버와 대화창(attach)은 앱과 같이 끈다
+            if let RunEvent::Exit = event {
+                app.state::<Arc<lsp::Lsp>>().stop_all();
+                app.state::<term::Terms>().close_all();
+            }
+        });
 }

@@ -1,0 +1,323 @@
+// 작은 선 아이콘. 글자 색을 따른다. 버튼에는 글 대신 이것을 쓰고, 뜻은 title(마우스를 올리면 보임)과 aria-label로 준다.
+type Props = { size?: number };
+
+function Svg({ size = 16, children }: Props & { children: React.ReactNode }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+export const Sun = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </Svg>
+);
+
+export const Moon = (p: Props) => (
+  <Svg {...p}>
+    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+  </Svg>
+);
+
+export const Branch = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="6" cy="5" r="2" />
+    <circle cx="6" cy="19" r="2" />
+    <circle cx="18" cy="7" r="2" />
+    <path d="M6 7v10M18 9c0 5-6 4-12 8" />
+  </Svg>
+);
+
+/** 커밋 그래프: 세로줄 두 개와 갈라졌다 합치는 선 */
+export const GitGraph = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="6" cy="5" r="2" />
+    <circle cx="6" cy="19" r="2" />
+    <circle cx="18" cy="12" r="2" />
+    <path d="M6 7v10M7.6 6.2 16.4 10.8M16.4 13.2 7.6 17.8" />
+  </Svg>
+);
+
+export const Refresh = (p: Props) => (
+  <Svg {...p}>
+    <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />
+  </Svg>
+);
+
+export const Check = (p: Props) => (
+  <Svg {...p}>
+    <path d="M5 12l5 5 9-10" />
+  </Svg>
+);
+
+export const ArrowUp = (p: Props) => (
+  <Svg {...p}>
+    <path d="M12 19V5M6 11l6-6 6 6" />
+  </Svg>
+);
+
+export const ArrowDown = (p: Props) => (
+  <Svg {...p}>
+    <path d="M12 5v14M6 13l6 6 6-6" />
+  </Svg>
+);
+
+export const Search = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="M20 20l-3.5-3.5" />
+  </Svg>
+);
+
+export const Code = (p: Props) => (
+  <Svg {...p}>
+    <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
+  </Svg>
+);
+
+/** 나 (사람 한 명) */
+export const Person = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5" />
+  </Svg>
+);
+
+/** 에이전트 (AI): 큰 별과 작은 별 */
+export const Sparkles = (p: Props) => (
+  <Svg {...p}>
+    <path d="M10 6.5c.7 3.9 3.6 6.8 7.5 7.5-3.9.7-6.8 3.6-7.5 7.5-.7-3.9-3.6-6.8-7.5-7.5 3.9-.7 6.8-3.6 7.5-7.5z" />
+    <path d="M18.5 2.5c.3 1.6 1.4 2.7 3 3-1.6.3-2.7 1.4-3 3-.3-1.6-1.4-2.7-3-3 1.6-.3 2.7-1.4 3-3z" />
+  </Svg>
+);
+
+/** 상태 그래프: 이어진 점 셋 */
+export const Graph = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="5" cy="12" r="2.5" />
+    <circle cx="19" cy="5" r="2.5" />
+    <circle cx="19" cy="19" r="2.5" />
+    <path d="M7.3 11 16.7 6M7.3 13l9.4 5" />
+  </Svg>
+);
+
+/** 더 보기 메뉴 (…) */
+export const More = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="5" cy="12" r="1.4" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.4" fill="currentColor" />
+  </Svg>
+);
+
+/** 종료 */
+export const Power = (p: Props) => (
+  <Svg {...p}>
+    <path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0" />
+  </Svg>
+);
+
+export const Files = (p: Props) => (
+  <Svg {...p}>
+    <path d="M14 3H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5M3 8v12a2 2 0 0 0 2 2h9" />
+  </Svg>
+);
+
+export const FileIcon = (p: Props) => (
+  <Svg {...p}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+  </Svg>
+);
+
+export const Folder = (p: Props) => (
+  <Svg {...p}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </Svg>
+);
+
+/** herdr 창 (터미널) */
+export const Terminal = (p: Props) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <path d="M7 9l3 3-3 3M13 15h4" />
+  </Svg>
+);
+
+/** 퇴근시키기: 문 밖으로 나가는 화살표 */
+export const LogOut = (p: Props) => (
+  <Svg {...p}>
+    <path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3M16 17l5-5-5-5M21 12H9" />
+  </Svg>
+);
+
+/** 깨우기: 문 안으로 들어오는 화살표 */
+export const LogIn = (p: Props) => (
+  <Svg {...p}>
+    <path d="M15 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3" />
+  </Svg>
+);
+
+export const Close = (p: Props) => (
+  <Svg {...p}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Svg>
+);
+
+export const ChevronRight = (p: Props) => (
+  <Svg {...p}>
+    <path d="M9 6l6 6-6 6" />
+  </Svg>
+);
+
+export const ChevronDown = (p: Props) => (
+  <Svg {...p}>
+    <path d="M6 9l6 6 6-6" />
+  </Svg>
+);
+
+/** 허락을 기다림 */
+export const Hand = (p: Props) => (
+  <Svg {...p}>
+    <path d="M18 11V6.5a1.5 1.5 0 0 0-3 0V11M15 10.5v-6a1.5 1.5 0 0 0-3 0v6M12 10V5.5a1.5 1.5 0 0 0-3 0V12" />
+    <path d="M18 8.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1.5a7 7 0 0 1-5.6-2.8L4 14.5a1.6 1.6 0 0 1 2.4-2l2.6 2.2V12" />
+  </Svg>
+);
+
+/** 보고 (끝남) */
+export const Inbox = (p: Props) => (
+  <Svg {...p}>
+    <path d="M3 13l2.5-7.5A2 2 0 0 1 7.4 4h9.2a2 2 0 0 1 1.9 1.5L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <path d="M3 13h5l1.5 2.5h5L16 13h5" />
+  </Svg>
+);
+
+/** 일하는 중 */
+export const Pulse = (p: Props) => (
+  <Svg {...p}>
+    <path d="M3 12h4l2.5-6 5 12 2.5-6H21" />
+  </Svg>
+);
+
+/** 메모리 */
+export const Chip = (p: Props) => (
+  <Svg {...p}>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+    <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
+  </Svg>
+);
+
+export const PanelLeft = (p: Props) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <path d="M9 4v16" />
+  </Svg>
+);
+
+/** 바뀐 부분 펼치기 */
+export const Diff = (p: Props) => (
+  <Svg {...p}>
+    <path d="M12 3v18" />
+    <path d="M5 8h4M7 6v4M15 16h4" />
+    <rect x="3" y="3" width="18" height="18" rx="3" />
+  </Svg>
+);
+
+/** 긴 줄 접기 */
+export const Wrap = (p: Props) => (
+  <Svg {...p}>
+    <path d="M3 6h18M3 12h15a3 3 0 0 1 0 6h-4M3 18h6M16 16l-2 2 2 2" />
+  </Svg>
+);
+
+export const Plus = (p: Props) => (
+  <Svg {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </Svg>
+);
+
+export const Minus = (p: Props) => (
+  <Svg {...p}>
+    <path d="M5 12h14" />
+  </Svg>
+);
+
+export const Palette = (p: Props) => (
+  <Svg {...p}>
+    <path d="M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z" />
+    <circle cx="7.5" cy="11" r="1" />
+    <circle cx="10" cy="7" r="1" />
+    <circle cx="15" cy="7.5" r="1" />
+  </Svg>
+);
+
+/** 읽기 (코드에서 가져옴) */
+export const Eye = (p: Props) => (
+  <Svg {...p}>
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+);
+
+/** 고치기 */
+export const Pencil = (p: Props) => (
+  <Svg {...p}>
+    <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" />
+    <path d="M13.5 6.5l4 4" />
+  </Svg>
+);
+
+export const Globe = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" />
+  </Svg>
+);
+
+/** MCP 도구 */
+export const Plug = (p: Props) => (
+  <Svg {...p}>
+    <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5" />
+  </Svg>
+);
+
+export const Sparkle = (p: Props) => (
+  <Svg {...p}>
+    <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+    <path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z" />
+  </Svg>
+);
+
+export const Message = (p: Props) => (
+  <Svg {...p}>
+    <path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+  </Svg>
+);
+
+export const Clock = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </Svg>
+);
+
+export const Keyboard = (p: Props) => (
+  <Svg {...p}>
+    <rect x="2" y="6" width="20" height="12" rx="2.5" />
+    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+  </Svg>
+);

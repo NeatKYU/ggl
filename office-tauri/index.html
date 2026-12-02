@@ -3,7 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ggl 사무실</title>
+    <title>ggl</title>
+    <script>
+      // 첫 화면부터 고른 테마로 (React가 뜨기 전에 깜빡이지 않게)
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem("ggl.theme") || "light";
+      } catch (e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

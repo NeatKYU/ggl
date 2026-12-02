@@ -1,0 +1,329 @@
+// 브라우저 미리보기(`npm run dev`)용 가짜 에이전트와 저장소. 화면을 손볼 때 herdr 없이 볼 수 있게.
+// 주소 뒤에 `?pick=<에이전트 id>&graph=<id>&git=1&theme=dark`를 붙여 연다 (자세한 것은 App.tsx).
+import { mockEmit } from "./bridge";
+import type { Activity, CommitInfo, Desk, Graph, GraphRow, Office, Project, ToolUse } from "./types";
+
+const HOME = "/Users/sun";
+const now = Math.floor(Date.now() / 1000);
+const ms = Date.now();
+
+function desk(id: string, title: string, project: string, status: Desk["status"], mem: number, extra: Partial<Desk> = {}): Desk {
+  return {
+    id,
+    kind: "claude",
+    title,
+    project,
+    status,
+    pane: id,
+    cwd: `${HOME}/dev/${project}`,
+    mem_mb: mem,
+    can_sleep: status === "idle" || status === "done",
+    focused: false,
+    session: `s-${id}`,
+    ...extra,
+  };
+}
+
+const lead = desk("w1:p1", "Rust 기반 ggl IDE", "gitgraph-lite", "working", 540, {
+  cwd: `${HOME}/gitgraph-lite`,
+  can_sleep: false,
+  focused: true,
+});
+
+const OFFICE: Office = {
+  rooms: [
+    {
+      id: "w1:p1",
+      lead,
+      desks: [
+        { ...lead, id: "w1:p1/agent-a1", title: "에이전트 그래프 화면 만들기", pane: null, mem_mb: null, focused: false, session: null },
+        { ...lead, id: "w1:p1/agent-a2", title: "깃 그래프 레인 옮기기", pane: null, mem_mb: null, focused: false, session: null },
+        { ...lead, id: "w1:p1/agent-a3", title: "아이콘 정리", status: "quiet", pane: null, mem_mb: null, focused: false, session: null },
+      ],
+      done_helpers: 1,
+    },
+  ],
+  shared: [
+    desk("w2:p1", "worker01 디바이스팜 빌드", "Sun-Onboarding", "working", 360),
+    desk("w3:pP", "BFF 서버 동기화", "freezz-web-server", "blocked", 470),
+    desk("w4:p1", "토스 디바이스 연동", "Sun-Onboarding", "done", 730),
+    desk("w5:pC", "결제 웹훅 검증", "freezz-payment-service", "working", 410, { kind: "codex", can_sleep: false, session: null }),
+    desk("w2:p6", "안드로이드 예약 화면", "Sun-Onboarding", "idle", 750),
+    desk("w3:p0", "예약후 이용 안내 문구", "freezz-web-client", "idle", 820),
+    desk("w3:p1Q", "차주되기 앱 개선", "mobility-core-service", "idle", 520),
+    desk("w4:pS", "혜택, 월별출석 이벤트", "freezz-web-client", "idle", 480),
+  ],
+  sleepers: [
+    {
+      pane: "w1:pB",
+      session: "189e297c",
+      title: "1+1 계산",
+      project: "sleep-test",
+      kind: "claude",
+      slept_at: now - 3600,
+      saved_mb: 230,
+    },
+  ],
+  payroll_mb: 5080,
+  error: null,
+};
+
+const PROJECT: Project = {
+  root: `${HOME}/gitgraph-lite`,
+  branch: "feat/office-tauri",
+  ahead: 2,
+  behind: 0,
+  files: [
+    { path: "office-tauri/src/App.tsx", status: "M", added: 182, removed: 141, untracked: false },
+    { path: "office-tauri/src/AgentGraph.tsx", status: "?", added: 420, removed: null, untracked: true },
+    { path: "office-tauri/src/app.css", status: "?", added: 610, removed: null, untracked: true },
+    { path: "office-tauri/src-tauri/src/activity.rs", status: "?", added: 260, removed: null, untracked: true },
+    { path: "office-tauri/src-tauri/src/office.rs", status: "M", added: 4, removed: 0, untracked: false },
+    { path: "lib/features/booking/booking_card.dart", status: "M", added: 14, removed: 4, untracked: false },
+  ],
+};
+
+function tool(name: string, group: ToolUse["group"], target: string, secondsAgo: number, done = true): ToolUse {
+  return { name, group, target, time: ms - secondsAgo * 1000, done, failed: false };
+}
+
+const ACTIVITY: Record<string, Activity> = {
+  "w1:p1": {
+    found: true,
+    prompt: {
+      text: "왼쪽 패널에 herdr처럼 에이전트 목록을 두고, 자세히 보기를 누르면 hide처럼 그래프로 보여 줘. 깃 그래프는 단축키로.",
+      time: ms - 14 * 60_000,
+    },
+    reply: null,
+    tools: [
+      tool("Edit", "write", "office-tauri/src/AgentGraph.tsx", 2, false),
+      tool("Read", "read", "office-tauri/src/agents.tsx", 5),
+      tool("Bash", "shell", "Run Rust tests", 40),
+      tool("Grep", "read", "fn layout", 70),
+      tool("WebSearch", "web", "WebKit composited transform animation", 130),
+      tool("Write", "write", "office-tauri/src-tauri/src/activity.rs", 200),
+      tool("Read", "read", "office-tauri/src-tauri/src/office.rs", 260),
+      tool("mcp__plugin_dart-flutter_dart-mcp-server__analyze_files", "mcp", "dart-mcp-server · analyze_files", 400),
+    ],
+    helpers: [
+      { id: "agent-a1", title: "에이전트 그래프 화면 만들기", status: "working", last: tool("Edit", "write", "src/AgentGraph.tsx", 3, false), time: ms - 3000 },
+      { id: "agent-a2", title: "깃 그래프 레인 옮기기", status: "working", last: tool("Read", "read", "src/graph.rs", 6), time: ms - 6000 },
+      { id: "agent-a3", title: "아이콘 정리", status: "quiet", last: tool("Read", "read", "src/icons.tsx", 400), time: ms - 400_000 },
+      { id: "agent-a0", title: "사무실 도트 지우기", status: "done", last: tool("Bash", "shell", "git rm desks.tsx", 900), time: ms - 900_000 },
+    ],
+  },
+  "w3:pP": {
+    found: true,
+    prompt: { text: "BFF 응답 캐시를 서버 쪽 동기화에 맞춰 줘", time: ms - 6 * 60_000 },
+    reply: { text: "마이그레이션을 돌려야 해서 허락이 필요해요.", time: ms - 20_000 },
+    tools: [
+      tool("Bash", "shell", "npm run migrate -- --env dev", 18, false),
+      tool("Edit", "write", "src/sync/cache.ts", 60),
+      tool("Read", "read", "src/sync/cache.ts", 90),
+    ],
+    helpers: [],
+  },
+  "w4:p1": {
+    found: true,
+    prompt: { text: "토스 기기 연동 붙이고 테스트까지 해 줘", time: ms - 50 * 60_000 },
+    reply: {
+      text: "연동 끝났어요. 실기기에서 결제창이 뜨는 것까지 확인했고, 바뀐 파일은 6개예요. 커밋은 아직 안 했어요.",
+      time: ms - 3 * 60_000,
+    },
+    tools: [tool("Bash", "shell", "flutter test", 200), tool("Edit", "write", "lib/payment/toss.dart", 400)],
+    helpers: [],
+  },
+};
+
+// ── 깃 그래프: main에 feature 두 개가 합쳐지는 모양 ──
+function row(i: number, subject: string, lane: number, color: number, edges: GraphRow["edges"], extra: Partial<GraphRow> = {}): GraphRow {
+  const sha = (0x9c1e2a4 + i * 7919).toString(16).padStart(7, "0") + "0".repeat(33);
+  return { sha, short: sha.slice(0, 7), subject, author: "sun", time: now - i * 5400, refs: [], merge: false, lane, color, edges, ...extra };
+}
+
+const GRAPH: Graph = {
+  root: `${HOME}/gitgraph-lite`,
+  branch: "feat/office-tauri",
+  lanes: 3,
+  more: false,
+  rows: [
+    { ...row(0, "커밋 안 한 변경 6개", 0, 0, [[0, 0, 0, 1]]), sha: "", short: "", author: "", time: 0 },
+    row(1, "Add a Tauri prototype of the agent office screen", 0, 0, [[0, 0, 0, 0]], {
+      refs: [{ name: "feat/office-tauri", kind: "head" }],
+    }),
+    row(2, "Make the file editor work like VS Code", 1, 1, [[0, 0, 0, 0], [1, 1, 1, 0]], {
+      refs: [{ name: "feat/vscode-editor", kind: "branch" }],
+    }),
+    row(3, "Merge branch 'feat/quick-open'", 0, 0, [[0, 0, 0, 0], [1, 1, 1, 0], [0, 2, 2, 0]], {
+      merge: true,
+      refs: [
+        { name: "main", kind: "branch" },
+        { name: "origin/main", kind: "remote" },
+      ],
+    }),
+    row(4, "Add quick open (⌘P) to find files by fuzzy name", 2, 2, [[0, 0, 0, 0], [1, 1, 1, 0], [2, 1, 2, 0]]),
+    row(5, "Draw changed-line marks in the gutter", 1, 1, [[0, 0, 0, 0], [1, 0, 1, 0]]),
+    row(6, "Add CLAUDE.md with a file map, rules and a performance baseline", 0, 0, [[0, 0, 0, 0]]),
+    row(7, "Add creating and pushing tags from the commit context menu", 0, 0, [[0, 0, 0, 0]], {
+      refs: [{ name: "v0.3.0", kind: "tag" }],
+    }),
+    row(8, "Remove the tree pet", 0, 0, [[0, 0, 0, 0]]),
+    row(9, "Draw the commit graph with lanes", 0, 0, []),
+  ],
+};
+
+const COMMIT = (sha: string): CommitInfo => {
+  const r = GRAPH.rows.find((x) => x.sha === sha) ?? GRAPH.rows[1];
+  return {
+    sha: r.sha,
+    short: r.short,
+    subject: r.subject,
+    body: "Rooms for agents that spawn helpers, desks that disappear when a helper ends.",
+    author: r.author,
+    email: "kyu@wegooli.com",
+    time: r.time,
+    parents: r.merge ? ["d3f84aa0", "a0be9120"] : ["4b7d0130"],
+    files: PROJECT.files.slice(0, 4).map((f) => ({ ...f, status: f.untracked ? "A" : f.status, untracked: false })),
+  };
+};
+
+const FILES = [
+  "README.md",
+  "pubspec.yaml",
+  "lib/main.dart",
+  "lib/app.dart",
+  "lib/features/booking/booking_page.dart",
+  "lib/features/booking/booking_card.dart",
+  "lib/features/onboarding/onboarding_page.dart",
+  "lib/core/theme.dart",
+  "test/widget_test.dart",
+  "office-tauri/src/App.tsx",
+  "office-tauri/src/AgentGraph.tsx",
+  "office-tauri/src/app.css",
+  "office-tauri/src-tauri/src/activity.rs",
+  "office-tauri/src-tauri/src/office.rs",
+];
+
+const HEAD_CARD = `import 'package:flutter/material.dart';
+
+/// 예약 한 건을 보여 주는 카드
+class BookingCard extends StatelessWidget {
+  const BookingCard({super.key, required this.title, required this.time});
+
+  final String title;
+  final DateTime time;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        title: Text(title),
+        subtitle: Text(time.toString()),
+      ),
+    );
+  }
+}
+`;
+
+const CARD = `import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+/// 예약 한 건을 보여 주는 카드
+class BookingCard extends StatelessWidget {
+  const BookingCard({super.key, required this.title, required this.time, this.onCancel});
+
+  final String title;
+  final DateTime time;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ListTile(
+        title: Text(title, style: theme.textTheme.titleMedium),
+        subtitle: Text(DateFormat('M월 d일 HH:mm').format(time)),
+        trailing: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: onCancel,
+        ),
+      ),
+    );
+  }
+}
+`;
+
+// 대화창 미리보기: Claude Code 화면을 흉내 낸 글자 (진짜는 herdr agent attach가 보낸다)
+const E = "\x1b[";
+const SCREEN = [
+  `${E}2J${E}H`,
+  `${E}38;2;217;119;87m ▐▛███▜▌${E}0m   ${E}1mClaude Code${E}0m v2.1.334`,
+  `${E}38;2;217;119;87m▝▜█████▛▘${E}0m  Opus 5.5 · Claude Ultra`,
+  `${E}38;2;217;119;87m  ▘▘ ▝▝${E}0m    ${E}2m~/gitgraph-lite${E}0m`,
+  "",
+  `${E}48;2;220;220;220m${E}38;2;102;102;102m❯${E}39m 에이전트 목록을 herdr처럼 보여 주고, 누르면 그래프와 대화창이 나오게 해 줘 ${E}0m`,
+  "",
+  `${E}38;2;40;160;80m⏺${E}0m 목록과 그래프를 만들고 있어요. 먼저 Rust 쪽부터 볼게요.`,
+  "",
+  `${E}38;2;40;160;80m⏺${E}0m ${E}1mRead${E}0m(office-tauri/src-tauri/src/office.rs)`,
+  `  ⎿  Read 213 lines`,
+  "",
+  `${E}38;2;40;160;80m⏺${E}0m ${E}1mUpdate${E}0m(office-tauri/src/AgentGraph.tsx)`,
+  `  ⎿  Updated with ${E}32m48 additions${E}0m and ${E}31m12 removals${E}0m`,
+  "",
+  `${E}38;2;217;119;87m✻${E}0m ${E}38;2;217;119;87mCooking…${E}0m ${E}2m(42s · ↓ 1.2k tokens · esc to interrupt)${E}0m`,
+  "",
+  `${E}2m────────────────────────────────────────────────────────────────────${E}0m`,
+  `${E}1m❯${E}0m `,
+  `${E}2m────────────────────────────────────────────────────────────────────${E}0m`,
+  `  ${E}2m⏵⏵ bypass permissions on (shift+tab to cycle)${E}0m`,
+].join("\r\n");
+
+export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (cmd === "term_write") {
+    // 진짜 터미널처럼 친 글자를 되돌려 보낸다 (Ctrl+U는 줄을 지운다)
+    const data = String(args?.data ?? "");
+    mockEmit("term-output", { id: args?.id, data: data === "\u0015" ? "\r\x1b[2K❯ " : data });
+    return null as T;
+  }
+  if (cmd === "term_open") {
+    const id = args?.id;
+    window.setTimeout(() => mockEmit("term-output", { id, data: SCREEN }), 50);
+    return null as T;
+  }
+  const path = String(args?.path ?? "");
+  const card = path.endsWith("booking_card.dart");
+  const answers: Record<string, unknown> = {
+    office: OFFICE,
+    project: PROJECT,
+    git_graph: GRAPH,
+    commit_detail: COMMIT(String(args?.sha ?? "")),
+    file_at: card ? (String(args?.rev ?? "").endsWith("^") ? HEAD_CARD : CARD) : `// ${path}\n`,
+    agent_activity: ACTIVITY[String(args?.pane ?? "")] ?? { found: false, prompt: null, reply: null, tools: [], helpers: [] },
+    focus: null,
+    wake: null,
+    sleep_agents: [],
+    list_files: FILES,
+    read_file: { text: card ? CARD : `// ${path}\n`, mtime: 1, readonly: false },
+    head_text: card ? HEAD_CARD : null,
+    write_file: Date.now(),
+    project_roots: [`${HOME}/gitgraph-lite`, `${HOME}/dev/Sun-Onboarding`],
+    watch_files: null,
+    lsp_sync: path.endsWith(".dart"),
+    lsp_complete: [
+      { label: "onCancel", kind: 5, detail: "VoidCallback?", insert: "onCancel", range: null },
+      { label: "onPressed", kind: 5, detail: "VoidCallback?", insert: "onPressed", range: null },
+    ],
+    lsp_close: null,
+    lsp_status: [{ lang: "dart", root: `${HOME}/dev/Sun-Onboarding`, mem_mb: 420, busy: false }],
+    dev_query: "",
+    term_write: null,
+    term_resize: null,
+    term_close: null,
+    end_agent: null,
+  };
+  if (!(cmd in answers)) throw new Error(`가짜 데이터에 없는 명령: ${cmd}`);
+  return answers[cmd] as T;
+}

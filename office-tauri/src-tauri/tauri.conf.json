@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "ggl 사무실",
+        "title": "ggl",
         "width": 1440,
         "height": 900,
         "minWidth": 900,

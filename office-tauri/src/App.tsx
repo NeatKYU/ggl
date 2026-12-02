@@ -1,290 +1,685 @@
-import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import type { Desk, LogEntry, Office, Room } from "./types";
+// 화면 뼈대 (편집기 바탕): 왼쪽 끝 아이콘 줄, 옆 패널(에이전트 목록 | 파일), 가운데 탭(파일 · 에이전트 그래프 · 깃 그래프),
+// 아래 상태 줄. 편집기(CodeMirror)는 파일을 처음 열 때만 불러온다.
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import AgentGraph from "./AgentGraph";
+import { AgentsPanel, agentsOf, allDesks, mb, StatusIcon, STATUS_TEXT } from "./agents";
+import { call, listenTo } from "./bridge";
+import type { WorkspaceHandle } from "./editor/Workspace";
+import { FileTypeIcon } from "./fileIcons";
+import { base, FilesPanel, QuickOpen } from "./files";
+import GitGraph from "./GitGraph";
+import { alwaysMove, stopMotion } from "./ticker";
+import { Tips } from "./tips";
+import {
+  Branch,
+  Chip,
+  Close,
+  Files,
+  GitGraph as GitIcon,
+  Hand,
+  Inbox,
+  LogOut,
+  Moon,
+  PanelLeft,
+  Pulse,
+  Search,
+  Sparkles,
+  Sun,
+} from "./icons";
+import type { Activity, Agent, FileFlags, FileRef, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
 
-const KIND_LABEL = { claude: "Claude", codex: "Codex", other: "기타" } as const;
+type Theme = "light" | "dark";
+type View = "agents" | "files";
 
-function now(): string {
-  return new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+const Workspace = lazy(() => import("./editor/Workspace"));
+
+const query = new URLSearchParams(location.search);
+
+function saved<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  const asked = query.get(key.replace("ggl.", ""));
+  if (asked && (allowed as readonly string[]).includes(asked)) return asked as T;
+  try {
+    const v = localStorage.getItem(key);
+    if (v && (allowed as readonly string[]).includes(v)) return v as T;
+  } catch {
+    // 저장소를 못 쓰는 창이면 기본값
+  }
+  return fallback;
 }
 
-function allDesks(o: Office): Desk[] {
-  return [...o.rooms.flatMap((r) => [r.lead, ...r.desks]), ...o.shared];
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // 다음에 열 때 기본값일 뿐
+  }
 }
 
-/** 이전 사무실과 비교해서 변화 기록(보고)을 만든다. */
-function diff(prev: Office, next: Office): LogEntry[] {
-  const time = now();
-  const out: LogEntry[] = [];
-  const prevRooms = new Map(prev.rooms.map((r) => [r.id, r]));
-  const nextRooms = new Map(next.rooms.map((r) => [r.id, r]));
-  for (const r of next.rooms) {
-    if (!prevRooms.has(r.id)) out.push({ time, text: `방 생김 · ${r.lead.title}`, tone: "plain" });
+function savedRoot(): string | null {
+  if (query.get("root")) return query.get("root");
+  try {
+    return localStorage.getItem("ggl.root");
+  } catch {
+    return null;
   }
-  for (const r of prev.rooms) {
-    if (!nextRooms.has(r.id)) out.push({ time, text: `방 정리 · ${r.lead.title}`, tone: "plain" });
-  }
-  const prevHelpers = new Map(prev.rooms.flatMap((r) => r.desks.map((d) => [d.id, d] as const)));
-  const nextHelpers = new Map(next.rooms.flatMap((r) => r.desks.map((d) => [d.id, d] as const)));
-  for (const [id, d] of nextHelpers) {
-    if (!prevHelpers.has(id)) out.push({ time, text: `책상 생김 · ${KIND_LABEL[d.kind]} ${d.title}`, tone: "plain" });
-  }
-  for (const [id, d] of prevHelpers) {
-    if (!nextHelpers.has(id)) out.push({ time, text: `보고 · ${d.title} 끝남, 책상 치움`, tone: "report" });
-  }
-  const before = new Map(allDesks(prev).map((d) => [d.id, d]));
-  for (const d of allDesks(next)) {
-    const old = before.get(d.id);
-    if (!old || old.status === d.status) continue;
-    if (d.status === "blocked") out.push({ time, text: `결재 요청 · ${d.title}`, tone: "ask" });
-    if (d.status === "done") out.push({ time, text: `보고 · ${d.title} 끝남`, tone: "report" });
-  }
-  return out;
 }
 
-function Sprite({ kind }: { kind: Desk["kind"] }) {
-  return <span className={`px ${kind === "claude" ? "px-claude" : "px-codex"}`} aria-hidden="true" />;
+const fileKey = (f: FileRef) => `${f.root}/${f.path}${f.rev ? `@${f.rev}` : ""}`;
+
+function tabTitle(t: Tab): string {
+  if (t.kind === "file") return base(t.file.path) + (t.file.rev ? ` @${t.file.rev.slice(0, 7)}` : "");
+  if (t.kind === "agent") return t.title;
+  return `깃 그래프 · ${base(t.root)}`;
 }
 
-function Monitor({ status }: { status: Desk["status"] }) {
-  const lit = status === "working" ? "on" : status === "blocked" ? "ask" : status === "quiet" ? "dim" : "off";
-  return (
-    <span className={`mn ${lit}`} aria-hidden="true">
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
-function Sign({ status }: { status: Desk["status"] }) {
-  if (status === "blocked") return <span className="sg ask">!</span>;
-  if (status === "quiet") return <span className="sg q">?</span>;
-  if (status === "done")
-    return (
-      <span className="sg ok">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" aria-hidden="true">
-          <path d="M5 12l5 5 9-10" />
-        </svg>
-      </span>
+/** 보고 있는 에이전트의 활동을 읽는다. 일하는 동안은 2초마다 (Rust가 새로 붙은 줄만 읽는다), 아니면 상태가 바뀔 때만. */
+function useActivities(watch: string[], agents: Agent[]): Record<string, Activity> {
+  const [found, setFound] = useState<Record<string, Activity>>({});
+  const watched = watch.map((id) => agents.find((a) => a.lead.id === id)).filter((a): a is Agent => !!a);
+  const key = watched.map((a) => `${a.lead.id}:${a.lead.status}:${a.helpers.map((h) => h.status).join()}`).join("|");
+  useEffect(() => {
+    if (watched.length === 0) return;
+    let alive = true;
+    const load = () => {
+      for (const a of watched) {
+        call<Activity>("agent_activity", { pane: a.lead.id })
+          .then((act) => alive && setFound((f) => ({ ...f, [a.lead.id]: act })))
+          .catch(() => {});
+      }
+    };
+    load();
+    const busy = watched.some(
+      (a) => a.lead.status === "working" || a.lead.status === "blocked" || a.helpers.some((h) => h.status === "working"),
     );
-  return null;
-}
-
-const STATUS_TEXT: Record<Desk["status"], string> = {
-  working: "일하는 중",
-  idle: "쉬는 중",
-  blocked: "결재 기다림",
-  done: "끝남 · 보고서 올림",
-  quiet: "몇 분째 새 출력 없음",
-  unknown: "상태 모름",
-};
-
-function DeskView(props: { desk: Desk; lead?: boolean; selected: boolean; onSelect: (d: Desk) => void }) {
-  const { desk, lead, selected, onSelect } = props;
-  const resting = desk.status === "idle" || desk.status === "unknown";
-  return (
-    <button
-      type="button"
-      className={`dsk${lead ? " lead" : ""}${resting ? " rest" : ""}${selected ? " sel" : ""}`}
-      onClick={() => onSelect(desk)}
-      aria-label={`${desk.title}, ${KIND_LABEL[desk.kind]}, ${STATUS_TEXT[desk.status]}`}
-    >
-      <span className="chr" />
-      <Sprite kind={desk.kind} />
-      <span className="dk" />
-      <Monitor status={desk.status} />
-      <Sign status={desk.status} />
-      <span className="np">
-        {lead && <span className="tag ld">팀장</span>}
-        <span className={`tag ${desk.kind === "claude" ? "cl" : "cx"}`}>{KIND_LABEL[desk.kind]}</span>
-        {desk.title}
-      </span>
-    </button>
-  );
-}
-
-function RoomView(props: { room: Room; selected: string | null; onSelect: (d: Desk) => void }) {
-  const { room, selected, onSelect } = props;
-  return (
-    <section className="room" aria-label={`방: ${room.lead.title}`}>
-      <div className="rh">
-        방 · {room.lead.title}
-        <span className="ct">
-          {room.lead.project} · 책상 {room.desks.length + 1}
-        </span>
-      </div>
-      <div className="lead-row">
-        <DeskView desk={room.lead} lead selected={selected === room.lead.id} onSelect={onSelect} />
-      </div>
-      <div className="desk-row">
-        {room.desks.map((d) => (
-          <DeskView key={d.id} desk={d} selected={selected === d.id} onSelect={onSelect} />
-        ))}
-        {room.desks.length === 0 && (
-          <div className="ghost">
-            도우미 {room.done_helpers}명이 일을 끝내서
-            <br />
-            책상을 치웠어요
-          </div>
-        )}
-      </div>
-    </section>
-  );
+    // 창이 가려져 있으면 건너뛴다
+    const timer = busy ? window.setInterval(() => document.hidden || load(), 2000) : undefined;
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [key]);
+  return found;
 }
 
 export default function App() {
   const [office, setOffice] = useState<Office | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [log, setLog] = useState<LogEntry[]>([]);
-  const prev = useRef<Office | null>(null);
+  const [theme, setTheme] = useState<Theme>(() => saved("ggl.theme", ["light", "dark"] as const, "light"));
+  const [view, setView] = useState<View | null>(() => saved("ggl.view", ["agents", "files"] as const, "agents"));
+  /** 에이전트 탭에 상태 그래프를 보여 준다 (끄면 대화창만) */
+  const [graphOn, setGraphOn] = useState(() => saved("ggl.agentGraph", ["on", "off"] as const, "on") === "on");
+  const [selected, setSelected] = useState<string | null>(query.get("pick"));
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const [flags, setFlags] = useState<Record<string, FileFlags>>({});
+  const [request, setRequest] = useState<OpenRequest | null>(null);
+  const [editorWanted, setEditorWanted] = useState(false);
+  const [root, setRootState] = useState<string | null>(savedRoot);
+  const [roots, setRoots] = useState<string[]>([]);
+  const [files, setFiles] = useState<string[] | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
+  const [quick, setQuick] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
+  /** 바뀌면 파일 표시와 깃 그래프를 다시 읽는다 */
+  const [stamp, setStamp] = useState(0);
+  const [leaving, setLeaving] = useState<string[]>([]);
+  /** 종료하는 중인 창들 */
+  const [ending, setEnding] = useState<string[]>([]);
+  const [waking, setWaking] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [toast, setToast] = useState<string | null>(null);
+  const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+  const ws = useRef<WorkspaceHandle>(null);
+  const tabsRef = useRef<Tab[]>([]);
+  tabsRef.current = tabs;
+  const lastStatus = useRef("");
 
+  const agents = office ? agentsOf(office) : [];
+  const desks = allDesks(agents);
+  const activeTab = tabs.find((t) => t.key === active) ?? null;
+  // 활동은 그래프에만 쓴다: 그래프를 끄면 읽지 않는다
+  const activities = useActivities(activeTab?.kind === "agent" && graphOn ? [activeTab.id] : [], agents);
+
+  const say = (text: string) => {
+    setToast(text);
+    window.setTimeout(() => setToast((t) => (t === text ? null : t)), 5000);
+  };
+
+  const setRoot = (r: string) => {
+    setRootState(r);
+    remember("ggl.root", r);
+  };
+  /** 에이전트가 일하는 폴더 → 저장소 맨 위 폴더 */
+  const rootOf = async (cwd: string) => (await call<string[]>("project_roots", { cwds: [cwd] }).catch(() => []))[0] ?? null;
+
+  // ── 탭 ──
+  const addTab = (tab: Tab) => {
+    setTabs((ts) => {
+      if (ts.some((t) => t.key === tab.key)) return ts;
+      // 지금 탭 바로 뒤에 연다
+      const at = ts.findIndex((t) => t.key === active);
+      return at < 0 ? [...ts, tab] : [...ts.slice(0, at + 1), tab, ...ts.slice(at + 1)];
+    });
+    setActive(tab.key);
+  };
+  const openFile = (f: FileRef) => {
+    const key = fileKey(f);
+    addTab({ key, kind: "file", file: f });
+    setEditorWanted(true);
+    setRequest((r) => ({ ...f, key, n: (r?.n ?? 0) + 1 }));
+    if (!f.rev) setRecent((r) => [f.path, ...r.filter((p) => p !== f.path)].slice(0, 8));
+  };
+  /** 에이전트 그래프 탭. 한 번 누르면 미리보기 탭 하나를 바꿔 가며 쓰고, `pin`이면 남는 탭으로 연다. */
+  const openAgent = (id: string, pin = false) => {
+    const key = `agent:${id}`;
+    const title = agents.find((x) => x.lead.id === id)?.lead.title ?? id;
+    const ts = tabsRef.current;
+    if (ts.some((t) => t.key === key)) {
+      if (pin) setTabs(ts.map((t) => (t.key === key && t.kind === "agent" ? { ...t, preview: false } : t)));
+    } else {
+      const tab: Tab = { key, kind: "agent", id, title, preview: !pin };
+      const at = ts.findIndex((t) => t.kind === "agent" && t.preview);
+      if (at >= 0) setTabs(ts.map((t, i) => (i === at ? tab : t)));
+      else return addTab(tab);
+    }
+    setActive(key);
+  };
+  const openGit = (r: string) => addTab({ key: `git:${r}`, kind: "git", root: r });
+  const toggleGit = () => {
+    if (activeTab?.kind === "git") return closeTab(activeTab.key);
+    if (root) openGit(root);
+    else say("저장소를 먼저 골라 주세요");
+  };
+  const removeTab = (key: string) => {
+    const ts = tabsRef.current;
+    const i = ts.findIndex((t) => t.key === key);
+    if (i < 0) return;
+    const rest = ts.filter((t) => t.key !== key);
+    setTabs(rest);
+    setActive((a) => (a === key ? (rest[Math.min(i, rest.length - 1)]?.key ?? null) : a));
+    setFlags(({ [key]: _, ...others }) => others);
+  };
+  const closeTab = (key: string) => {
+    const tab = tabsRef.current.find((t) => t.key === key);
+    if (tab?.kind === "file" && ws.current) ws.current.close(key);
+    else removeTab(key);
+  };
+  const cycleTab = (step: number) => {
+    const i = tabs.findIndex((t) => t.key === active);
+    if (tabs.length) setActive(tabs[(i + step + tabs.length) % tabs.length].key);
+  };
+
+  const showView = (v: View) => {
+    setView((cur) => (cur === v ? null : v));
+    remember("ggl.view", v);
+  };
+  const openQuick = () => {
+    if (!root) return say("저장소를 먼저 골라 주세요");
+    setQuick(true);
+  };
+
+  // 켠 뒤 잠깐 쉬었다가 대화창 코드(xterm.js)를 미리 읽어 둔다. 처음 에이전트를 누를 때 멈칫하지 않게.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void import("./AgentTerminal"), 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // ── 테마 ──
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    remember("ggl.theme", theme);
+  }, [theme]);
+
+  // ── 에이전트 (herdr) ──
   useEffect(() => {
     const apply = (next: Office) => {
-      if (prev.current) {
-        const entries = diff(prev.current, next);
-        if (entries.length) setLog((l) => [...entries.reverse(), ...l].slice(0, 40));
-      } else {
-        setLog([{ time: now(), text: `사무실 문 열었어요 · 에이전트 ${allDesks(next).length}명`, tone: "plain" }]);
-      }
-      prev.current = next;
       setOffice(next);
+      // 상태가 바뀌면 에이전트가 파일을 고쳤을 수 있다: 바뀐 파일 표시와 깃 그래프를 다시 읽는다
+      const status = agentsOf(next)
+        .map((a) => `${a.lead.id}${a.lead.status}`)
+        .join();
+      if (status !== lastStatus.current) {
+        lastStatus.current = status;
+        setStamp((n) => n + 1);
+      }
     };
-    invoke<Office>("office").then(apply);
-    const off = listen<Office>("office-changed", (e) => apply(e.payload));
+    call<Office>("office").then(apply);
+    const off = listenTo<Office>("office-changed", apply);
     return () => {
       off.then((f) => f());
     };
   }, []);
 
-  if (!office) return <div className="loading">사무실 여는 중…</div>;
+  // 저장소 고르기: 에이전트들이 일하는 곳
+  const cwdKey = [...new Set(desks.map((d) => d.cwd))].sort().join("|");
+  useEffect(() => {
+    if (!office) return;
+    const cwds = cwdKey ? cwdKey.split("|") : [];
+    call<string[]>("project_roots", { cwds })
+      .then((rs) => {
+        setRoots(rs);
+        if (!root && rs.length) setRoot(rs[0]);
+      })
+      .catch(() => {});
+  }, [cwdKey, office !== null]);
 
-  const desks = allDesks(office);
-  const waiting = desks.filter((d) => d.status === "blocked");
-  const reports = desks.filter((d) => d.status === "done");
-  const resting = office.shared.filter((d) => d.status === "idle");
-  const pick = desks.find((d) => d.id === selected) ?? waiting[0] ?? null;
-  const select = (d: Desk) => setSelected(d.id);
+  // 그 저장소의 파일 목록 (파일 패널이나 ⌘P를 쓸 때만)과 바뀐 파일
+  const needFiles = view === "files" || quick;
+  useEffect(() => {
+    setFiles(null);
+  }, [root]);
+  useEffect(() => {
+    if (!root || !needFiles) return;
+    call<string[]>("list_files", { root })
+      .then(setFiles)
+      .catch((e) => say(String(e)));
+  }, [root, needFiles, stamp]);
+  useEffect(() => {
+    if (!root) return;
+    call<Project>("project", { cwd: root })
+      .then(setProject)
+      .catch(() => setProject(null));
+  }, [root, stamp]);
+
+  // ── 화면 확인용: 주소 뒤 ?pick=&graph=&git=1&root=&edit=&diff=1&quick=1 (앱은 GGL_OFFICE_OPEN) ──
+  useEffect(() => {
+    if (!office) return;
+    (async () => {
+      const q = [...query.keys()].length ? query : new URLSearchParams(await call<string>("dev_query").catch(() => ""));
+      const r = q.get("root");
+      if (r) setRoot(r);
+      const path = q.get("edit");
+      if (r && path) openFile({ root: r, path, diff: q.get("diff") === "1" });
+      const graph = q.get("graph");
+      if (graph) openAgent(graph, true);
+      if (r && q.get("git") === "1") openGit(r);
+      if (q.get("pick")) select(q.get("pick")!, false);
+      if (q.get("quick") === "1") setQuick(true);
+      if (q.get("agentGraph")) setGraphOn(q.get("agentGraph") === "on");
+      if (q.get("motion") === "off") stopMotion();
+      if (q.get("motion") === "always") alwaysMove();
+      const test = q.get("selftest");
+      if (test) import("./selftest").then((m) => m.run(test, q.get("log") ?? "/tmp/ggl-selftest.log"));
+    })();
+  }, [office !== null]);
+
+  // ── 단축키 (편집기 안에서 이미 처리한 키는 건너뛴다) ──
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const cmd = e.metaKey && !e.ctrlKey;
+      let done = true;
+      if (cmd && !e.shiftKey && e.code === "KeyP") openQuick();
+      else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyG") toggleGit();
+      else if (cmd && e.shiftKey && e.code === "KeyA") showView("agents");
+      else if (cmd && e.shiftKey && e.code === "KeyE") showView("files");
+      else if (cmd && !e.shiftKey && e.code === "KeyB") setView((v) => (v ? null : "agents"));
+      else if (cmd && !e.shiftKey && e.code === "KeyW" && active) closeTab(active);
+      else if (e.ctrlKey && e.code === "Tab") cycleTab(e.shiftKey ? -1 : 1);
+      else done = false;
+      if (done) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // ── 퇴근 · 깨우기 ──
+  const sleep = async (panes: string[]) => {
+    setLeaving(panes);
+    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([p]) => !panes.includes(p))));
+    const out = await call<Outcome[]>("sleep_agents", { panes });
+    setLeaving([]);
+    const ok = out.filter((o) => o.ok);
+    const failed = out.filter((o) => !o.ok);
+    const freed = ok.reduce((n, o) => n + o.saved_mb, 0);
+    if (ok.length) say(`퇴근 ${ok.length}명${freed ? ` · ${mb(freed)} 아낌` : ""}${failed.length ? ` · 못 보낸 에이전트 ${failed.length}명` : ""}`);
+    else if (failed.length === 1) say(`퇴근 못 함: ${failed[0].message}`);
+    setErrors((e) => ({ ...e, ...Object.fromEntries(failed.map((o) => [o.pane, o.message])) }));
+  };
+  const wake = async (s: Sleeper) => {
+    setWaking(s.pane);
+    try {
+      await call("wake", { pane: s.pane });
+      say(`깨웠어요 · ${s.title}`);
+      setErrors(({ [s.pane]: _, ...rest }) => rest);
+    } catch (e) {
+      setErrors((x) => ({ ...x, [s.pane]: String(e) }));
+    } finally {
+      setWaking(null);
+    }
+  };
+
+  /** 목록에서 에이전트(또는 도우미)를 눌렀다: 그 팀장의 그래프를 오른쪽에 연다 */
+  const select = async (id: string, pin: boolean) => {
+    setSelected(id);
+    openAgent(id.split("/")[0], pin);
+    const d = desks.find((x) => x.id === id);
+    const r = d && (await rootOf(d.cwd));
+    if (r) setRoot(r);
+  };
+  const end = async (pane: string) => {
+    setEnding((e) => [...e, pane]);
+    setErrors(({ [pane]: _, ...rest }) => rest);
+    const title = desks.find((d) => d.pane === pane)?.title ?? pane;
+    try {
+      await call("end_agent", { pane });
+      say(`종료했어요 · ${title}`);
+    } catch (e) {
+      setErrors((x) => ({ ...x, [pane]: String(e) }));
+    } finally {
+      setEnding((e) => e.filter((p) => p !== pane));
+    }
+  };
+  const filesOf = async (cwd: string) => {
+    const r = await rootOf(cwd);
+    if (!r) return say("git 저장소가 아니에요");
+    setRoot(r);
+    setView("files");
+  };
+  const gitOf = async (cwd: string) => {
+    const r = await rootOf(cwd);
+    if (r) openGit(r);
+    else say("git 저장소가 아니에요");
+  };
+
+  if (!office) return <div className="loading">에이전트를 불러오는 중…</div>;
+
+  const working = desks.filter((d) => d.status === "working").length;
+  const waiting = agents.filter((a) => a.lead.status === "blocked");
+  const reports = agents.filter((a) => a.lead.status === "done");
+  const activeFile = activeTab?.kind === "file" ? activeTab.key : null;
+  const activeAgent = activeTab?.kind === "agent" ? (agents.find((a) => a.lead.id === activeTab.id) ?? null) : null;
+  const pane = activeAgent?.lead.pane;
 
   return (
-    <div className="app">
-      <header className="top">
-        <span className="brand">ggl</span>
-        <nav className="tabs" aria-label="화면">
-          <button type="button" className="tab on" aria-pressed="true">
-            사무실{waiting.length > 0 && <span className="pill ask">결재 {waiting.length}</span>}
-          </button>
-          <button type="button" className="tab" disabled title="곧 옮겨 와요">
-            코드
-          </button>
-          <button type="button" className="tab" disabled title="곧 옮겨 와요">
-            그래프
-          </button>
-        </nav>
-        <span className="grow" />
-        <span className="conn">
-          <span className={`dot ${office.error ? "bad" : "good"}`} />
-          {office.error ? office.error : "herdr 연결됨"}
+    <div className={`frame${view ? "" : " no-side"}`}>
+      <nav className="actbar" aria-label="화면 고르기">
+        <span className="logo" aria-hidden="true">
+          g
         </span>
-      </header>
-
-      <div className="strip">
-        <b>오늘의 사무실</b>
-        <span className="chip">방 {office.rooms.length}</span>
-        <span className="chip">책상 {desks.length}</span>
-        <span className="chip ask">결재 대기 {waiting.length}</span>
-        <span className="chip report">보고서 {reports.length}</span>
-        <span className="chip">쉼 {resting.length}</span>
-        <span className="grow" />
-        <span className="muted">움직임 없음 · 바뀔 때만 다시 그려요</span>
-      </div>
-
-      <div className="body">
-        <main className="floor">
-          <div className="rooms">
-            {office.rooms.map((r) => (
-              <RoomView key={r.id} room={r} selected={pick?.id ?? null} onSelect={select} />
-            ))}
-            <section className="room ceo" aria-label="대표실">
-              <div className="rh">
-                대표실<span className="ct">나</span>
-              </div>
-              <div className="ceo-desk">
-                <span className="chr big" />
-                <span className="px px-ceo" aria-hidden="true" />
-                <span className="dk big" />
-              </div>
-              <div className="ceo-list">
-                <b className="ask">결재 대기 {waiting.length}</b>
-                {waiting.length === 0 && <span className="muted">없어요</span>}
-                {waiting.map((d) => (
-                  <button key={d.id} type="button" className="line" onClick={() => select(d)}>
-                    ! {d.title}
-                  </button>
-                ))}
-                <b className="report">결재함 보고서 {reports.length}</b>
-                {reports.length === 0 && <span className="muted">없어요</span>}
-                {reports.map((d) => (
-                  <button key={d.id} type="button" className="line report" onClick={() => select(d)}>
-                    {d.title}
-                  </button>
-                ))}
-              </div>
-            </section>
-          </div>
-
-          <section className="room open" aria-label="공용 사무실">
-            <div className="rh">
-              공용 사무실<span className="pj">혼자 일하는 직원 {office.shared.length}</span>
-              <span className="ct">쉬는 직원 {resting.length}</span>
-            </div>
-            <div className="desk-row wide">
-              {office.shared.map((d) => (
-                <DeskView key={d.id} desk={d} selected={pick?.id === d.id} onSelect={select} />
-              ))}
-            </div>
-          </section>
-        </main>
-
-        <aside className="side" aria-label="고른 책상과 변화 기록">
-          {pick ? (
-            <div className="card">
-              <div className="who">
-                <span className="avatar">
-                  <Sprite kind={pick.kind} />
-                </span>
-                <span className="names">
-                  <b>{pick.title}</b>
-                  <span>
-                    <span className={`tag ${pick.kind === "claude" ? "cl" : "cx"}`}>{KIND_LABEL[pick.kind]}</span>
-                    {pick.project}
-                  </span>
-                </span>
-              </div>
-              <div className={`state ${pick.status}`}>{STATUS_TEXT[pick.status]}</div>
-              {pick.pane ? (
-                <button type="button" className="btn primary" onClick={() => invoke("focus", { pane: pick.pane })}>
-                  herdr에서 보기
-                </button>
-              ) : (
-                <span className="muted">도우미는 팀장 창 안에서 일해요. 팀장 책상을 눌러 herdr로 가요.</span>
-              )}
-            </div>
-          ) : (
-            <div className="card muted">책상을 누르면 여기에 자세히 나와요</div>
+        <ActButton on={view === "agents"} label="에이전트 (⌘⇧A)" onClick={() => showView("agents")}>
+          <Sparkles size={21} />
+          {(waiting.length > 0 || reports.length > 0) && (
+            <i className={`badge ${waiting.length ? "ask" : "report"}`}>{waiting.length || reports.length}</i>
           )}
-          <div className="log">
-            <b>사무실 변화 기록 · 보고</b>
-            {log.map((e, i) => (
-              <div key={i} className={`entry ${e.tone}`}>
-                <span className="tm">{e.time}</span>
-                <span>{e.text}</span>
-              </div>
-            ))}
-          </div>
+        </ActButton>
+        <ActButton on={view === "files"} label="파일 (⌘⇧E)" onClick={() => showView("files")}>
+          <Files size={20} />
+        </ActButton>
+        <ActButton label="파일 찾기 (⌘P)" onClick={openQuick}>
+          <Search size={20} />
+        </ActButton>
+        <ActButton on={activeTab?.kind === "git"} label="깃 그래프 (⌃⇧G)" onClick={toggleGit}>
+          <GitIcon size={20} />
+        </ActButton>
+        <span className="grow" />
+        <ActButton label={view ? "옆 패널 접기 (⌘B)" : "옆 패널 펴기 (⌘B)"} onClick={() => setView((v) => (v ? null : "agents"))}>
+          <PanelLeft size={19} />
+        </ActButton>
+        <ActButton
+          label={theme === "light" ? "어두운 테마로" : "밝은 테마로"}
+          onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+        >
+          {theme === "light" ? <Moon size={19} /> : <Sun size={19} />}
+        </ActButton>
+      </nav>
+
+      {view && (
+        <aside className="side">
+          {view === "agents" ? (
+            <AgentsPanel
+              office={office}
+              agents={agents}
+              selected={selected}
+              onSelect={select}
+              onFocus={(p) => call("focus", { pane: p }).catch((e) => say(String(e)))}
+              onSleep={sleep}
+              onEnd={end}
+              onWake={wake}
+              leaving={leaving}
+              ending={ending}
+              waking={waking}
+              errors={errors}
+            />
+          ) : root ? (
+            <FilesPanel
+              root={root}
+              roots={roots}
+              onRoot={setRoot}
+              files={files}
+              project={project}
+              active={activeTab?.kind === "file" && activeTab.file.root === root && !activeTab.file.rev ? activeTab.file.path : null}
+              onOpen={(path) => openFile({ root, path })}
+              onQuick={openQuick}
+              onRefresh={() => setStamp((n) => n + 1)}
+            />
+          ) : (
+            <p className="notice">에이전트가 일하는 저장소가 아직 없어요</p>
+          )}
         </aside>
-      </div>
+      )}
+
+      <main className="main">
+        {tabs.length > 0 && (
+          <div className="tabs" role="tablist" aria-label="열린 탭">
+            {tabs.map((t) => {
+              const f = flags[t.key];
+              const on = t.key === active;
+              const icon =
+                t.kind === "file" ? (
+                  <FileTypeIcon path={t.file.path} size={15} />
+                ) : t.kind === "agent" ? (
+                  <Sparkles size={13} />
+                ) : (
+                  <GitIcon size={13} />
+                );
+              const preview = t.kind === "agent" && t.preview;
+              return (
+                <div key={t.key} className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}`} role="tab" aria-selected={on}>
+                  <button
+                    type="button"
+                    className="tab-name"
+                    onClick={() => setActive(t.key)}
+                    onDoubleClick={() => t.kind === "agent" && openAgent(t.id, true)}
+                    onAuxClick={(e) => e.button === 1 && closeTab(t.key)}
+                    title={t.kind === "file" ? `${t.file.root}/${t.file.path}` : tabTitle(t)}
+                  >
+                    {icon}
+                    {tabTitle(t)}
+                  </button>
+                  <button
+                    type="button"
+                    className={`tab-x${f?.dirty ? " dirty" : ""}`}
+                    onClick={() => closeTab(t.key)}
+                    title="닫기 (⌘W)"
+                    aria-label={`${tabTitle(t)} 닫기`}
+                  >
+                    {f?.dirty ? <i className="dirty-dot" /> : <Close size={12} />}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="stage">
+          {editorWanted && (
+            <div className={`ed-wrap${activeFile ? "" : " off"}`}>
+              <Suspense fallback={<div className="stage-empty">편집기 여는 중…</div>}>
+                <Workspace
+                  ref={ws}
+                  request={request}
+                  active={activeFile}
+                  appDark={theme === "dark"}
+                  statusSlot={statusSlot}
+                  onFlags={(key, f) => setFlags((x) => ({ ...x, [key]: f }))}
+                  onFailed={(key, message) => {
+                    removeTab(key);
+                    say(message);
+                  }}
+                  onClosed={removeTab}
+                  onShow={setActive}
+                  onSaved={() => setStamp((n) => n + 1)}
+                  onQuickOpen={openQuick}
+                />
+              </Suspense>
+            </div>
+          )}
+          {activeTab?.kind === "agent" && (
+            <AgentGraph
+              key="agent"
+              agent={activeAgent}
+              title={activeTab.title}
+              activity={activities[activeTab.id] ?? null}
+              graph={graphOn}
+              onGraph={() =>
+                setGraphOn((g) => {
+                  remember("ggl.agentGraph", g ? "off" : "on");
+                  return !g;
+                })
+              }
+              dark={theme === "dark"}
+              onFocus={(p) => call("focus", { pane: p }).catch((e) => say(String(e)))}
+              onSleep={sleep}
+              onGit={gitOf}
+              onFiles={filesOf}
+              highlight={selected?.startsWith(`${activeTab.id}/`) ? selected.slice(activeTab.id.length + 1) : null}
+              leaving={leaving}
+              error={pane ? errors[pane] : undefined}
+            />
+          )}
+          {activeTab?.kind === "git" && (
+            <GitGraph
+              key={activeTab.key}
+              root={activeTab.root}
+              roots={roots}
+              onRoot={(r) => {
+                closeTab(activeTab.key);
+                openGit(r);
+              }}
+              onOpenFile={openFile}
+              stamp={stamp}
+            />
+          )}
+          {!activeTab && <Welcome agents={agents} onGraph={openAgent} />}
+          {toast && <div className="toast">{toast}</div>}
+        </div>
+      </main>
+
+      <footer className="statusbar">
+        <button
+          type="button"
+          className="sb-item"
+          title={office.error ?? "herdr 연결됨"}
+          onClick={() => setView("agents")}
+        >
+          <span className={`dot ${office.error ? "bad" : "good"}`} />
+          herdr
+        </button>
+        <span className="sb-item" title="일하는 에이전트 (도우미 포함)">
+          <Pulse size={12} /> {working}
+        </span>
+        <span className={`sb-item${waiting.length ? " ask" : ""}`} title="허락을 기다리는 에이전트">
+          <Hand size={12} /> {waiting.length}
+        </span>
+        <span className={`sb-item${reports.length ? " report" : ""}`} title="끝내고 보고를 기다리는 에이전트">
+          <Inbox size={12} /> {reports.length}
+        </span>
+        <span className="sb-item" title="깨어 있는 에이전트가 쓰는 메모리 (Activity Monitor와 같은 값)">
+          <Chip size={12} /> {mb(office.payroll_mb)}
+        </span>
+        {office.sleepers.length > 0 && (
+          <span className="sb-item" title="퇴근한 에이전트">
+            <LogOut size={12} /> {office.sleepers.length}
+          </span>
+        )}
+        {project && (
+          <button type="button" className="sb-item" onClick={toggleGit} title={`${base(project.root)} · 깃 그래프 (⌃⇧G)`}>
+            <Branch size={12} /> {project.branch}
+            {project.ahead ? ` ↑${project.ahead}` : ""}
+            {project.behind ? ` ↓${project.behind}` : ""}
+          </button>
+        )}
+        <span className="grow" />
+        <span className="sb-editor" ref={setStatusSlot} />
+      </footer>
+
+      <Tips />
+
+      {quick && root && (
+        <QuickOpen
+          files={files ?? []}
+          recent={recent}
+          onClose={() => setQuick(false)}
+          onPick={(p) => {
+            setQuick(false);
+            openFile({ root, path: p });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ActButton(props: { on?: boolean; label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={`act${props.on ? " on" : ""}`}
+      onClick={props.onClick}
+      title={props.label}
+      aria-label={props.label}
+      aria-pressed={props.on}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+/** 탭이 하나도 없을 때: 나를 기다리는 에이전트와 단축키 */
+function Welcome({ agents, onGraph }: { agents: Agent[]; onGraph: (id: string) => void }) {
+  const waiting = agents.filter((a) => a.lead.status === "blocked" || a.lead.status === "done");
+  return (
+    <div className="welcome">
+      <section className="wl-card">
+        <h2>나를 기다리는 에이전트</h2>
+        {waiting.length === 0 ? (
+          <p className="muted">지금은 없어요. 모두 일하는 중이거나 쉬고 있어요.</p>
+        ) : (
+          <ul className="wl-list">
+            {waiting.map((a) => (
+              <li key={a.lead.id}>
+                <button type="button" onClick={() => onGraph(a.lead.id)} title="자세히 보기">
+                  <StatusIcon status={a.lead.status} />
+                  <span className="wl-title">{a.lead.title}</span>
+                  <span className="muted">{a.lead.project}</span>
+                  <span className={`state ${a.lead.status}`}>{STATUS_TEXT[a.lead.status]}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="wl-card keys">
+        <h2>단축키</h2>
+        <dl>
+          <dt>⌘P</dt>
+          <dd>파일 찾기</dd>
+          <dt>⌃⇧G</dt>
+          <dd>깃 그래프</dd>
+          <dt>⌘⇧A</dt>
+          <dd>에이전트 목록</dd>
+          <dt>⌘⇧E</dt>
+          <dd>파일 목록</dd>
+          <dt>⌘B</dt>
+          <dd>옆 패널 접기</dd>
+          <dt>⌘W</dt>
+          <dd>탭 닫기</dd>
+          <dt>⌃Tab</dt>
+          <dd>다음 탭</dd>
+          <dt>⌘S</dt>
+          <dd>저장</dd>
+        </dl>
+      </section>
     </div>
   );
 }

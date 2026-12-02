@@ -1,7 +1,8 @@
-// Rust 쪽 office.rs의 구조와 같다.
+// Rust 쪽 office.rs, sleep.rs, git.rs, activity.rs의 구조와 같다.
 export type Kind = "claude" | "codex" | "other";
 export type Status = "working" | "idle" | "blocked" | "done" | "quiet" | "unknown";
 
+/** 에이전트 하나 (Rust 쪽 이름은 Desk) */
 export type Desk = {
   id: string;
   kind: Kind;
@@ -9,8 +10,18 @@ export type Desk = {
   project: string;
   status: Status;
   pane: string | null;
+  /** 일하는 폴더 (코드와 커밋을 보여 줄 저장소) */
+  cwd: string;
+  /** 이 에이전트가 쓰는 메모리 (MB). 도우미는 팀장 안에서 돌아서 없다. */
+  mem_mb: number | null;
+  /** 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 도우미 없음) */
+  can_sleep: boolean;
+  /** herdr에서 지금 보고 있는 창이라 "모두 퇴근"에서 뺀다 */
+  focused: boolean;
+  session: string | null;
 };
 
+/** 도우미를 띄운 에이전트와 그 도우미들 */
 export type Room = {
   id: string;
   lead: Desk;
@@ -18,14 +29,180 @@ export type Room = {
   done_helpers: number;
 };
 
+export type Sleeper = {
+  pane: string;
+  session: string;
+  title: string;
+  project: string;
+  kind: Kind;
+  /** 퇴근한 시각 (유닉스 초) */
+  slept_at: number;
+  saved_mb: number;
+};
+
 export type Office = {
   rooms: Room[];
+  /** 도우미 없이 혼자 일하는 에이전트 */
   shared: Desk[];
+  sleepers: Sleeper[];
+  /** 깨어 있는 에이전트가 쓰는 메모리 합 (MB) */
+  payroll_mb: number;
   error: string | null;
 };
 
-export type LogEntry = {
-  time: string;
-  text: string;
-  tone: "plain" | "ask" | "report";
+/** 화면에서 쓰는 모양: 에이전트 하나와 그 도우미 */
+export type Agent = { lead: Desk; helpers: Desk[]; doneHelpers: number };
+
+/** 퇴근시키기 결과 하나 */
+export type Outcome = {
+  pane: string;
+  title: string;
+  ok: boolean;
+  message: string;
+  saved_mb: number;
 };
+
+// ── 활동 (대화 기록 끝부분) ──
+
+export type Said = { text: string; /** 밀리초. 0이면 모름 */ time: number };
+
+export type ToolGroup = "read" | "write" | "shell" | "web" | "agent" | "mcp" | "other";
+
+export type ToolUse = {
+  name: string;
+  group: ToolGroup;
+  target: string;
+  time: number;
+  /** 결과가 왔다. 아직이면 하는 중이거나 허락을 기다리는 중 */
+  done: boolean;
+  failed: boolean;
+};
+
+export type HelperActivity = {
+  id: string;
+  title: string;
+  status: "working" | "quiet" | "done";
+  last: ToolUse | null;
+  time: number;
+};
+
+export type Activity = {
+  found: boolean;
+  prompt: Said | null;
+  reply: Said | null;
+  /** 최신이 먼저 */
+  tools: ToolUse[];
+  helpers: HelperActivity[];
+};
+
+// ── git ──
+
+export type Changed = {
+  path: string;
+  /** M 고침 · A 새로 넣음 · D 지움 · R 이름 바꿈 · ? 아직 git에 없음 */
+  status: string;
+  added: number | null;
+  removed: number | null;
+  untracked: boolean;
+};
+
+export type Project = {
+  root: string;
+  branch: string;
+  /** 올리지 않은 커밋 수 */
+  ahead: number | null;
+  /** 받지 않은 커밋 수 */
+  behind: number | null;
+  files: Changed[];
+};
+
+export type Ref = { name: string; kind: "head" | "branch" | "remote" | "tag" };
+
+export type GraphRow = {
+  /** 커밋 안 한 변경 줄은 비어 있다 */
+  sha: string;
+  short: string;
+  subject: string;
+  author: string;
+  time: number;
+  refs: Ref[];
+  merge: boolean;
+  lane: number;
+  color: number;
+  /** [시작 레인, 끝 레인, 색, 점선이면 1] */
+  edges: [number, number, number, number][];
+};
+
+export type Graph = { root: string; branch: string; rows: GraphRow[]; lanes: number; more: boolean };
+
+export type CommitInfo = {
+  sha: string;
+  short: string;
+  subject: string;
+  body: string;
+  author: string;
+  email: string;
+  time: number;
+  parents: string[];
+  files: Changed[];
+};
+
+// ── 편집기 ──
+
+export type Opened = {
+  text: string;
+  /** 디스크 시각 (밀리초). 저장할 때 그대로 돌려준다. */
+  mtime: number;
+  /** UTF-8이 아니어서 읽기만 하는 파일 */
+  readonly: boolean;
+};
+
+export type LspItem = {
+  label: string;
+  kind: number | null;
+  detail: string | null;
+  insert: string;
+  /** [시작 줄, 시작 글자, 끝 줄, 끝 글자] */
+  range: [number, number, number, number] | null;
+};
+
+export type Problem = {
+  from: [number, number];
+  to: [number, number];
+  /** 1 오류 · 2 경고 · 3 정보 · 4 힌트 */
+  severity: number;
+  message: string;
+};
+
+export type Diagnostics = { path: string; problems: Problem[] };
+
+export type LspStatus = {
+  lang: string;
+  root: string;
+  mem_mb: number;
+  /** 프로젝트를 분석하는 중 */
+  busy: boolean;
+};
+
+/** 파일 탭 하나를 여는 방법. rev가 있으면 그 커밋의 바뀐 부분을 읽기만 한다. */
+export type FileRef = { root: string; path: string; rev?: string; diff?: boolean };
+
+/** 편집기에서 열어 달라는 요청. n이 바뀔 때마다 한 번 연다. */
+export type OpenRequest = FileRef & { key: string; n: number };
+
+/** 파일 탭의 표시 (저장 안 함, 디스크와 부딪힘) */
+export type FileFlags = { dirty: boolean; conflict: boolean };
+
+/** 가운데 탭 하나 */
+export type Tab =
+  | { key: string; kind: "file"; file: FileRef }
+  | {
+      key: string;
+      kind: "agent";
+      id: string;
+      /** 열 때의 제목 (에이전트가 끝나도 남는다) */
+      title: string;
+      /** 목록에서 한 번 눌러 연 미리보기 탭. 다른 에이전트를 누르면 이 탭이 바뀐다. */
+      preview: boolean;
+    }
+  | { key: string; kind: "git"; root: string };
