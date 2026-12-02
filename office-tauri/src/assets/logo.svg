@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- ggl 로고: 깃 가지 끝에 에이전트 동그라미. 앱 아이콘은 scripts/make-icon.sh가 이 그림에 macOS 여백과 그림자를 더해 만든다. -->
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="1024">
+      <stop offset="0" stop-color="#F29C73"/>
+      <stop offset="1" stop-color="#C64F2C"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#bg)"/>
+  <g transform="translate(-54 0)">
+    <g fill="none" stroke="#fff" stroke-width="54" stroke-linecap="round">
+      <path d="M420 290V734"/>
+      <path d="M420 650C420 520 650 580 650 492"/>
+    </g>
+    <circle cx="420" cy="290" r="74" fill="#fff"/>
+    <circle cx="420" cy="734" r="74" fill="#fff"/>
+    <circle cx="650" cy="380" r="112" fill="url(#bg)" stroke="#fff" stroke-width="50"/>
+    <circle cx="650" cy="380" r="40" fill="#fff"/>
+  </g>
+</svg>

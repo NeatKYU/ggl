@@ -50,6 +50,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 파일 종류 아이콘, 폴더 아이콘 | `office-tauri/src/fileIcons.tsx` |
 | 깃 그래프 탭 (⌃⇧G), 커밋 내용. 저장소 고르기 = 에이전트가 일하는 곳 + 더한 프로젝트 (localStorage `ggl.projects`). 고르기 끝의 "＋ 프로젝트 추가…"나 폴더+ 단추 → macOS 폴더 고르기 창 | `office-tauri/src/GitGraph.tsx`, 창은 `src-tauri/src/pick.rs` (NSOpenPanel) |
 | 파일 목록, ⌘P | `office-tauri/src/files.tsx` |
+| 앱 아이콘과 왼쪽 위 로고 (깃 가지 끝에 에이전트 동그라미, 주황). 아이콘 파일은 `cd office-tauri && sh scripts/make-icon.sh`로 다시 만든다 (헤드리스 Chrome으로 macOS 여백·그림자를 더해 찍고 `tauri icon`) | `office-tauri/src/assets/logo.svg` |
 | 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 겹친 종이(그대로), 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표 | `office-tauri/src/icons.tsx` |
 | 색과 모양 (밝은·어두운 테마 토큰은 맨 위) | `office-tauri/src/app.css` |
 | 브라우저 미리보기용 가짜 데이터 | `office-tauri/src/mock.ts` (개발 빌드에만 들어감) |

@@ -2,6 +2,7 @@
 // 아래 상태 줄. 편집기(CodeMirror)는 파일을 처음 열 때만 불러온다.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import AgentGraph from "./AgentGraph";
+import logoUrl from "./assets/logo.svg";
 import AgentsMap from "./AgentsMap";
 import { KindMark } from "./agentNode";
 import { AgentsPanel, agentsOf, allDesks, mb, resetAgentOrder, StatusIcon, STATUS_TEXT } from "./agents";
@@ -533,9 +534,7 @@ export default function App() {
   return (
     <div className={`frame${view ? "" : " no-side"}`}>
       <nav className="actbar" aria-label="화면 고르기">
-        <span className="logo" aria-hidden="true">
-          g
-        </span>
+        <img className="logo" src={logoUrl} alt="" aria-hidden="true" />
         <ActButton on={view === "agents"} label="에이전트 (⌘⇧A)" onClick={() => showView("agents")}>
           <Bot size={21} />
           {(waiting.length > 0 || reports.length > 0) && (
