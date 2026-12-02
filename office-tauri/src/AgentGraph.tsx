@@ -1,111 +1,31 @@
 // 에이전트 탭: 위에 상태 그래프(켜고 끌 수 있다), 아래에 herdr에서 보는 그 Claude Code 대화창.
-// 그래프는 hide의 미션 그래프처럼 나 ─ 에이전트 ─ 도우미들, 에이전트 아래로 코드·터미널·웹·도구.
+// 그래프는 hide처럼 동그라미: 나 ─ 에이전트(종류 아이콘, 링 색이 상태) ─ 오른쪽에 도우미들과 코드·터미널·웹·도구.
 // 선의 색과 모양은 상태를 따르고, 지금 주고받는 선에만 점이 오간다: 최근 8초 안에 쓴 도구의 선, 일하는 도우미의 선,
-// 허락 요청과 보고는 상태가 바뀐 뒤 6초 동안만. 점은 공용 타이머(ticker.ts)가 옮긴다.
+// 허락 요청과 보고는 상태가 바뀐 뒤 6초 동안만. 점과 도는 호는 공용 타이머(ticker.ts)가 옮긴다.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call } from "./bridge";
+import { AgentNode } from "./agentNode";
 import { currentTool, IconButton, KIND_LABEL, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
+import { type Dot, type Edge, type Flow, Lines, link, linkCircles, Packets, type Tone, useDots } from "./graphParts";
 import { Code, Files, GitGraph, Globe, Graph, LogOut, Person, Plug, Sparkles, Terminal } from "./icons";
-import { onFrame, reducedMotion } from "./ticker";
 import type { Activity, Agent, HelperActivity, Project, Status, ToolGroup } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
 
-type Pt = [number, number];
-/** 선의 색. 클래스 이름은 `t-` 를 붙인다 (`shell` 같은 다른 클래스와 겹치지 않게) */
-type Tone = "work" | "ask" | "report" | "idle" | "quiet" | "done" | "read" | "write" | "shell" | "web" | "mcp";
-/** out: 앞 노드 → 뒤 노드, in: 뒤 노드 → 앞 노드 */
-type Flow = "none" | "out" | "in" | "both";
-type Edge = { id: string; d: string; pts: Pt[]; mid: Pt; tone: Tone; flow: Flow; dashed: boolean; label: string; slow?: boolean };
 type Res = "code" | "shell" | "web" | "mcp";
 
 /** 이 시간 안에 쓴 도구의 선은 아직 주고받는 중으로 본다 (활동은 2초마다 다시 읽는다) */
 const RECENT_MS = 8000;
 /** 허락 요청·보고 점이 움직이는 시간 */
 const NOTICE_MS = 6000;
-/** 선 하나에 한 방향으로 오가는 점 수 */
-const DOTS = 1;
-// 아래 대화창에 자리를 내주려고 노드를 작게 둔다
-const SIZE = {
-  me: { w: 132, h: 54 },
-  lead: { w: 264, h: 90 },
-  helper: { w: 224, h: 52 },
-  res: { w: 184, h: 52 },
-};
+/** 동그라미 지름. 아래 대화창에 자리를 내주려고 작게 둔다. */
+const SIZE = { me: 44, lead: 84, sat: 34 };
+/** 오른쪽 줄(도우미·도구) 사이 */
+const ROW = 46;
 const RES_OF: Partial<Record<ToolGroup, Res>> = { read: "code", write: "code", shell: "shell", web: "web", mcp: "mcp" };
 const RES_NAME: Record<Res, string> = { code: "코드", shell: "터미널", web: "웹", mcp: "도구 (MCP)" };
-
-function cubic(a: Pt, b: Pt, c: Pt, d: Pt, t: number): Pt {
-  const u = 1 - t;
-  const f = (i: 0 | 1) => u * u * u * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t * t * t * d[i];
-  return [f(0), f(1)];
-}
-
-/** 두 점을 잇는 부드러운 곡선과, 점이 따라갈 17개 지점. 이름표는 `at` 자리에 붙는다. */
-function link(from: Pt, to: Pt, axis: "h" | "v", at = 0.5) {
-  const [x1, y1] = from;
-  const [x2, y2] = to;
-  const c1: Pt = axis === "h" ? [(x1 + x2) / 2, y1] : [x1, (y1 + y2) / 2];
-  const c2: Pt = axis === "h" ? [(x1 + x2) / 2, y2] : [x2, (y1 + y2) / 2];
-  const n = (p: Pt) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
-  return {
-    d: `M${n(from)} C${n(c1)} ${n(c2)} ${n(to)}`,
-    pts: Array.from({ length: 17 }, (_, i) => cubic(from, c1, c2, to, i / 16)),
-    mid: cubic(from, c1, c2, to, at),
-  };
-}
-
-/** 꺾은선 위 `t`(0~1) 자리 */
-function along(pts: Pt[], t: number): Pt {
-  const at = t * (pts.length - 1);
-  const i = Math.min(Math.floor(at), pts.length - 2);
-  const f = at - i;
-  return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
-}
-
-type Dot = { el: HTMLElement; pts: Pt[]; dur: number; phase: number; back: boolean };
-
-/** 등록된 점들을 공용 타이머에 맞춰 옮긴다 */
-function useDots(dots: React.MutableRefObject<Map<string, Dot>>, on: boolean) {
-  useEffect(() => {
-    if (!on || reducedMotion()) return;
-    return onFrame(({ t: now }) => {
-      for (const d of dots.current.values()) {
-        let t = (now / d.dur + d.phase) % 1;
-        if (d.back) t = 1 - t;
-        const [x, y] = along(d.pts, t);
-        d.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
-        // 양 끝에서 나타나고 사라진다
-        d.el.style.opacity = Math.min(1, t / 0.1, (1 - t) / 0.1).toFixed(2);
-      }
-    });
-  }, [on]);
-}
-
-function Packets({ edge, dots }: { edge: Edge; dots: React.MutableRefObject<Map<string, Dot>> }) {
-  if (edge.flow === "none") return null;
-  const dur = edge.slow ? 2.8 : 2.2;
-  const dirs = edge.flow === "both" ? (["out", "in"] as const) : [edge.flow];
-  return (
-    <>
-      {dirs.flatMap((dir, di) =>
-        Array.from({ length: DOTS }, (_, k) => {
-          const key = `${edge.id}:${dir}${k}`;
-          return (
-            <i
-              key={key}
-              className={`pk t-${edge.tone} ${dir}`}
-              ref={(el) => {
-                if (el) dots.current.set(key, { el, pts: edge.pts, dur, phase: (k + di * 0.5) / DOTS, back: dir === "in" });
-                else dots.current.delete(key);
-              }}
-            />
-          );
-        }),
-      )}
-    </>
-  );
-}
+/** 도구 줄의 색 */
+const GROUP_TONE: Partial<Record<ToolGroup, Tone>> = { read: "read", write: "write", shell: "shell", web: "web", mcp: "mcp" };
 
 function helpersOf(agent: Agent, activity: Activity | null): HelperActivity[] {
   if (activity?.found) return activity.helpers;
@@ -239,7 +159,7 @@ function AgentMap(props: Props & { agent: Agent }) {
     const timer = window.setTimeout(() => setNotice(false), NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [lead.status]);
-  // 바뀐 파일 수 (코드 노드에 적는다): 상태가 바뀔 때, 그리고 일하는 동안 10초마다
+  // 바뀐 파일 수 (코드 줄에 적는다): 상태가 바뀔 때, 그리고 일하는 동안 10초마다
   useEffect(() => {
     let alive = true;
     const load = () =>
@@ -269,25 +189,24 @@ function AgentMap(props: Props & { agent: Agent }) {
   const now = Date.now();
   const tools = activity?.tools ?? [];
   const helpers = helpersOf(agent, activity);
-
-  // ── 노드 자리 ──
-  const W = width;
-  const meX = Math.max(SIZE.me.w / 2 + 14, W * 0.1);
-  const leadX = helpers.length ? W * 0.42 : W * 0.5;
-  const helperX = W - SIZE.helper.w / 2 - 16;
-  const gap = 60;
-  const topH = Math.max(140, helpers.length * gap + 20);
-  const cy = 12 + topH / 2;
   const used = new Set<Res>(["code"]);
   for (const t of tools) {
     const r = RES_OF[t.group];
     if (r) used.add(r);
   }
   const res = (["code", "shell", "web", "mcp"] as Res[]).filter((r) => used.has(r));
-  const resY = 12 + topH + 66;
-  const resX = (i: number) => leadX + (i - (res.length - 1) / 2) * Math.min(198, (W - 40) / res.length);
-  const H = resY + SIZE.res.h / 2 + 12;
-  const helperY = (i: number) => cy + (i - (helpers.length - 1) / 2) * gap;
+
+  // ── 자리: 나 ─ 에이전트 ─ 오른쪽 한 줄 (도우미들, 그 아래 도구들) ──
+  const W = width;
+  const n = helpers.length + res.length;
+  const top = 14;
+  const areaH = Math.max(n * ROW, 196);
+  const H = top + areaH + 14;
+  const cy = top + Math.max(52, areaH / 2 - 36);
+  const meX = Math.max(48, W * 0.08);
+  const leadX = Math.max(meX + 190, W * 0.3);
+  const satX = Math.max(leadX + 190, W * 0.56);
+  const satY = (i: number) => top + (areaH - n * ROW) / 2 + ROW / 2 + i * ROW;
 
   // ── 지금 주고받는 것 ──
   const live = new Map<Res, Set<"in" | "out">>();
@@ -313,7 +232,7 @@ function AgentMap(props: Props & { agent: Agent }) {
   const meTone: Tone = status === "blocked" ? "ask" : status === "done" ? "report" : working ? "work" : "idle";
   edges.push({
     id: "me",
-    ...link([meX + SIZE.me.w / 2, cy], [leadX - SIZE.lead.w / 2, cy], "h"),
+    ...linkCircles([meX, cy], SIZE.me / 2 + 3, [leadX, cy], SIZE.lead / 2 + 4),
     tone: meTone,
     // 허락 요청과 보고는 에이전트 → 나. 상태가 바뀐 뒤 잠깐만 움직이고, 그 뒤로는 색과 이름표로 남는다.
     flow: (status === "blocked" || status === "done") && notice ? "in" : "none",
@@ -321,60 +240,58 @@ function AgentMap(props: Props & { agent: Agent }) {
     slow: status === "done",
     label: status === "blocked" ? "허락 요청" : status === "done" ? "보고" : working ? "시킨 일" : "쉬는 중",
   });
+  const from = [leadX + SIZE.lead / 2 + 4, cy] as [number, number];
+  const to = (i: number) => [satX - SIZE.sat / 2 - 4, satY(i)] as [number, number];
   helpers.forEach((h, i) => {
-    const tone: Tone = h.status === "working" ? "work" : h.status === "quiet" ? "quiet" : "done";
     edges.push({
       id: `h-${h.id}`,
-      ...link([leadX + SIZE.lead.w / 2, cy], [helperX - SIZE.helper.w / 2, helperY(i)], "h", 0.72),
-      tone,
+      ...link(from, to(i), "h"),
+      tone: h.status === "working" ? "work" : h.status === "quiet" ? "quiet" : "done",
       flow: h.status === "working" ? "both" : "none",
       dashed: h.status !== "working",
-      label: h.status === "working" ? (h.last ? VERB[h.last.group] || h.last.name : "맡김") : h.status === "quiet" ? "조용함" : "끝남",
+      faint: h.status === "done",
+      label: "",
     });
   });
-  res.forEach((r, i) => {
-    const counts = new Map<ToolGroup, number>();
-    for (const t of tools) if (RES_OF[t.group] === r) counts.set(t.group, (counts.get(t.group) ?? 0) + 1);
-    const label =
-      r === "code"
-        ? [counts.get("read") && `읽기 ${counts.get("read")}`, counts.get("write") && `고치기 ${counts.get("write")}`]
-            .filter(Boolean)
-            .join(" · ")
-        : `${VERB[r as ToolGroup]} ${[...counts.values()].reduce((a, b) => a + b, 0)}`;
+  res.forEach((r, j) => {
     const flow = flowOf(live.get(r));
-    const spread = (i - (res.length - 1) / 2) * 34;
     edges.push({
       id: `r-${r}`,
-      ...link([leadX + spread, cy + SIZE.lead.h / 2], [resX(i), resY - SIZE.res.h / 2], "v"),
+      ...link(from, to(helpers.length + j), "h"),
       tone: askingRes === r ? "ask" : flow !== "none" ? (r === "code" ? (flow === "out" ? "write" : "read") : r) : "idle",
       flow,
       dashed: flow === "none" && askingRes !== r,
-      label: askingRes === r ? "허락 기다림" : label,
+      faint: flow === "none" && askingRes !== r,
+      label: "",
     });
   });
 
   const files = project?.files ?? [];
-  const added = files.reduce((n, f) => n + (f.added ?? 0), 0);
-  const removed = files.reduce((n, f) => n + (f.removed ?? 0), 0);
-  const latest = (r: Res) => tools.find((t) => RES_OF[t.group] === r);
+  const added = files.reduce((k, f) => k + (f.added ?? 0), 0);
+  const removed = files.reduce((k, f) => k + (f.removed ?? 0), 0);
+  const counts = (r: Res) => {
+    const c = new Map<ToolGroup, number>();
+    for (const t of tools) if (RES_OF[t.group] === r) c.set(t.group, (c.get(t.group) ?? 0) + 1);
+    if (r === "code")
+      return [c.get("read") && `읽기 ${c.get("read")}`, c.get("write") && `고치기 ${c.get("write")}`].filter(Boolean).join(" · ");
+    const k = [...c.values()].reduce((a, b) => a + b, 0);
+    return k ? `${VERB[r as ToolGroup]} ${k}` : "";
+  };
   const resSub = (r: Res): string => {
     if (r === "code") {
       if (noRepo) return "git 저장소가 아니에요";
-      return files.length ? `파일 ${files.length}개 · +${added} −${removed}` : "바뀐 파일 없음";
+      return files.length ? `바뀐 파일 ${files.length}개 · +${added} −${removed}` : "바뀐 파일 없음";
     }
-    const t = latest(r);
+    const t = tools.find((x) => RES_OF[x.group] === r);
     return t?.target || (t ? t.name : "");
   };
   const ResIcon = { code: Code, shell: Terminal, web: Globe, mcp: Plug };
   const shownTool = pending ?? tools[0] ?? null;
+  const satW = Math.max(120, W - satX - SIZE.sat / 2 - 16);
 
   return (
     <div className="ag-canvas" ref={box} style={{ height: H }}>
-      <svg className="ag-lines" width={W} height={H} aria-hidden="true">
-        {edges.map((e) => (
-          <path key={e.id} d={e.d} className={`ge t-${e.tone}${e.dashed ? " dashed" : ""}`} />
-        ))}
-      </svg>
+      <Lines edges={edges} w={W} h={H} />
       {edges.map((e) => (
         <Packets key={e.id} edge={e} dots={dots} />
       ))}
@@ -387,89 +304,77 @@ function AgentMap(props: Props & { agent: Agent }) {
           ),
       )}
 
-      <div
-        className={`gn me ${status}`}
-        style={{ left: meX - SIZE.me.w / 2, top: cy - SIZE.me.h / 2, width: SIZE.me.w, height: SIZE.me.h }}
-      >
-        <span className="gn-icon">
-          <Person size={16} />
+      <div className={`mapnode me ${status}`} style={{ left: meX - 40, top: cy - SIZE.me / 2, width: 80 }}>
+        <span className="me-dot">
+          <Person size={18} />
         </span>
-        <span className="gn-text">
-          <b>나</b>
-          <small>{status === "blocked" ? "허락 필요" : status === "done" ? "보고 도착" : "대표"}</small>
-        </span>
+        <span className="mn-name">나</span>
       </div>
 
-      <div
-        className={`gn lead ${status}`}
-        style={{ left: leadX - SIZE.lead.w / 2, top: cy - SIZE.lead.h / 2, width: SIZE.lead.w, minHeight: SIZE.lead.h }}
-      >
-        <span className="gn-row">
-          <span className="gn-icon sm ai">
-            <Sparkles size={13} />
+      <div className="mapnode lead" style={{ left: leadX - 130, top: cy - SIZE.lead / 2, width: 260 }}>
+        <AgentNode kind={lead.kind} status={status} size={SIZE.lead} />
+        <div className="mn-card">
+          <b title={lead.title}>{lead.title}</b>
+          <span className={`mn-state ${status}`}>
+            {STATUS_TEXT[status]} · {KIND_LABEL[lead.kind]}
           </span>
-          <b className="gn-name">{lead.title}</b>
-        </span>
-        {shownTool ? (
-          <span className={`gn-tool${pending ? " live" : ""}`} title={shownTool.target}>
-            <ToolIcon group={shownTool.group} size={12} />
-            <span>{toolText(shownTool)}</span>
-          </span>
-        ) : (
-          <span className="gn-tool muted">{activity?.found ? "아직 도구를 안 썼어요" : "활동 기록 없음"}</span>
-        )}
+          {shownTool ? (
+            <span className={`mn-tool${pending ? " live" : ""} t-${GROUP_TONE[shownTool.group] ?? "idle"}`} title={shownTool.target}>
+              <ToolIcon group={shownTool.group} size={12} />
+              <span>{toolText(shownTool)}</span>
+            </span>
+          ) : (
+            <span className="mn-tool">{activity?.found ? "아직 도구를 안 썼어요" : "활동 기록 없음"}</span>
+          )}
+        </div>
       </div>
 
       {helpers.map((h, i) => (
         <div
           key={h.id}
-          className={`gn helper ${h.status}${props.highlight === h.id ? " picked" : ""}`}
-          style={{
-            left: helperX - SIZE.helper.w / 2,
-            top: helperY(i) - SIZE.helper.h / 2,
-            width: SIZE.helper.w,
-            height: SIZE.helper.h,
-          }}
+          className={`sat${props.highlight === h.id ? " picked" : ""}`}
+          style={{ left: satX - SIZE.sat / 2, top: satY(i) - SIZE.sat / 2, maxWidth: satW }}
           title={h.title}
         >
-          <span className="gn-row">
-            <span className="gn-icon sm ai">
-              <Sparkles size={12} />
-            </span>
-            <b className="gn-name">{h.title}</b>
-          </span>
-          <span className="gn-tool">
-            {h.last ? (
-              <>
-                <ToolIcon group={h.last.group} size={12} />
-                <span>{toolText(h.last)}</span>
-              </>
-            ) : (
-              <span>{h.status === "done" ? "끝남" : h.status === "quiet" ? "조용함" : "일하는 중"}</span>
-            )}
+          <AgentNode
+            kind={lead.kind}
+            status={h.status === "working" ? "working" : h.status === "quiet" ? "quiet" : "idle"}
+            size={SIZE.sat}
+            small
+          />
+          <span className="sat-text">
+            <b>{h.title}</b>
+            <small>
+              도우미 · {h.last ? toolText(h.last) : h.status === "done" ? "끝남" : h.status === "quiet" ? "조용함" : "일하는 중"}
+            </small>
           </span>
         </div>
       ))}
 
-      {res.map((r, i) => {
+      {res.map((r, j) => {
         const Icon = ResIcon[r];
-        // 허락을 기다리는 노드는 빨강으로만 (쓰는 중 색과 겹치지 않게)
+        // 허락을 기다리는 줄은 빨강으로만 (쓰는 중 색과 겹치지 않게)
         const on = live.has(r) && askingRes !== r;
         const code = r === "code";
+        const c = counts(r);
         return (
           <div
             key={r}
-            className={`gn res ${r}${on ? " on" : ""}${askingRes === r ? " asking" : ""}${code ? " clickable" : ""}`}
-            style={{ left: resX(i) - SIZE.res.w / 2, top: resY - SIZE.res.h / 2, width: SIZE.res.w, height: SIZE.res.h }}
+            className={`sat${code ? " clickable" : ""}`}
+            style={{ left: satX - SIZE.sat / 2, top: satY(helpers.length + j) - SIZE.sat / 2, maxWidth: satW }}
             title={code ? `${resSub(r)} · 누르면 파일 목록` : resSub(r)}
             onClick={code ? () => props.onFiles(lead.cwd) : undefined}
           >
-            <span className="gn-icon">
+            <span className={`res-dot ${r}${on ? " on" : ""}${askingRes === r ? " asking" : ""}`}>
               <Icon size={15} />
             </span>
-            <span className="gn-text">
-              <b>{RES_NAME[r]}</b>
-              <small>{resSub(r)}</small>
+            <span className="sat-text">
+              <b>
+                {RES_NAME[r]}
+                {c && <em className={`sat-count t-${r === "code" ? "read" : r}`}> · {c}</em>}
+                {askingRes === r && <em className="sat-count t-ask"> · 허락 기다림</em>}
+              </b>
+              <small className="mono">{resSub(r)}</small>
             </span>
           </div>
         );
