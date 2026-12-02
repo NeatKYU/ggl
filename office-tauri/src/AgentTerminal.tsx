@@ -73,13 +73,20 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
   const host = t.element!;
   let last = ta.value;
   let composing = false;
+  /**
+   * 마지막 줄바꿈(Enter, Shift+Enter, Ctrl+U) 뒤로 이 길로 보낸 글자 수. 지우개는 이보다 많이 보내지 않는다.
+   * 한글 입력기가 줄바꿈 앞에서 조합하던 글자를 줄바꿈 뒤에 다시 고치면(바꿔 끼우기) 그만큼 지우개가 나가서
+   * 방금 넣은 줄바꿈까지 지워 커서가 윗줄로 올라갔다.
+   */
+  let sinceBreak = 0;
   const flush = () => {
     const now = ta.value;
     let same = 0;
     while (same < last.length && same < now.length && last[same] === now[same]) same++;
-    const removed = last.length - same;
+    const removed = Math.min(last.length - same, sinceBreak);
     const added = now.slice(same);
     if (removed > 0 || added) send("\x7f".repeat(removed) + added);
+    sinceBreak = sinceBreak - removed + added.length;
     last = now;
   };
   const mine = (e: Event) => e.target === ta;
@@ -102,7 +109,10 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
     window.setTimeout(flush, 0);
   };
   const onKey = (e: KeyboardEvent) => {
-    if (!mine(e) || e.isComposing || e.keyCode === 229) return;
+    if (!mine(e)) return;
+    if (e.key === "Enter" || (e.ctrlKey && (e.key === "u" || e.key === "c"))) sinceBreak = 0;
+    else if (e.key === "Backspace" && e.keyCode !== 229) sinceBreak = Math.max(0, sinceBreak - 1);
+    if (e.isComposing || e.keyCode === 229) return;
     // xterm이 이 키를 처리한 뒤에 본다 (처리했으면 입력칸을 비운다)
     queueMicrotask(() => {
       if (e.defaultPrevented) ta.value = "";
