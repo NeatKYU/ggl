@@ -42,7 +42,7 @@ export const PALETTES: Palette[] = [
   {
     id: "ggl-light", name: "ggl 밝게", dark: false,
     bg: "#fffdf9", chrome: "#f7f3ed", fg: "#2b2620", gutter: "#b9afa3", gutterActive: "#5c554d",
-    line: "#f7f1e8", selection: "rgba(217, 119, 87, 0.2)", cursor: "#d97757", match: "rgba(217, 160, 60, 0.22)",
+    line: "#f7f1e8", selection: "rgba(217, 119, 87, 0.32)", cursor: "#d97757", match: "rgba(217, 160, 60, 0.22)",
     keyword: "#b4533a", string: "#3d7a37", number: "#a15c00", comment: "#a0968a", fn: "#2f62c2", type: "#8a4fbf",
     variable: "#2b2620", property: "#2a6a82", tag: "#b4533a", attribute: "#8a6a00", constant: "#a15c00",
     operator: "#6d655c", meta: "#8a6a00", italicComments: true,
@@ -50,7 +50,7 @@ export const PALETTES: Palette[] = [
   {
     id: "ggl-dark", name: "ggl 어둡게", dark: true,
     bg: "#1a1b1f", chrome: "#16171a", fg: "#e7e4de", gutter: "#5c5852", gutterActive: "#b9b4ab",
-    line: "#222329", selection: "rgba(228, 138, 105, 0.24)", cursor: "#e48a69", match: "rgba(242, 195, 107, 0.18)",
+    line: "#222329", selection: "rgba(228, 138, 105, 0.34)", cursor: "#e48a69", match: "rgba(242, 195, 107, 0.18)",
     keyword: "#f0997b", string: "#a8d08d", number: "#f2c36b", comment: "#7a756d", fn: "#8fb8ff", type: "#d2a8ff",
     variable: "#e7e4de", property: "#87c7d9", tag: "#f0997b", attribute: "#e6c07b", constant: "#f2c36b",
     operator: "#b9b4ab", meta: "#e6c07b", italicComments: true,
@@ -74,7 +74,7 @@ export const PALETTES: Palette[] = [
   {
     id: "github-light", name: "GitHub 밝게", dark: false,
     bg: "#ffffff", chrome: "#f6f8fa", fg: "#1f2328", gutter: "#8c959f", gutterActive: "#1f2328",
-    line: "#f6f8fa", selection: "rgba(9, 105, 218, 0.16)", cursor: "#0969da", match: "rgba(212, 167, 44, 0.3)",
+    line: "#f6f8fa", selection: "rgba(9, 105, 218, 0.24)", cursor: "#0969da", match: "rgba(212, 167, 44, 0.3)",
     keyword: "#cf222e", string: "#0a3069", number: "#0550ae", comment: "#59636e", fn: "#8250df", type: "#953800",
     variable: "#1f2328", property: "#0550ae", tag: "#116329", attribute: "#0550ae", constant: "#0550ae",
     operator: "#cf222e", meta: "#8250df",
@@ -110,6 +110,25 @@ export function palette(id: string, appDark: boolean): Palette {
   return PALETTES.find((p) => p.id === wanted) ?? PALETTES[0];
 }
 
+/**
+ * 현재 줄 배경. 선택 영역은 글자 뒤(아래 층)에 그려지는데 현재 줄 배경이 불투명하면 그 위를 덮어서,
+ * 한 줄만 고르면 (그 줄이 곧 현재 줄이라) 선택이 안 보였다. 바탕(bg) 위에 얹으면 원래 색(line)이 되는
+ * 가장 옅은 반투명 색을 쓴다. 보이는 색은 같고, 아래의 선택 색이 비친다.
+ */
+function seeThrough(line: string, bg: string): string {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(line) || !/^#[0-9a-f]{6}$/i.test(bg)) return line;
+  const l = rgb(line);
+  const b = rgb(bg);
+  // 채널마다 0~255 안의 색으로 만들 수 있는 가장 작은 불투명도
+  const alpha = Math.max(
+    0.02,
+    ...l.map((v, i) => (v < b[i] ? (b[i] - v) / b[i] : v > b[i] ? (v - b[i]) / (255 - b[i]) : 0)),
+  );
+  const c = l.map((v, i) => Math.round(Math.min(255, Math.max(0, (v - (1 - alpha) * b[i]) / alpha))));
+  return `rgba(${c.join(", ")}, ${alpha.toFixed(3)})`;
+}
+
 const SELECTION = [
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground",
   ".cm-selectionBackground",
@@ -123,7 +142,7 @@ export function themeExtension(p: Palette): Extension {
       ".cm-content": { caretColor: p.cursor },
       ".cm-cursor, .cm-dropCursor": { borderLeftColor: p.cursor, borderLeftWidth: "2px" },
       [SELECTION]: { backgroundColor: p.selection },
-      ".cm-activeLine": { backgroundColor: p.line },
+      ".cm-activeLine": { backgroundColor: seeThrough(p.line, p.bg) },
       ".cm-gutters": { backgroundColor: p.bg, color: p.gutter, border: "none" },
       ".cm-activeLineGutter": { backgroundColor: p.line, color: p.gutterActive },
       ".cm-selectionMatch": { backgroundColor: p.match },

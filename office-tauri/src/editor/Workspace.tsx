@@ -179,6 +179,8 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   // 편집기 하나를 만들어 두고 탭을 바꿀 때 상태만 갈아 끼운다 (탭마다 되돌리기 기록이 따로 남는다)
   useEffect(() => {
     view.current = new EditorView({ parent: host.current!, state: EditorState.create({ doc: "" }) });
+    // 개발 빌드에서만: 화면 밖 WebKit 시험이 선택을 바꿔 볼 수 있게
+    if (import.meta.env.DEV) (window as unknown as { __gglEditor: EditorView }).__gglEditor = view.current;
     return () => view.current?.destroy();
   }, []);
 
@@ -221,6 +223,12 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       t.state = v.state;
       activeRef.current = key;
       setShown(key);
+      // 개발 빌드에서만: 미리보기 주소 `sel=<줄>`이면 그 줄 대부분을 골라 둔다 (선택이 보이는지 확인용)
+      const sel = import.meta.env.DEV ? new URLSearchParams(location.search).get("sel") : null;
+      if (sel && Number(sel) <= v.state.doc.lines) {
+        const line = v.state.doc.line(Number(sel));
+        v.dispatch({ selection: { anchor: line.from + 2, head: line.to - 1 } });
+      }
       cursorSink.current?.(v.state);
     }
     window.requestAnimationFrame(() => {
