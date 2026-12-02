@@ -318,20 +318,21 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     return;
   }
   if (kind === "newtab") {
-    // 탭 줄 + → 새 터미널을 눌러 보고, 새 탭의 대화창에 셸 화면이 오는지 본다
+    // 탭 줄 + → 새 터미널(또는 which=claude|codex)을 눌러 보고, 새 탭의 대화창에 화면이 오는지 본다
     await sleep(3000);
     document.querySelector<HTMLElement>(".tab-add")?.click();
     await sleep(300);
-    const item = [...document.querySelectorAll<HTMLElement>(".add-menu button")].find((b) => b.textContent?.includes("새 터미널"));
+    const which = q?.get("which") === "claude" ? "새 Claude" : q?.get("which") === "codex" ? "새 Codex" : "새 터미널";
+    const item = [...document.querySelectorAll<HTMLElement>(".add-menu button")].find((b) => b.textContent?.includes(which));
     if (!item) return write("  + 메뉴가 안 열렸어요");
     item.click();
     const until = performance.now() + 30_000;
-    while (!document.querySelector(".term-tab .xterm") && performance.now() < until) await sleep(200);
+    while (!document.querySelector(".term-tab .xterm, .ag-term .xterm") && performance.now() < until) await sleep(200);
     await sleep(5000);
     const term = hooks.term;
     const b = term?.buffer.active;
     const lines = b ? Array.from({ length: term!.rows }, (_, y) => b.getLine(b.baseY + y)?.translateToString(true).trim() ?? "").filter(Boolean) : [];
-    await write(`  탭: ${document.querySelector(".tab.term .tab-name")?.textContent ?? "없음"} · 알림: ${document.querySelector(".toast")?.textContent ?? ""} · 화면 끝 ${JSON.stringify(lines.slice(-3))}`);
+    await write(`  ${which} · 탭: ${document.querySelector(".tab.on .tab-name")?.textContent ?? "없음"} · 알림: ${document.querySelector(".toast")?.textContent ?? ""} · 화면 끝 ${JSON.stringify(lines.slice(-3))}`);
     return;
   }
   if (kind === "switch") {

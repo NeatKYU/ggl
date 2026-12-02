@@ -155,6 +155,20 @@ export default function App() {
   const roots_ = useRef(new Map<string, string | null>());
 
   const agents = office ? agentsOf(office) : [];
+  // 에이전트 탭 제목을 지금 이름으로 (+로 막 띄운 에이전트는 목록에 오기 전이라 창 번호로 열린다)
+  useEffect(() => {
+    setTabs((ts) => {
+      let changed = false;
+      const next = ts.map((t) => {
+        if (t.kind !== "agent") return t;
+        const live = agents.find((a) => a.lead.id === t.id)?.lead.title;
+        if (!live || live === t.title) return t;
+        changed = true;
+        return { ...t, title: live };
+      });
+      return changed ? next : ts;
+    });
+  }, [office]);
   const desks = allDesks(agents);
   const activeTab = tabs.find((t) => t.key === active) ?? null;
   // ── 끝난 에이전트를 ggl에서 보고 있으면 herdr에도 봤다고 알린다. herdr는 그 창에 포커스가 가야 끝남(안 읽음)을 지우는데,
