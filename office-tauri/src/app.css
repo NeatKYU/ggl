@@ -189,13 +189,25 @@ svg { flex: 0 0 auto; }
 .confirm b { color: var(--text); }
 .confirm-btns { display: flex; gap: 6px; }
 
-/* 에이전트 목록 */
-.group { margin-top: 2px; }
+/* 에이전트 목록: 파일 트리처럼 폴더(프로젝트) 아래로 들여 쓰고, 세로 안내선을 긋는다 */
+.group { position: relative; margin-top: 2px; }
 .group-head {
   display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 700; text-align: left; cursor: pointer;
+  background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
 }
-.group-head:hover { color: var(--text-2); }
+.group-head:hover { background: var(--hover); color: var(--text); }
+.group-body { margin: 0 0 4px 14px; padding-left: 6px; border-left: 1px solid var(--line); }
+.helpers { margin-left: 13px; padding-left: 6px; border-left: 1px solid var(--line); }
+.kind { flex: 0 0 auto; }
+/* 끌어서 순서 바꾸기: 끄는 것은 흐리게, 놓을 자리는 줄로 */
+.agent-block { position: relative; }
+.agent-block.dragging, .group.dragging { opacity: 0.4; }
+.drop-before::before, .drop-after::after {
+  content: ""; position: absolute; left: 4px; right: 4px; z-index: 2; height: 2px; border-radius: 1px; background: var(--brand);
+  pointer-events: none;
+}
+.drop-before::before { top: -1px; }
+.drop-after::after { bottom: -1px; }
 .group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row {
   display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: 10px;
@@ -207,7 +219,7 @@ svg { flex: 0 0 auto; }
 .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .row.blocked .row-title, .row.done .row-title { font-weight: 600; }
 .row-sub { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row.helper { min-height: 30px; padding-left: 14px; }
+.row.helper { min-height: 30px; }
 /* 줄 끝의 … 단추: 마우스를 올리거나 고른 줄에서 보인다 */
 .row-wrap { position: relative; }
 .row-wrap > .row { padding-right: 36px; }
@@ -237,7 +249,6 @@ svg { flex: 0 0 auto; }
 .menu-ask code { font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; }
 .pill.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .row.helper .row-title { font-size: 12.5px; color: var(--text-2); }
-.branch-line { width: 10px; height: 14px; margin: -14px -4px 0 0; border-left: 1.5px solid var(--line-2); border-bottom: 1.5px solid var(--line-2); border-bottom-left-radius: 6px; flex: 0 0 auto; }
 .row.sleeper { cursor: default; padding-top: 6px; padding-bottom: 6px; }
 .row.sleeper:hover { background: transparent; }
 .row.sleeper .row-title { color: var(--text-2); }

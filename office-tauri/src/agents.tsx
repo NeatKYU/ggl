@@ -1,13 +1,15 @@
-// 왼쪽 에이전트 목록 (herdr처럼): 프로젝트마다 묶고, 순서는 바뀌지 않는다.
+// 왼쪽 에이전트 목록 (herdr처럼): 프로젝트 폴더 아래에 파일 트리처럼 들여 쓴다. 순서는 상태가 바뀌어도 그대로다.
+// 줄이나 폴더를 끌어서 순서를 바꿀 수 있고, 바꾼 순서는 이 컴퓨터에 남는다 (새 에이전트는 그 묶음 맨 아래에 붙는다).
 // 상태 점의 색은 herdr와 같다 (일함 노랑, 허락 빨강, 끝남 청록, 쉼 초록 빈 동그라미). 일하는 점은 맥박이 뛴다.
 // 누르면 오른쪽에 그 에이전트 탭이 열린다. 줄 끝의 … 를 누르면 메뉴 (herdr에서 보기, 퇴근, 종료).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onFrame, reducedMotion } from "./ticker";
+import { KindMark } from "./agentNode";
+import { FolderIcon } from "./fileIcons";
 import {
   ChevronDown,
   ChevronRight,
   Eye,
-  Folder,
   Globe,
   LogIn,
   LogOut,
@@ -60,6 +62,78 @@ export function agentsOf(office: Office): Agent[] {
   return list.sort(
     (a, b) => a.lead.project.localeCompare(b.lead.project) || pane(a).localeCompare(pane(b), undefined, { numeric: true }),
   );
+}
+
+// ── 내가 정한 순서: 끌어서 바꾸고 localStorage에 남긴다. 저장된 게 없으면 agentsOf 순서 그대로. ──
+
+const ORDER_KEY = "ggl.agentOrder";
+type Order = { groups: string[]; agents: string[] };
+
+function loadOrder(): Order {
+  try {
+    const o = JSON.parse(localStorage.getItem(ORDER_KEY) ?? "{}");
+    return { groups: Array.isArray(o.groups) ? o.groups : [], agents: Array.isArray(o.agents) ? o.agents : [] };
+  } catch {
+    return { groups: [], agents: [] };
+  }
+}
+
+function saveOrder(o: Order) {
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(o));
+  } catch {
+    // 저장할 수 없는 곳 (미리보기 등): 이번 실행 동안만 유지
+  }
+}
+
+const orderSubs = new Set<() => void>();
+
+/** 끌어서 바꾼 순서를 지우고 처음 순서로 (설정 탭) */
+export function resetAgentOrder() {
+  saveOrder({ groups: [], agents: [] });
+  orderSubs.forEach((f) => f());
+}
+
+/** 순서를 기억하는 이름: 대화(세션)가 있으면 세션, 없으면 herdr 창. 퇴근했다 깨워도 같은 세션이라 자리가 그대로다. */
+const orderKey = (d: Desk) => d.session ?? d.pane ?? d.id;
+
+/** 저장된 순서대로. 저장에 없는 것은 원래 순서를 지키며 맨 뒤로 (상태가 바뀌거나 새로 생겨도 위로 올라오지 않는다). */
+function arrange<T>(items: T[], key: (t: T) => string, saved: string[]): T[] {
+  const at = new Map(saved.map((k, i) => [k, i]));
+  return items
+    .map((t, i) => ({ t, i, k: at.get(key(t)) }))
+    .sort((a, b) =>
+      a.k !== undefined && b.k !== undefined ? a.k - b.k : a.k !== undefined ? -1 : b.k !== undefined ? 1 : a.i - b.i,
+    )
+    .map((x) => x.t);
+}
+
+/** keys에서 from을 빼서 to 앞(또는 뒤)에 넣는다 */
+function moved(keys: string[], from: string, to: string, after: boolean): string[] {
+  const rest = keys.filter((k) => k !== from);
+  const i = rest.indexOf(to);
+  if (i < 0) return keys;
+  rest.splice(after ? i + 1 : i, 0, from);
+  return rest;
+}
+
+type Drop = { key: string; after: boolean };
+/** 끄는 중: 무엇을(폴더 또는 에이전트), 어느 묶음 안에서 */
+type Dragging = { what: "group" | "agent"; key: string; group: string };
+
+/** 에이전트 종류 아이콘 (파일 트리의 파일 종류 아이콘 자리): Claude, Codex 공식 아이콘 */
+export function KindIcon({ kind, size = 14 }: { kind: Kind; size?: number }) {
+  return <KindMark kind={kind} size={size} />;
+}
+
+/** 에이전트 목록과 같은 순서의 프로젝트 이름들 (목록에서 끌어 바꾼 순서를 따른다) */
+export function projectOrder(agents: Agent[]): string[] {
+  return arrange([...new Set(agents.map((a) => a.lead.project))], (n) => n, loadOrder().groups);
+}
+
+/** 한 프로젝트 안 에이전트들을 목록과 같은 순서로 */
+export function agentOrder(list: Agent[]): Agent[] {
+  return arrange(list, (a) => orderKey(a.lead), loadOrder().agents);
 }
 
 export function allDesks(agents: Agent[]): Desk[] {
@@ -180,12 +254,84 @@ export function AgentsPanel(props: PanelProps) {
   /** 메뉴가 열린 에이전트 */
   const [menu, setMenu] = useState<{ desk: Desk; at: DOMRect } | null>(null);
 
+  const [order, setOrder] = useState<Order>(loadOrder);
+  useEffect(() => {
+    const reload = () => setOrder(loadOrder());
+    orderSubs.add(reload);
+    return () => void orderSubs.delete(reload);
+  }, []);
+  const [dragging, setDragging] = useState<Dragging | null>(null);
+  const [drop, setDrop] = useState<Drop | null>(null);
+  /** 방금 끌기를 끝냈다: 이어서 오는 click은 열기로 치지 않는다 */
+  const dragged = useRef(false);
+
   const groups = new Map<string, Agent[]>();
   for (const a of agents) {
     const g = groups.get(a.lead.project) ?? [];
     g.push(a);
     groups.set(a.lead.project, g);
   }
+  const groupNames = arrange([...groups.keys()], (n) => n, order.groups);
+  for (const [name, list] of groups) groups.set(name, arrange(list, (a) => orderKey(a.lead), order.agents));
+
+  /** 줄(또는 폴더)을 누른 채 4px 넘게 움직이면 끌기. 같은 묶음 안의 줄 사이, 또는 폴더 사이에만 놓을 수 있다. */
+  const startDrag = (e: React.PointerEvent, what: Dragging["what"], key: string, group: string) => {
+    if (e.button !== 0) return;
+    const y0 = e.clientY;
+    const x0 = e.clientX;
+    let active = false;
+    let target: Drop | null = null;
+    const attr = what === "group" ? "data-group-key" : "data-drag-key";
+    const move = (m: PointerEvent) => {
+      if (!active) {
+        if (Math.abs(m.clientY - y0) + Math.abs(m.clientX - x0) < 5) return;
+        active = true;
+        setDragging({ what, key, group });
+        setMenu(null);
+      }
+      const el = (document.elementFromPoint(m.clientX, m.clientY) as Element | null)?.closest(`[${attr}]`);
+      const k = el?.getAttribute(attr);
+      const sameGroup = what === "group" || el?.getAttribute("data-drag-group") === group;
+      if (!el || !k || k === key || !sameGroup) {
+        target = null;
+      } else {
+        const r = el.getBoundingClientRect();
+        target = { key: k, after: m.clientY > r.top + r.height / 2 };
+      }
+      setDrop(target);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (!active) return;
+      dragged.current = true;
+      window.setTimeout(() => (dragged.current = false), 0);
+      setDragging(null);
+      setDrop(null);
+      if (!target) return;
+      const t = target;
+      setOrder((o) => {
+        const next =
+          what === "group"
+            ? { ...o, groups: moved(groupNames, key, t.key, t.after) }
+            : {
+                ...o,
+                // 이 묶음의 지금 순서 전체를 남긴다 (나중에 생기는 에이전트는 그 뒤에 붙는다)
+                agents: [
+                  ...o.agents.filter((k) => !groups.get(group)!.some((a) => orderKey(a.lead) === k)),
+                  ...moved(groups.get(group)!.map((a) => orderKey(a.lead)), key, t.key, t.after),
+                ],
+              };
+        saveOrder(next);
+        return next;
+      });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+  const dropClass = (key: string) => (drop?.key === key ? (drop.after ? " drop-after" : " drop-before") : "");
   // 모두 퇴근은 쉬는 에이전트만. 보고를 아직 안 본(끝남) 에이전트와 herdr에서 보고 있는 창은 하나씩 보낸다.
   const sleepable = agents.map((a) => a.lead).filter((d) => d.can_sleep && d.status === "idle" && !d.focused && d.pane);
   const sleepableMb = sleepable.reduce((n, d) => n + (d.mem_mb ?? 0), 0);
@@ -250,20 +396,49 @@ export function AgentsPanel(props: PanelProps) {
         )}
         {!office.error && agents.length === 0 && <p className="notice">herdr에 에이전트가 없어요</p>}
 
-        {[...groups.entries()].map(([name, list]) => {
+        {groupNames.map((name) => {
+          const list = groups.get(name)!;
           const open = !closed.has(name);
+          const lifted = dragging?.what === "group" && dragging.key === name;
           return (
-            <div key={name} className="group">
-              <button type="button" className="group-head" onClick={() => toggle(name)} aria-expanded={open}>
+            <div key={name} className={`group${lifted ? " dragging" : ""}${dropClass(name)}`} data-group-key={name}>
+              <button
+                type="button"
+                className="group-head"
+                onClick={() => !dragged.current && toggle(name)}
+                onPointerDown={(e) => startDrag(e, "group", name, name)}
+                aria-expanded={open}
+                title={`${name} · 끌어서 순서 바꾸기`}
+              >
                 {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <Folder size={13} />
+                <FolderIcon open={open} size={15} />
                 <span className="group-name">{name}</span>
                 <span className="count">{list.length}</span>
               </button>
-              {open &&
-                list.map((a) => (
-                  <AgentRows key={a.lead.id} agent={a} {...props} menuFor={menu?.desk.id ?? null} onMenu={setMenu} />
-                ))}
+              {open && (
+                <div className="group-body">
+                  {list.map((a) => {
+                    const key = orderKey(a.lead);
+                    return (
+                      <div
+                        key={a.lead.id}
+                        className={`agent-block${dragging?.key === key ? " dragging" : ""}${dropClass(key)}`}
+                        data-drag-key={key}
+                        data-drag-group={name}
+                      >
+                        <AgentRows
+                          agent={a}
+                          {...props}
+                          menuFor={menu?.desk.id ?? null}
+                          onMenu={setMenu}
+                          onGrab={(e) => startDrag(e, "agent", key, name)}
+                          dragged={dragged}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           );
         })}
@@ -314,23 +489,30 @@ type RowsProps = PanelProps & {
   agent: Agent;
   menuFor: string | null;
   onMenu: (m: { desk: Desk; at: DOMRect } | null) => void;
+  /** 줄을 누르기 시작했다 (끌기일 수도 있다) */
+  onGrab?: (e: React.PointerEvent) => void;
+  /** 방금 끌기를 끝냈으면 true: 이어지는 click을 무시한다 */
+  dragged?: { current: boolean };
 };
 
 function AgentRows(props: RowsProps) {
-  const { agent, selected, onSelect, errors, ending } = props;
+  const { agent, selected, onSelect, errors, ending, onGrab, dragged } = props;
   const { lead, helpers } = agent;
   const pane = lead.pane;
+  const open = (id: string, pin: boolean) => !dragged?.current && onSelect(id, pin);
   return (
     <>
       <div className={`row-wrap${selected === lead.id ? " on" : ""}`}>
         <button
           type="button"
           className={`row ${lead.status}${selected === lead.id ? " on" : ""}`}
-          onClick={() => onSelect(lead.id, false)}
-          onDoubleClick={() => onSelect(lead.id, true)}
+          onClick={() => open(lead.id, false)}
+          onDoubleClick={() => open(lead.id, true)}
+          onPointerDown={onGrab}
           title={`${lead.title} · ${KIND_LABEL[lead.kind]} · ${STATUS_TEXT[lead.status]}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
         >
           <StatusIcon status={lead.status} />
+          <KindIcon kind={lead.kind} />
           <span className="row-main">
             <span className="row-title">{lead.title}</span>
           </span>
@@ -339,23 +521,26 @@ function AgentRows(props: RowsProps) {
         {pane && <MoreButton {...props} desk={lead} />}
       </div>
       {pane && errors[pane] && <p className="row-err">{errors[pane]}</p>}
-      {helpers.map((h) => (
-        <div key={h.id} className={`row-wrap${selected === h.id ? " on" : ""}`}>
-          <button
-            type="button"
-            className={`row helper ${h.status}${selected === h.id ? " on" : ""}`}
-            onClick={() => onSelect(h.id, false)}
-            onDoubleClick={() => onSelect(h.id, true)}
-            title={`${h.title} · ${STATUS_TEXT[h.status]}`}
-          >
-            <span className="branch-line" aria-hidden="true" />
-            <StatusIcon status={h.status} small />
-            <span className="row-main">
-              <span className="row-title">{h.title}</span>
-            </span>
-          </button>
+      {helpers.length > 0 && (
+        <div className="helpers">
+          {helpers.map((h) => (
+            <div key={h.id} className={`row-wrap${selected === h.id ? " on" : ""}`}>
+              <button
+                type="button"
+                className={`row helper ${h.status}${selected === h.id ? " on" : ""}`}
+                onClick={() => open(h.id, false)}
+                onDoubleClick={() => open(h.id, true)}
+                title={`${h.title} · 도우미 · ${STATUS_TEXT[h.status]}`}
+              >
+                <StatusIcon status={h.status} small />
+                <span className="row-main">
+                  <span className="row-title">{h.title}</span>
+                </span>
+              </button>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </>
   );
 }
