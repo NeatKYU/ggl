@@ -1,5 +1,6 @@
 // 에이전트 대화창: herdr에서 보는 그 Claude Code 화면을 그대로 띄운다 (`herdr agent attach`를 Rust가 돌린다).
 // 눌러서 고르면 키가 에이전트로 간다. 탭을 닫거나 다른 탭으로 가면 attach만 끝나고 에이전트는 그대로다.
+// 파일을 창 어디에 끌어다 놓아도 iTerm처럼 경로를 붙여 넣는다 (Claude Code가 그림 경로를 [Image #1]로 바꾼다).
 // xterm.js는 이 화면을 처음 열 때만 불러온다.
 import { useEffect, useRef, useState } from "react";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -139,8 +140,13 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
   };
 }
 
-/** 지금 열린 대화창 (자가 시험이 쓴다) */
-export const live: { term?: Terminal } = {};
+/** 경로를 터미널에 붙여 넣을 모양으로: iTerm에 파일을 떨어뜨렸을 때처럼 빈칸과 특수 문자 앞에 \\ */
+export function shellQuote(path: string): string {
+  return path.replace(/([\s\\'"()&;|<>$`!*?[\]{}#~])/g, "\\$1");
+}
+
+/** 지금 열린 대화창 (자가 시험이 쓴다). paste는 파일을 떨어뜨렸을 때와 같은 길로 경로를 보낸다. */
+export const live: { term?: Terminal; paste?: (paths: string[]) => void } = {};
 
 /** 직접 보낸 글자 입력을 듣는 곳 (자가 시험) */
 export const typed = new Set<(data: string) => void>();
@@ -161,6 +167,8 @@ export default function AgentTerminal({ pane, dark }: Props) {
   const [state, setState] = useState<"opening" | "open" | "ended">("opening");
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  /** 파일을 대화창 위로 끌고 있다 */
+  const [dropping, setDropping] = useState(false);
 
   // 화면은 한 번만 만든다
   useEffect(() => {
@@ -208,6 +216,32 @@ export default function AgentTerminal({ pane, dark }: Props) {
       typed.forEach((f) => f(d));
       send(d);
     });
+    // 끌어다 놓은 파일: 괄호 붙여넣기(bracketed paste)로 보낸다. iTerm이 herdr에 보내는 것과 같은 모양이라
+    // herdr를 거쳐 Claude Code까지 "붙여 넣음"으로 가고, Claude Code가 그림 경로를 [Image #N]으로 바꾼다.
+    const paste = (paths: string[]) => {
+      if (!paths.length) return;
+      send(`\x1b[200~${paths.map(shellQuote).join(" ")} \x1b[201~`);
+      t.focus();
+    };
+    live.paste = paste;
+    // Tauri가 창에 떨어진 파일을 먼저 받아서, HTML drop 대신 경로가 담긴 알림으로 준다.
+    // 대화창이 열려 있으면 창 어디에 놓아도 대화에 붙인다 (예전에는 위치를 대화창 칸과 비교했는데, 가운데쯤에서만 됐다).
+    let stopDrop: (() => void) | undefined;
+    let alive = true;
+    if ("__TAURI_INTERNALS__" in window) {
+      import("@tauri-apps/api/webview").then(async ({ getCurrentWebview }) => {
+        const off = await getCurrentWebview().onDragDropEvent(({ payload: p }) => {
+          if (p.type === "enter" || p.type === "over") setDropping(true);
+          else if (p.type === "leave") setDropping(false);
+          else if (p.type === "drop") {
+            setDropping(false);
+            paste(p.paths);
+          }
+        });
+        if (alive) stopDrop = off;
+        else off();
+      });
+    }
     const size = t.onResize(({ rows, cols }) => {
       const a = attach.current;
       if (a?.opened) call("term_resize", { id: a.id, rows, cols }).catch(() => {});
@@ -226,6 +260,9 @@ export default function AgentTerminal({ pane, dark }: Props) {
     textarea?.addEventListener("focus", onFocus);
     textarea?.addEventListener("blur", onBlur);
     return () => {
+      alive = false;
+      stopDrop?.();
+      if (live.paste === paste) live.paste = undefined;
       ro.disconnect();
       data.dispose();
       stopText();
@@ -280,7 +317,8 @@ export default function AgentTerminal({ pane, dark }: Props) {
       {state === "opening" && !error && <div className="agt-note">대화창 여는 중…</div>}
       {error && <div className="agt-note bad">대화창을 열지 못했어요: {error}</div>}
       {state === "ended" && <div className="agt-note">에이전트가 끝났어요</div>}
-      {state === "open" && !focused && <div className="agt-hint">눌러서 입력</div>}
+      {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}
+      {dropping && <div className="agt-drop">놓으면 대화에 붙여요 · 그림은 [Image #]로 들어가요</div>}
     </div>
   );
 }
