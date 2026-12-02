@@ -92,11 +92,21 @@ pub fn build(sleepers_file: &Path) -> Office {
             _ => "other",
         };
         let cwd = a.foreground_cwd.clone().or(a.cwd.clone()).unwrap_or_default();
+        // 대화에 제목이 생기기 전 (막 띄웠을 때)은 터미널 제목이 비었거나 "Claude Code", 셸이 띄운 명령 그대로다.
+        // 그동안은 herdr 탭처럼 "폴더 · 종류"로 부른다.
         let title = a
             .terminal_title_stripped
             .clone()
-            .filter(|t| !t.is_empty() && t != "Claude Code")
-            .unwrap_or_else(|| "제목 없음".into());
+            .filter(|t| !t.is_empty() && t != "Claude Code" && !is_launch_command(t))
+            .unwrap_or_else(|| {
+                let folder = Path::new(&cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let name = match kind {
+                    "claude" => "Claude",
+                    "codex" => "Codex",
+                    _ => "에이전트",
+                };
+                if folder.is_empty() { name.into() } else { format!("{folder} · {name}") }
+            });
         let helpers = match (&a.agent_session, kind) {
             (Some(s), "claude") => claude_helpers(&projects, &s.value, now),
             _ => Vec::new(),
@@ -200,9 +210,25 @@ fn project_name(cwd: &str) -> String {
 mod tests {
     use super::*;
 
+    /// 막 띄운 에이전트의 터미널 제목(명령 그대로)은 제목으로 쓰지 않는다
+    #[test]
+    fn spots_launch_commands_in_titles() {
+        assert!(super::is_launch_command("claude"));
+        assert!(super::is_launch_command("claude --dangerously-skip-permissions"));
+        assert!(super::is_launch_command("codex -s workspace-write"));
+        assert!(!super::is_launch_command("claude 코드 리뷰"));
+        assert!(!super::is_launch_command("Rust 기반 ggl IDE"));
+    }
+
     #[test]
     fn names_projects_by_their_root_folder() {
         assert_eq!(project_name("/Users/sun/dev/client/Sun-Onboarding"), "Sun-Onboarding");
         assert_eq!(project_name("/Users/sun/dev/client/Sun-Onboarding/.claude/worktrees/snow"), "Sun-Onboarding");
     }
+}
+
+/// 셸이 띄운 에이전트 명령이 터미널 제목으로 보일 때 (`claude --dangerously-skip-permissions`)
+fn is_launch_command(title: &str) -> bool {
+    let first = title.split_whitespace().next().unwrap_or("");
+    matches!(first, "claude" | "codex") && (title.len() == first.len() || title[first.len()..].trim_start().starts_with('-'))
 }
