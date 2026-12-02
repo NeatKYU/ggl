@@ -1,0 +1,288 @@
+// 편집기 하나를 이루는 확장: VS Code 키, 바뀐 줄 표시, 바뀐 부분 펼치기, 자동완성(언어 서버 → 없으면 문서 안 단어).
+import {
+  Compartment,
+  EditorState,
+  Facet,
+  RangeSet,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  Text,
+  type Extension,
+} from "@codemirror/state";
+import {
+  EditorView,
+  GutterMarker,
+  crosshairCursor,
+  drawSelection,
+  dropCursor,
+  gutter,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+} from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab, selectLine } from "@codemirror/commands";
+import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from "@codemirror/language";
+import {
+  autocompletion,
+  closeBrackets,
+  closeBracketsKeymap,
+  completeAnyWord,
+  completionKeymap,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+} from "@codemirror/autocomplete";
+import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap } from "@codemirror/search";
+import { lintGutter, lintKeymap } from "@codemirror/lint";
+import { Chunk, unifiedMergeView } from "@codemirror/merge";
+import { call } from "../bridge";
+import type { LspItem } from "../types";
+
+export type FileInfo = { root: string; path: string; abs: string };
+export const fileInfo = Facet.define<FileInfo, FileInfo | null>({ combine: (v) => v[0] ?? null });
+
+/** 편집기 밖(Workspace)이 정하는 동작. 키를 누르거나 글이 바뀌면 부른다. */
+export const actions = {
+  save: () => {},
+  quickOpen: () => {},
+  closeTab: () => {},
+  zoom: (_step: number) => {},
+  toggleWrap: () => {},
+  changed: (_state: EditorState, _docChanged: boolean) => {},
+};
+
+/** 언어 서버가 붙어 있는 파일 (lsp_sync가 true를 준 파일의 절대 경로) */
+export const serverFiles = new Set<string>();
+
+export const themeSlot = new Compartment();
+export const languageSlot = new Compartment();
+export const diffSlot = new Compartment();
+export const wrapSlot = new Compartment();
+export const fontSlot = new Compartment();
+
+// ── 바뀐 줄 표시: HEAD와 비교해서 왼쪽에 초록(새 줄), 파랑(고친 줄), 빨강 삼각형(지운 자리) ──
+
+export const setHead = StateEffect.define<Text | null>();
+
+class GitMark extends GutterMarker {
+  constructor(readonly kind: "add" | "mod" | "del") {
+    super();
+  }
+  eq(other: GitMark) {
+    return other.kind === this.kind;
+  }
+  toDOM() {
+    const el = document.createElement("div");
+    el.className = `cm-git-${this.kind}`;
+    return el;
+  }
+}
+const MARKS = { add: new GitMark("add"), mod: new GitMark("mod"), del: new GitMark("del") };
+
+function marksFor(doc: Text, chunks: readonly Chunk[]): RangeSet<GutterMarker> {
+  const b = new RangeSetBuilder<GutterMarker>();
+  for (const c of chunks) {
+    if (c.fromB === c.toB) {
+      const line = doc.lineAt(Math.min(c.fromB, doc.length));
+      b.add(line.from, line.from, MARKS.del);
+      continue;
+    }
+    const kind = c.fromA === c.toA ? "add" : "mod";
+    const last = doc.lineAt(Math.min(c.toB - 1, doc.length)).number;
+    for (let n = doc.lineAt(c.fromB).number; n <= last; n++) {
+      const line = doc.line(n);
+      b.add(line.from, line.from, MARKS[kind]);
+    }
+  }
+  return b.finish();
+}
+
+type GitState = { head: Text | null; chunks: readonly Chunk[]; marks: RangeSet<GutterMarker> };
+
+const gitField = StateField.define<GitState>({
+  create: () => ({ head: null, chunks: [], marks: RangeSet.empty }),
+  update(value, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setHead)) {
+        const chunks = e.value ? Chunk.build(e.value, tr.state.doc) : [];
+        return { head: e.value, chunks, marks: marksFor(tr.state.doc, chunks) };
+      }
+    }
+    if (!tr.docChanged || !value.head) return value;
+    const chunks = Chunk.updateB(value.chunks, value.head, tr.state.doc, tr.changes);
+    return { head: value.head, chunks, marks: marksFor(tr.state.doc, chunks) };
+  },
+});
+
+export function headOf(state: EditorState): Text | null {
+  return state.field(gitField, false)?.head ?? null;
+}
+
+export function changedChunks(state: EditorState): number {
+  return state.field(gitField, false)?.chunks.length ?? 0;
+}
+
+/** 지운 줄까지 글 사이에 펼쳐 보여 준다 */
+export function diffExtension(head: Text | null, on: boolean): Extension {
+  if (!on || !head) return [];
+  return unifiedMergeView({ original: head, mergeControls: false, gutter: false, highlightChanges: false });
+}
+
+// ── 자동완성: 언어 서버가 붙은 파일은 서버에게, 아니면 문서 안의 단어로 ──
+
+const KIND: Record<number, string> = {
+  2: "method", 3: "function", 4: "class", 5: "property", 6: "variable", 7: "class", 8: "interface",
+  9: "namespace", 10: "property", 12: "constant", 13: "enum", 14: "keyword", 15: "text", 20: "enum",
+  21: "constant", 22: "class", 25: "type",
+};
+
+async function serverCompletion(ctx: CompletionContext): Promise<CompletionResult | null> {
+  const file = ctx.state.facet(fileInfo);
+  const word = ctx.matchBefore(/[\w$]+/);
+  const dot = ctx.state.sliceDoc(Math.max(0, ctx.pos - 1), ctx.pos) === ".";
+  if (!ctx.explicit && !word && !dot) return null;
+  if (!file || !serverFiles.has(file.abs)) return completeAnyWord(ctx);
+  const line = ctx.state.doc.lineAt(ctx.pos);
+  let items: LspItem[];
+  try {
+    items = await call<LspItem[]>("lsp_complete", {
+      root: file.root,
+      path: file.path,
+      text: ctx.state.doc.toString(),
+      line: line.number - 1,
+      character: ctx.pos - line.from,
+    });
+  } catch {
+    return completeAnyWord(ctx);
+  }
+  if (ctx.aborted) return null;
+  // 서버가 프로젝트를 분석하는 동안에는 빈 목록이 온다. 그동안은 문서 안의 단어로.
+  if (items.length === 0) return completeAnyWord(ctx);
+  const n = items.length;
+  const options: Completion[] = items.map((it, i) => ({
+    label: it.label,
+    detail: it.detail ?? undefined,
+    type: KIND[it.kind ?? 0],
+    // 서버가 정한 순서를 살린다
+    boost: n > 1 ? Math.round(99 - (i * 198) / (n - 1)) : 0,
+    apply: (view, _c, from, to) => {
+      let start = from;
+      if (it.range) {
+        const l = view.state.doc.line(Math.min(it.range[0] + 1, view.state.doc.lines));
+        start = Math.min(l.from + it.range[1], to);
+      }
+      view.dispatch({
+        changes: { from: start, to, insert: it.insert },
+        selection: { anchor: start + it.insert.length },
+        userEvent: "input.complete",
+      });
+    },
+  }));
+  return { from: word ? word.from : ctx.pos, options, validFor: /^[\w$]*$/ };
+}
+
+// ── VS Code 키 (나머지는 CodeMirror 기본 키가 이미 같다: ⌘D, ⌥↑↓, ⇧⌥↑↓, ⌘/, ⌘⇧K, ⌘], ⌘[, ⌘Enter, ⌘F, ⌘G) ──
+
+const vscodeKeys = keymap.of([
+  { key: "Mod-s", run: () => (actions.save(), true), preventDefault: true },
+  { key: "Mod-p", run: () => (actions.quickOpen(), true), preventDefault: true },
+  { key: "Mod-w", run: () => (actions.closeTab(), true), preventDefault: true },
+  { key: "Mod-l", run: selectLine, preventDefault: true },
+  { key: "Ctrl-g", run: gotoLine, preventDefault: true },
+  { key: "Mod-Alt-f", run: openSearchPanel, preventDefault: true },
+  { key: "Alt-z", run: () => (actions.toggleWrap(), true), preventDefault: true },
+  { key: "Mod-=", run: () => (actions.zoom(1), true), preventDefault: true },
+  { key: "Mod--", run: () => (actions.zoom(-1), true), preventDefault: true },
+]);
+
+export function fontTheme(size: number): Extension {
+  return EditorView.theme({
+    ".cm-scroller": { fontSize: `${size}px`, fontFamily: '"SF Mono", ui-monospace, Menlo, monospace', lineHeight: "1.6" },
+  });
+}
+
+/** 들여쓰기: 탭으로 시작하는 줄이 많으면 탭, 아니면 가장 작은 공백 수 (없으면 2칸) */
+export function detectIndent(text: string): string {
+  let tabs = 0;
+  let smallest = 0;
+  for (const line of text.split("\n", 2000)) {
+    if (line.startsWith("\t")) tabs++;
+    const spaces = /^( +)\S/.exec(line)?.[1].length ?? 0;
+    if (spaces > 0 && (smallest === 0 || spaces < smallest)) smallest = spaces;
+  }
+  if (tabs > 10) return "\t";
+  return " ".repeat(smallest >= 2 && smallest <= 8 ? smallest : 2);
+}
+
+export type StateOptions = {
+  doc: string;
+  file: FileInfo;
+  language: Extension;
+  theme: Extension;
+  font: number;
+  wrap: boolean;
+  readOnly: boolean;
+  server: boolean;
+  head: Text | null;
+  diff: boolean;
+};
+
+export function createState(o: StateOptions): EditorState {
+  const state = EditorState.create({
+    doc: o.doc,
+    extensions: [
+      fileInfo.of(o.file),
+      o.doc.includes("\r\n") ? EditorState.lineSeparator.of("\r\n") : [],
+      lintGutter(),
+      lineNumbers(),
+      gitField,
+      gutter({ class: "cm-git-gutter", markers: (v) => v.state.field(gitField).marks }),
+      foldGutter(),
+      highlightActiveLineGutter(),
+      highlightSpecialChars(),
+      history(),
+      drawSelection(),
+      dropCursor(),
+      EditorState.allowMultipleSelections.of(true),
+      indentOnInput(),
+      bracketMatching(),
+      closeBrackets(),
+      o.server
+        ? autocompletion({ override: [serverCompletion], maxRenderedOptions: 80 })
+        : [
+            autocompletion({ maxRenderedOptions: 80 }),
+            EditorState.languageData.of(() => [{ autocomplete: completeAnyWord }]),
+          ],
+      rectangularSelection(),
+      crosshairCursor(),
+      highlightActiveLine(),
+      highlightSelectionMatches(),
+      indentUnit.of(detectIndent(o.doc)),
+      vscodeKeys,
+      keymap.of([
+        ...closeBracketsKeymap,
+        ...defaultKeymap,
+        ...searchKeymap,
+        ...historyKeymap,
+        ...foldKeymap,
+        ...completionKeymap,
+        ...lintKeymap,
+        indentWithTab,
+      ]),
+      themeSlot.of(o.theme),
+      languageSlot.of(o.language),
+      diffSlot.of(diffExtension(o.head, o.diff)),
+      wrapSlot.of(o.wrap ? EditorView.lineWrapping : []),
+      fontSlot.of(fontTheme(o.font)),
+      o.readOnly ? EditorState.readOnly.of(true) : [],
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged || u.selectionSet) actions.changed(u.state, u.docChanged);
+      }),
+    ],
+  });
+  return o.head ? state.update({ effects: setHead.of(o.head) }).state : state;
+}

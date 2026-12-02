@@ -1,0 +1,637 @@
+// 가운데 편집기: CodeMirror 하나에 파일 탭마다 상태를 갈아 끼운다. 탭 줄과 파일 목록은 App이 그린다.
+// 에이전트가 같은 파일을 고칠 수 있다: 디스크가 바뀌면 수정이 없을 때는 조용히 다시 읽고, 있으면 고르게 한다.
+// 커밋을 가리키는 탭(rev)은 그 커밋에서 바뀐 부분을 읽기만 한다.
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { EditorState, Text } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { call, listenTo } from "../bridge";
+import { Diff, Minus, Palette, Plus, Wrap } from "../icons";
+import type { Diagnostics, FileFlags, LspStatus, Opened, OpenRequest, Problem } from "../types";
+import {
+  actions,
+  changedChunks,
+  createState,
+  diffExtension,
+  diffSlot,
+  fileInfo,
+  fontSlot,
+  fontTheme,
+  headOf,
+  serverFiles,
+  setHead,
+  themeSlot,
+  wrapSlot,
+} from "./extensions";
+import { languageFor, mayHaveServer } from "./languages";
+import { FOLLOW, palette, PALETTES, themeExtension } from "./themes";
+
+type TabData = {
+  key: string;
+  root: string;
+  path: string;
+  abs: string;
+  /** 커밋을 보는 탭이면 그 커밋 */
+  rev?: string;
+  state: EditorState;
+  /** 마지막으로 저장하거나 디스크에서 읽은 글 */
+  saved: Text;
+  mtime: number;
+  readonly: boolean;
+  diff: boolean;
+  problems: Problem[];
+  lang: string;
+};
+
+export type WorkspaceHandle = {
+  /** 탭을 닫는다. 저장 안 한 수정이 있으면 먼저 묻는다. */
+  close: (key: string) => void;
+};
+
+type Props = {
+  request: OpenRequest | null;
+  /** 지금 보이는 파일 탭 (다른 종류의 탭을 보고 있으면 없음) */
+  active: string | null;
+  appDark: boolean;
+  /** 아래 상태 줄에서 편집기 칸이 들어갈 자리 */
+  statusSlot: HTMLElement | null;
+  onFlags: (key: string, flags: FileFlags) => void;
+  onFailed: (key: string, message: string) => void;
+  onClosed: (key: string) => void;
+  /** 이 탭을 보여 달라 (저장 안 한 수정을 물을 때) */
+  onShow: (key: string) => void;
+  onSaved: (root: string) => void;
+  onQuickOpen: () => void;
+};
+
+function load<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : (JSON.parse(v) as T);
+  } catch {
+    return fallback;
+  }
+}
+
+function store(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // 다음에 열 때 기본값일 뿐
+  }
+}
+
+const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+const lines = (text: string) => Text.of(text.split(/\r\n?|\n/));
+
+/** 앞뒤가 같은 부분은 두고 가운데만 바꾼다 (커서와 스크롤이 덜 튄다) */
+function smallestChange(old: string, next: string) {
+  let a = 0;
+  while (a < old.length && a < next.length && old[a] === next[a]) a++;
+  let b = 0;
+  while (b < old.length - a && b < next.length - a && old[old.length - 1 - b] === next[next.length - 1 - b]) b++;
+  return { from: a, to: old.length - b, insert: next.slice(a, next.length - b) };
+}
+
+function toPos(doc: Text, [line, ch]: [number, number]): number {
+  if (line >= doc.lines) return doc.length;
+  const l = doc.line(line + 1);
+  return Math.min(l.from + ch, l.to);
+}
+
+// ── 상태 줄의 커서 위치: 글자를 칠 때마다 이것만 다시 그린다 ──
+
+function Cursor(props: {
+  sink: React.MutableRefObject<((s: EditorState) => void) | null>;
+  view: React.MutableRefObject<EditorView | null>;
+}) {
+  const { sink, view } = props;
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const show = (s: EditorState) => {
+      const head = s.selection.main.head;
+      const line = s.doc.lineAt(head);
+      const picked = s.selection.ranges.length > 1 ? ` · 커서 ${s.selection.ranges.length}개` : "";
+      setText(`줄 ${line.number}, 칸 ${head - line.from + 1}${picked}`);
+    };
+    sink.current = show;
+    // 상태 줄은 탭을 연 뒤에 생긴다: 지금 커서부터 보여 준다
+    if (view.current) show(view.current.state);
+    return () => {
+      sink.current = null;
+    };
+  }, [sink, view]);
+  return <span>{text}</span>;
+}
+
+export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref) {
+  const { request, active, appDark, statusSlot } = props;
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const data = useRef(new Map<string, TabData>());
+  const activeRef = useRef<string | null>(null);
+  /** App이 보여 달라는 탭. 읽기가 끝났을 때 이 탭이면 바로 보여 준다. */
+  const wanted = useRef<string | null>(active);
+  const flags = useRef(new Map<string, FileFlags>());
+  const cursorSink = useRef<((s: EditorState) => void) | null>(null);
+  const syncTimer = useRef<number>();
+  const changeTimers = useRef(new Map<string, number>());
+  /** 읽는 중인 탭: 빠르게 두 번 눌러도 하나만 읽게 */
+  const opening = useRef(new Set<string>());
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
+  const [shown, setShown] = useState<string | null>(null);
+  const [themeId, setThemeId] = useState<string>(
+    () => new URLSearchParams(location.search).get("ed") ?? load("ggl.editorTheme", FOLLOW),
+  );
+  const [font, setFont] = useState<number>(() => load("ggl.fontSize", 13));
+  const [wrap, setWrap] = useState<boolean>(() => load("ggl.wrap", false));
+  const [servers, setServers] = useState<LspStatus[]>([]);
+  const [noServer, setNoServer] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<Set<string>>(new Set());
+  const [, redraw] = useState(0);
+
+  const pal = palette(themeId, appDark);
+
+  const setFlags = (key: string, next: Partial<FileFlags>) => {
+    const cur = flags.current.get(key) ?? { dirty: false, conflict: false };
+    const merged = { ...cur, ...next };
+    if (merged.dirty === cur.dirty && merged.conflict === cur.conflict && flags.current.has(key)) return;
+    flags.current.set(key, merged);
+    propsRef.current.onFlags(key, merged);
+    setConflicts((c) => {
+      if (c.has(key) === merged.conflict) return c;
+      const n = new Set(c);
+      if (merged.conflict) n.add(key);
+      else n.delete(key);
+      return n;
+    });
+  };
+  const flash = (text: string) => {
+    setNotice(text);
+    window.setTimeout(() => setNotice((n) => (n === text ? null : n)), 4000);
+  };
+
+  // 편집기 하나를 만들어 두고 탭을 바꿀 때 상태만 갈아 끼운다 (탭마다 되돌리기 기록이 따로 남는다)
+  useEffect(() => {
+    view.current = new EditorView({ parent: host.current!, state: EditorState.create({ doc: "" }) });
+    return () => view.current?.destroy();
+  }, []);
+
+  const applySettings = () => {
+    view.current?.dispatch({
+      effects: [
+        themeSlot.reconfigure(themeExtension(pal)),
+        fontSlot.reconfigure(fontTheme(font)),
+        wrapSlot.reconfigure(wrap ? EditorView.lineWrapping : []),
+      ],
+    });
+  };
+
+  const applyProblems = (t: TabData) => {
+    const v = view.current;
+    if (!v) return;
+    const doc = v.state.doc;
+    const diags: Diagnostic[] = t.problems.map((p) => {
+      const from = toPos(doc, p.from);
+      return {
+        from,
+        to: Math.max(from, toPos(doc, p.to)),
+        severity: p.severity === 1 ? "error" : p.severity === 2 ? "warning" : "info",
+        message: p.message,
+      };
+    });
+    v.dispatch(setDiagnostics(v.state, diags));
+  };
+
+  const activate = (key: string) => {
+    const v = view.current;
+    const t = data.current.get(key);
+    if (!v || !t) return;
+    if (activeRef.current !== key) {
+      const cur = activeRef.current && data.current.get(activeRef.current);
+      if (cur) cur.state = v.state;
+      v.setState(t.state);
+      applySettings();
+      applyProblems(t);
+      t.state = v.state;
+      activeRef.current = key;
+      setShown(key);
+      cursorSink.current?.(v.state);
+    }
+    window.requestAnimationFrame(() => {
+      v.requestMeasure();
+      v.focus();
+    });
+  };
+
+  const watch = () =>
+    call("watch_files", { paths: [...data.current.values()].filter((t) => !t.rev).map((t) => t.abs) }).catch(() => {});
+
+  const refreshServers = () => call<LspStatus[]>("lsp_status").then(setServers).catch(() => {});
+
+  const toggleDiff = () => {
+    const key = activeRef.current;
+    const t = key && data.current.get(key);
+    const v = view.current;
+    if (!t || !v) return;
+    t.diff = !t.diff;
+    v.dispatch({ effects: diffSlot.reconfigure(diffExtension(headOf(v.state), t.diff)) });
+    redraw((n) => n + 1);
+  };
+
+  const open = async (req: OpenRequest) => {
+    const { key, root, path, rev } = req;
+    const diff = req.diff ?? false;
+    const existing = data.current.get(key);
+    if (existing) {
+      if (wanted.current === key) {
+        activate(key);
+        if (diff && !existing.diff) toggleDiff();
+      }
+      return;
+    }
+    if (opening.current.has(key)) return;
+    opening.current.add(key);
+    const abs = `${root}/${path}`;
+    try {
+      let opened: Opened;
+      let headText: string | null;
+      if (rev) {
+        // 커밋에서 지운 파일은 글이 없고, 새로 넣은 파일은 부모에 없다
+        const [now, before] = await Promise.all([
+          call<string | null>("file_at", { root, rev, path }),
+          call<string | null>("file_at", { root, rev: `${rev}^`, path }).catch(() => null),
+        ]);
+        opened = { text: now ?? "", mtime: 0, readonly: true };
+        headText = before ?? "";
+      } else {
+        [opened, headText] = await Promise.all([
+          call<Opened>("read_file", { root, path }),
+          call<string | null>("head_text", { root, path }).catch(() => null),
+        ]);
+      }
+      const lang = languageFor(path);
+      const language = lang ? await lang.load().catch(() => []) : [];
+      const head = headText === null ? null : lines(headText);
+      const server = !rev && mayHaveServer(path);
+      const state = createState({
+        doc: opened.text,
+        file: { root, path, abs: rev ? `${abs}@${rev}` : abs },
+        language,
+        theme: themeExtension(pal),
+        font,
+        wrap,
+        readOnly: opened.readonly,
+        server,
+        head,
+        diff: diff && head !== null,
+      });
+      data.current.set(key, {
+        key,
+        root,
+        path,
+        abs,
+        rev,
+        state,
+        saved: state.doc,
+        mtime: opened.mtime,
+        readonly: opened.readonly,
+        diff: diff && head !== null,
+        problems: [],
+        lang: lang?.name ?? "글자",
+      });
+      setFlags(key, { dirty: false, conflict: false });
+      if (wanted.current === key) activate(key);
+      if (rev) return;
+      watch();
+      if (opened.readonly) flash("UTF-8이 아닌 파일이라 읽기만 할 수 있어요");
+      if (server) {
+        call<boolean>("lsp_sync", { root, path, text: opened.text })
+          .then((ok) => {
+            if (ok) serverFiles.add(abs);
+            else setNoServer((s) => new Set(s).add(abs));
+            refreshServers();
+            // 분석 시작 알림은 조금 뒤에 온다
+            window.setTimeout(refreshServers, 1500);
+          })
+          .catch((e) => {
+            setNoServer((s) => new Set(s).add(abs));
+            flash(`자동완성 도우미를 켜지 못했어요: ${e}`);
+          });
+      }
+    } catch (e) {
+      propsRef.current.onFailed(key, `${base(path)}: ${e}`);
+    } finally {
+      opening.current.delete(key);
+    }
+  };
+
+  const liveState = (t: TabData) => (activeRef.current === t.key ? view.current!.state : t.state);
+
+  const save = async (force = false) => {
+    const key = activeRef.current;
+    const t = key && data.current.get(key);
+    if (!t || t.readonly) return;
+    const state = liveState(t);
+    const doc = state.doc;
+    try {
+      t.mtime = await call<number>("write_file", {
+        root: t.root,
+        path: t.path,
+        text: state.sliceDoc(),
+        expected: force ? null : t.mtime,
+      });
+      t.saved = doc;
+      setFlags(t.key, { dirty: !liveState(t).doc.eq(doc), conflict: false });
+      propsRef.current.onSaved(t.root);
+    } catch (e) {
+      if (String(e) === "changed") setFlags(t.key, { conflict: true });
+      else flash(String(e));
+    }
+  };
+
+  /** 디스크에서 다시 읽는다. `force`면 내 수정을 버린다. */
+  const reload = async (key: string, force: boolean) => {
+    const t = data.current.get(key);
+    if (!t || t.rev) return;
+    let opened: Opened;
+    try {
+      opened = await call<Opened>("read_file", { root: t.root, path: t.path });
+    } catch {
+      return;
+    }
+    const headText = await call<string | null>("head_text", { root: t.root, path: t.path }).catch(() => null);
+    const head = headText === null ? null : lines(headText);
+    const isActive = activeRef.current === key;
+    const state = liveState(t);
+    const current = state.sliceDoc();
+    const clean = state.doc.eq(t.saved);
+    const effects = [setHead.of(head), diffSlot.reconfigure(diffExtension(head, t.diff))];
+    if (opened.text !== current && !clean && !force) {
+      setFlags(key, { conflict: true });
+      return;
+    }
+    const spec = opened.text === current ? { effects } : { changes: smallestChange(current, opened.text), effects };
+    if (isActive) view.current!.dispatch(spec);
+    else t.state = t.state.update(spec).state;
+    t.saved = liveState(t).doc;
+    t.mtime = opened.mtime;
+    setFlags(key, { dirty: false, conflict: false });
+    redraw((n) => n + 1);
+  };
+
+  const close = (key: string | null, force = false) => {
+    const t = key && data.current.get(key);
+    if (!t) {
+      if (key) propsRef.current.onClosed(key);
+      return;
+    }
+    if (!force && !liveState(t).doc.eq(t.saved)) {
+      setAsking(t.key);
+      propsRef.current.onShow(t.key);
+      return;
+    }
+    setAsking(null);
+    data.current.delete(t.key);
+    flags.current.delete(t.key);
+    const stillOpen = [...data.current.values()].some((x) => x.abs === t.abs && !x.rev);
+    if (!t.rev && !stillOpen) {
+      serverFiles.delete(t.abs);
+      call("lsp_close", { root: t.root, path: t.path }).catch(() => {});
+    }
+    if (activeRef.current === t.key) {
+      activeRef.current = null;
+      setShown(null);
+      view.current?.setState(EditorState.create({ doc: "" }));
+    }
+    if (!t.rev) watch();
+    propsRef.current.onClosed(t.key);
+  };
+
+  useImperativeHandle(ref, () => ({ close: (key) => close(key) }));
+
+  // 키와 글 바뀜을 이 편집기 화면으로 잇는다
+  useEffect(() => {
+    actions.save = () => void save();
+    actions.quickOpen = () => propsRef.current.onQuickOpen();
+    actions.closeTab = () => close(activeRef.current);
+    actions.zoom = (step) => setFont((f) => Math.min(24, Math.max(10, f + step)));
+    actions.toggleWrap = () => setWrap((w) => !w);
+    actions.changed = (state, docChanged) => {
+      const file = state.facet(fileInfo);
+      const key = activeRef.current;
+      const t = key && data.current.get(key);
+      if (!t || !file) return;
+      t.state = state;
+      cursorSink.current?.(state);
+      if (!docChanged) return;
+      setFlags(t.key, { dirty: !state.doc.eq(t.saved) });
+      if (serverFiles.has(t.abs) && !t.rev) {
+        window.clearTimeout(syncTimer.current);
+        syncTimer.current = window.setTimeout(() => {
+          call("lsp_sync", { root: t.root, path: t.path, text: t.state.doc.toString() }).catch(() => {});
+        }, 500);
+      }
+    };
+  });
+
+  useEffect(() => {
+    applySettings();
+    store("ggl.editorTheme", themeId);
+    store("ggl.fontSize", font);
+    store("ggl.wrap", wrap);
+  }, [themeId, font, wrap, appDark]);
+
+  useEffect(() => {
+    wanted.current = active;
+    if (active && data.current.has(active)) activate(active);
+  }, [active]);
+
+  useEffect(() => {
+    if (request) open(request);
+  }, [request?.n]);
+
+  // 에이전트가 파일을 고치면 알림이 온다. 한꺼번에 여러 번 오므로 조금 모아서 한 번만 읽는다.
+  useEffect(() => {
+    const offFile = listenTo<string>("file-changed", (abs) => {
+      const timers = changeTimers.current;
+      window.clearTimeout(timers.get(abs));
+      timers.set(
+        abs,
+        window.setTimeout(() => {
+          for (const t of data.current.values()) if (t.abs === abs && !t.rev) reload(t.key, false);
+        }, 200),
+      );
+    });
+    const offProblems = listenTo<Diagnostics>("diagnostics", (d) => {
+      for (const t of data.current.values()) {
+        if (t.abs !== d.path || t.rev) continue;
+        t.problems = d.problems;
+        if (activeRef.current === t.key) applyProblems(t);
+      }
+      redraw((n) => n + 1);
+    });
+    const timer = window.setInterval(refreshServers, 30_000);
+    return () => {
+      offFile.then((f) => f());
+      offProblems.then((f) => f());
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // 도우미가 프로젝트를 읽는 동안만 2초마다 다시 본다 (끝나면 "켜짐"으로 바뀐다)
+  useEffect(() => {
+    if (!servers.some((s) => s.busy)) return;
+    const timer = window.setTimeout(refreshServers, 2000);
+    return () => window.clearTimeout(timer);
+  }, [servers]);
+
+  const t = shown && active === shown ? data.current.get(shown) : undefined;
+  const liveView = t && view.current ? view.current.state : null;
+  const chunks = liveView ? changedChunks(liveView) : 0;
+  const errors = t?.problems.filter((p) => p.severity === 1).length ?? 0;
+  const warnings = t?.problems.filter((p) => p.severity === 2).length ?? 0;
+  const server = t ? servers.find((s) => s.root === t.root && t.path.endsWith(s.lang === "dart" ? ".dart" : ".rs")) : null;
+  const helper = !t
+    ? ""
+    : t.rev
+      ? "커밋 보기 · 읽기만"
+      : !mayHaveServer(t.path)
+        ? "자동완성: 문서 안 단어"
+        : serverFiles.has(t.abs)
+          ? server?.busy
+            ? `${t.lang} 도우미 프로젝트 읽는 중…${server ? ` · ${server.mem_mb}MB` : ""}`
+            : `${t.lang} 도우미 켜짐${server ? ` · ${server.mem_mb}MB` : ""} · 10분 쉬면 꺼져요`
+          : noServer.has(t.abs)
+            ? "도우미 없음 · 문서 안 단어로 자동완성"
+            : `${t.lang} 도우미 켜는 중…`;
+  const crumbs = t ? [base(t.root), ...t.path.split("/")] : [];
+
+  const vars = {
+    "--ed-bg": pal.bg,
+    "--ed-chrome": pal.chrome,
+    "--ed-fg": pal.fg,
+    "--ed-muted": pal.gutter,
+    "--ed-line": pal.line,
+    "--ed-accent": pal.cursor,
+    "--ed-sel": pal.selection,
+  } as React.CSSProperties;
+
+  const status = t && statusSlot
+    ? createPortal(
+        <>
+          <span>{t.lang}</span>
+          <span className={serverFiles.has(t.abs) && !t.rev ? "ok" : ""}>{helper}</span>
+          {(errors > 0 || warnings > 0) && (
+            <span className="probs">
+              {errors > 0 && <b className="e">오류 {errors}</b>}
+              {warnings > 0 && <b className="w">경고 {warnings}</b>}
+            </span>
+          )}
+          <Cursor sink={cursorSink} view={view} />
+          <span>{t.state.lineBreak === "\r\n" ? "CRLF" : "LF"}</span>
+          <label className="sb-theme" title="편집기 테마">
+            <Palette size={13} />
+            <select value={themeId} onChange={(e) => setThemeId(e.target.value)} aria-label="편집기 테마">
+              <option value={FOLLOW}>앱 테마 따라가기</option>
+              {PALETTES.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="sb-font">
+            <button type="button" onClick={() => setFont((f) => Math.max(10, f - 1))} title="글자 작게 (⌘-)" aria-label="글자 작게">
+              <Minus size={12} />
+            </button>
+            {font}
+            <button type="button" onClick={() => setFont((f) => Math.min(24, f + 1))} title="글자 크게 (⌘=)" aria-label="글자 크게">
+              <Plus size={12} />
+            </button>
+          </span>
+        </>,
+        statusSlot,
+      )
+    : null;
+
+  return (
+    <section className={`editor${pal.dark ? " ed-dark" : ""}`} style={vars} aria-label="편집기">
+      {t && (
+        <div className="ed-bar">
+          <div className="ed-crumbs">
+            {crumbs.map((c, i) => (
+              <span key={i}>{c}</span>
+            ))}
+            {t.rev && <em>커밋 {t.rev.slice(0, 7)} · 읽기만</em>}
+            {!t.rev && t.readonly && <em>읽기만</em>}
+          </div>
+          {headOf(view.current!.state) && (chunks > 0 || t.diff) && (
+            <button
+              type="button"
+              className={`ed-btn${t.diff ? " on" : ""}`}
+              onClick={toggleDiff}
+              title={t.diff ? "바뀐 부분 접기" : "바뀐 부분 펼치기 (지운 줄까지 보기)"}
+              aria-label="바뀐 부분 펼치기"
+              aria-pressed={t.diff}
+            >
+              <Diff size={15} />
+              {chunks > 0 && <b>{chunks}</b>}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`ed-btn${wrap ? " on" : ""}`}
+            onClick={() => setWrap((w) => !w)}
+            title="긴 줄 접기 (⌥Z)"
+            aria-label="긴 줄 접기"
+            aria-pressed={wrap}
+          >
+            <Wrap size={15} />
+          </button>
+        </div>
+      )}
+
+      {t && conflicts.has(t.key) && (
+        <div className="ed-banner" role="alert">
+          디스크의 이 파일이 바뀌었어요. 에이전트가 고쳤을 수 있어요.
+          <button type="button" onClick={() => reload(t.key, true)}>
+            디스크 내용 불러오기
+          </button>
+          <button type="button" onClick={() => save(true)}>
+            내 것으로 덮어쓰기
+          </button>
+        </div>
+      )}
+      {asking && t?.key === asking && (
+        <div className="ed-banner" role="alert">
+          {base(t.path)}에 저장하지 않은 수정이 있어요.
+          <button
+            type="button"
+            onClick={async () => {
+              await save();
+              close(asking);
+            }}
+          >
+            저장하고 닫기
+          </button>
+          <button type="button" onClick={() => close(asking, true)}>
+            버리고 닫기
+          </button>
+          <button type="button" onClick={() => setAsking(null)}>
+            그만두기
+          </button>
+        </div>
+      )}
+
+      <div className="ed-view" ref={host} hidden={!t} />
+      {notice && <div className="toast">{notice}</div>}
+      {status}
+    </section>
+  );
+});
