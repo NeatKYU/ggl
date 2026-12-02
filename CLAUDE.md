@@ -39,12 +39,12 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 화면 뼈대 (아이콘 줄, 옆 패널, 탭, 상태 줄, 단축키, 미리보기 주소 값) | `office-tauri/src/App.tsx` |
 | 에이전트 목록 (프로젝트 폴더 아래 파일 트리처럼, 끌어서 순서 바꾸기 → localStorage `ggl.agentOrder`), 상태 점, 줄 끝 … 메뉴 | `office-tauri/src/agents.tsx` |
 | 에이전트 동그라미 (안쪽 = 종류 공식 아이콘, 링 색 = 상태, 일하면 호가 돈다, 나 필요면 빛이 퍼진다) | `office-tauri/src/agentNode.tsx`, 아이콘은 `brandIcons.tsx` (lobe-icons, MIT) |
-| 에이전트 탭 (머리, 그래프 켜고 끄기, 대화창). 그래프는 나 ─ 에이전트 ─ 오른쪽 줄(도우미, 코드·터미널·웹·도구), 오가는 점 | `office-tauri/src/AgentGraph.tsx` |
-| 에이전트 지도 (⌃⇧A): 프로젝트마다 테두리 친 칸, 모든 것은 칸 안에서. 칸 왼쪽 아래 저장소 동그라미 → 이름표 아래 가로줄 → 에이전트로 곧게 올라가는 선 (일하면 점이 오간다), 동그라미 위 말풍선에 하는 일. 끌어서 움직이기, ⌘+휠·오므리기·단추로 확대. 칸은 여러 너비로 놓아 보고 화면에 가장 크게 들어가는 배치를 고른다 | `office-tauri/src/AgentsMap.tsx` |
-| 설정 탭 (⌘,, 아이콘 줄 톱니): 테마, 움직임(켜기·초당 횟수), 그래프, herdr 봤음 알리기, 목록 순서 초기화, 대화창 글자 크기·휠 줄 수, 편집기 | `office-tauri/src/SettingsView.tsx`, 값은 `settings.ts` (localStorage `ggl.settings`) |
-| 탭 줄 + : 새 터미널 (ggl 안에서 그 폴더의 로그인 셸, `term.rs`의 `Target::Shell`), 새 Claude·Codex (herdr `tab.create` + `agent.start`, herdr 화면은 그대로) | `office-tauri/src/App.tsx`의 `AddMenu`, `herdr.rs`의 `new_tab` |
-| 그래프 공용 부품 (곡선, 오가는 점) | `office-tauri/src/graphParts.tsx` |
-| 움직이는 것 (그래프 점, 맥박)을 한꺼번에 옮기는 타이머 하나 | `office-tauri/src/ticker.ts` |
+| 에이전트 탭 (머리, 그래프 켜고 끄기, 대화창). 그래프는 나 ─ 에이전트 ─ 오른쪽 줄(도우미, 코드·터미널·웹·도구), 주고받는 선은 점선이 흐른다 | `office-tauri/src/AgentGraph.tsx` |
+| 에이전트 지도 (⌃⇧A): 프로젝트마다 테두리 친 칸, 모든 것은 칸 안에서. 칸 왼쪽 아래 저장소 동그라미 → 이름표 아래 가로줄 → 에이전트로 곧게 올라가는 선 (일하면 점선이 흐른다), 동그라미 위 말풍선에 하는 일. 끌어서 움직이기, ⌘+휠·오므리기·단추로 확대. 칸은 여러 너비로 놓아 보고 화면에 가장 크게 들어가는 배치를 고른다 | `office-tauri/src/AgentsMap.tsx` |
+| 설정 탭 (⌘,, 아이콘 줄 톱니): 테마, 움직임(켜기·초당 횟수), 그래프, herdr 봤음 알리기, 목록 순서 초기화, 에이전트 세션(켜진 에이전트 열기·herdr에서 보기·퇴근·종료, 퇴근 명부 깨우기·지우기), 대화창 글자 크기·휠 줄 수, 편집기 | `office-tauri/src/SettingsView.tsx`, 값은 `settings.ts` (localStorage `ggl.settings`) |
+| 탭 줄 + : 새 터미널 (ggl 안에서 그 폴더의 로그인 셸, `term.rs`의 `Target::Shell`), 새 Claude·Codex (herdr `tab.create` + `agent.start`, herdr 화면은 그대로, 못 띄우면 만든 탭을 지운다) | `office-tauri/src/App.tsx`의 `AddMenu`, `herdr.rs`의 `new_tab` |
+| 그래프 공용 부품 (곡선, 곧은 선, 흐르는 점선) | `office-tauri/src/graphParts.tsx` |
+| 움직이는 것 (흐르는 점선, 도는 호, 맥박)을 한꺼번에 옮기는 타이머 하나 | `office-tauri/src/ticker.ts` |
 | 마우스를 올리면 뜨는 말풍선 (title이 있는 요소면 다 된다) | `office-tauri/src/tips.tsx` |
 | 실제 앱 안에서 재는 자가 시험 (대화창 입력, 화면 끊김, 에이전트 바꾸기) | `office-tauri/src/selftest.ts` (`selftest` 값을 줄 때만 불러옴) |
 | 파일 종류 아이콘, 폴더 아이콘 | `office-tauri/src/fileIcons.tsx` |
@@ -92,8 +92,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   - `map`: 에이전트 지도를 열고 칸끼리·이름표끼리 겹치는 곳, 처음에 가려지거나 밖으로 나간 칸을 센다. 끌기·⌘+휠·맞춤 뒤 화면 이동 값도 적는다
   - `shiftenter`: 대화창에 글자 · Shift+Enter · 숫자를 넣고 그려진 입력칸과 커서 줄을 적는다
   - `wheel`: 트랙패드처럼 작은 휠 이벤트 60번(240px)을 보내고 herdr로 나간 휠 신호 수를 센다
-  - `newtab`: 탭 줄 + → 새 터미널을 눌러 셸 화면이 오는지 본다
-  - `count`: 켠 뒤 14초부터 30초 동안 그래프 점을 실제로 옮긴 장면 수 (CPU를 잴 때 점이 정말 움직였는지 확인).
+  - `newtab`: 탭 줄 + → 새 터미널을 눌러 셸 화면이 오는지 본다. `which=claude|codex`면 새 Claude·Codex (herdr에 진짜 탭이 생기니 시험 뒤 닫는다)
+  - `count`: 켠 뒤 14초부터 30초 동안 흐르는 점선을 실제로 민 장면 수 (CPU를 잴 때 정말 움직였는지 확인).
     `fps=<N>`으로 움직임 횟수를 바꿔 잴 수 있다. 창이 가려지면 WebKit이 그리지 않으니 ggl을 맨 앞에 두고 잰다.
 - 대화창 글자 입력은 xterm에 맡기지 않는다 (`AgentTerminal.tsx`의 `handleTextInput`). 이 WebKit에서 macOS 한글 입력기는
   조합 이벤트 없이 앞 글자를 바꿔 끼우는데 (`insertText "ㅁ"` → `insertReplacementText "뮤"`), xterm은 바꿔 끼우기를 버려서
@@ -104,6 +104,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 - herdr의 끝남(done)은 "안 읽음"이다. herdr는 그 창에 포커스가 갈 때만 지우고(`agent.focus` → `mark_active_tab_seen`),
   따로 "봤음" API는 없다 (herdr 0.9.1 소스). 그래서 ggl 창이 앞에 있고 끝난 에이전트 탭을 보고 있으면 `seen` 명령으로
   `agent.focus`를 보낸다. 대신 herdr 화면도 그 창으로 옮겨 간다. 일을 다시 시키면(상태가 idle이 아니게 되면) herdr가 알아서 봤음으로 친다.
+- herdr 에이전트 이름(`agent.start`의 name)은 영문 소문자로 시작하고 소문자·숫자·`-`·`_`만, 32자까지다. 아니면 `invalid_agent_name`으로
+  거절한다 (한글 탭 이름을 그대로 넘겨서 새 Claude·Codex가 안 열렸다). `herdr.rs`의 `agent_name`이 `claude-<폴더>-<창>`으로 만든다.
 - `herdr agent attach`는 에이전트가 떠 있는 창에만 붙는다 (셸만 있으면 `agent_not_found`). 그래서 새 터미널은 herdr 창이 아니라 ggl의 셸이다.
 - 대화창 스크롤: xterm은 휠 이벤트 하나에 (얼마나 굴렸든) 휠 신호를 하나만 보내고 herdr는 한 칸에 3줄을 넘겨서 튀었다.
   `AgentTerminal.tsx`의 `smoothWheel`이 쓸어 넘긴 거리를 모아 (설정의 휠 줄 수 × 줄 높이)마다 한 칸씩 보낸다. 화면은 16ms마다 모아 보낸다 (`term.rs` BATCH).
@@ -138,7 +140,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 
 ## 규칙
 
-- 화면 글자와 주석은 한국어. 커밋 메시지는 영어 명령문 한 줄 (예: `Add quick open (⌘P) to find files by fuzzy name`).
+- 화면 글자와 주석은 한국어. 커밋 메시지도 한국어: 제목 한 줄 (무엇을 바꿨나), 빈 줄, 본문에 자세히 (원인, 바꾼 것, 확인한 것).
+  예전 커밋은 영어 한 줄이다.
 - rustfmt와 clippy는 설치돼 있지 않다. 손으로 약 120칸에 맞춘다.
 - 가만히 있을 때 CPU 0%를 지킨다. 계속 다시 그리지 말고, 바뀌었을 때만 `request_repaint`한다.
 - 의존성을 더하거나 큰 기능을 넣기 전에 바이너리 크기와 메모리가 얼마나 느는지 재고 적는다. 기준값은 아래 표.
