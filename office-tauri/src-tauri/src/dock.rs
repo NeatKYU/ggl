@@ -4,7 +4,7 @@ use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSImage};
 use objc2_foundation::NSData;
 
-/// scripts/make-icon.sh가 logo-dark.svg에 macOS 아이콘 여백과 그림자를 더해 찍은 1024px 그림
+/// scripts/make-icon.sh가 logo-dark.svg에 macOS 아이콘 여백과 그림자를 더해 찍은 512px 그림 (바이너리에 그대로 들어간다)
 static DARK: &[u8] = include_bytes!("../icons/dock-dark.png");
 
 /// 지금 macOS가 다크 모드인지. 앱이 다 뜬 뒤(RunEvent::Ready)에 묻는다
