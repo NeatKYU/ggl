@@ -232,7 +232,8 @@ export default function App() {
 
   const setRoot = (r: string) => {
     setRootState(r);
-    remember("ggl.root", r);
+    // 미리보기·자가 시험 주소로 연 저장소는 남기지 않는다 (시험용 임시 저장소가 다음에 켤 때 열리지 않게)
+    if (!query.has("root") && !query.has("selftest")) remember("ggl.root", r);
   };
   /** 에이전트가 일하는 폴더 → 저장소 맨 위 폴더 */
   const rootOf = async (cwd: string) => {
@@ -377,7 +378,16 @@ export default function App() {
         if (!root && rs.length) setRoot(rs[0]);
       })
       .catch(() => {});
-  }, [cwdKey, office !== null]);
+  }, [cwdKey, office !== null, root === null]);
+  // 지난번에 고른 저장소가 지워졌거나 git 저장소가 아니면 버리고 에이전트가 일하는 곳으로
+  useEffect(() => {
+    if (!root) return;
+    call<string[]>("project_roots", { cwds: [root] })
+      .then((rs) => {
+        if (rs.length === 0) setRootState(null);
+      })
+      .catch(() => {});
+  }, [root]);
 
   // 그 저장소의 파일 목록 (파일 패널이나 ⌘P를 쓸 때만)과 바뀐 파일
   const needFiles = view === "files" || quick;

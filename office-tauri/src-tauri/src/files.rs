@@ -128,21 +128,60 @@ pub fn text_at(root: &str, rev: &str, path: &str) -> Result<Option<String>, Stri
 
 /// 에이전트들이 일하는 폴더마다 저장소 맨 위 폴더. 저장소가 아니면 뺀다.
 pub fn roots(cwds: &[String]) -> Vec<String> {
-    let mut roots: Vec<String> = cwds
-        .iter()
-        .filter_map(|cwd| {
-            let out = Command::new("git").arg("-C").arg(cwd).args(["rev-parse", "--show-toplevel"]).output().ok()?;
-            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-        })
-        .collect();
+    let mut roots: Vec<String> = cwds.iter().filter_map(|cwd| root_of(cwd)).collect();
     roots.sort();
     roots.dedup();
     roots
 }
 
+/// 폴더 → 저장소 맨 위 폴더. 브랜치 하나를 따로 꺼내 둔 작업 폴더(git worktree, Claude Code의 `.claude/worktrees/<브랜치>`)는
+/// 프로젝트가 아니라 그 저장소의 브랜치라서, 원래 저장소 폴더로 바꾼다.
+fn root_of(cwd: &str) -> Option<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines();
+    let top = lines.next()?.trim().to_string();
+    // 공용 .git 폴더가 다른 저장소에 있으면 그 저장소가 원래 것 (서브모듈·bare 저장소는 .git 이름이 아니라 그대로 둔다)
+    let main = lines.next().map(Path::new).filter(|c| c.file_name().is_some_and(|n| n == ".git")).and_then(Path::parent);
+    Some(match main {
+        Some(m) if m != Path::new(&top) && m.is_dir() => m.to_string_lossy().into_owned(),
+        _ => top,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worktrees_belong_to_their_repository() {
+        let dir = std::env::temp_dir().join(format!("ggl-roots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("app/src")).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let main = dir.join("app");
+        let git = |args: &[&str]| {
+            let out = Command::new("git").arg("-C").arg(&main).args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "첫"]);
+        // Claude Code처럼 저장소 안에, 그리고 저장소 밖에 브랜치 작업 폴더를 만든다
+        git(&["worktree", "add", "-q", "-b", "snow", ".claude/worktrees/snow"]);
+        git(&["worktree", "add", "-q", "-b", "other", dir.join("other").to_str().unwrap()]);
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
+        let found = roots(&[s(main.join("src")), s(main.join(".claude/worktrees/snow")), s(dir.join("other"))]);
+        assert_eq!(found, [s(main.clone())]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn temp_repo() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ggl-files-{}", std::process::id()));

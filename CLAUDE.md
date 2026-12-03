@@ -48,7 +48,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 마우스를 올리면 뜨는 말풍선 (title이 있는 요소면 다 된다) | `office-tauri/src/tips.tsx` |
 | 실제 앱 안에서 재는 자가 시험 (대화창 입력, 화면 끊김, 에이전트 바꾸기) | `office-tauri/src/selftest.ts` (`selftest` 값을 줄 때만 불러옴) |
 | 파일 종류 아이콘, 폴더 아이콘 | `office-tauri/src/fileIcons.tsx` |
-| 깃 그래프 탭 (⌃⇧G), 커밋 내용. 저장소 고르기 = 에이전트가 일하는 곳 + 더한 프로젝트 (localStorage `ggl.projects`). 고르기 끝의 "＋ 프로젝트 추가…"나 폴더+ 단추 → macOS 폴더 고르기 창 | `office-tauri/src/GitGraph.tsx`, 창은 `src-tauri/src/pick.rs` (NSOpenPanel) |
+| 깃 그래프 탭 (⌃⇧G), 커밋 내용. 저장소 고르기 = 에이전트가 일하는 곳 + 더한 프로젝트 (localStorage `ggl.projects`). 브랜치 작업 폴더(git worktree, `.claude/worktrees/<브랜치>`)는 프로젝트가 아니라 원래 저장소로 센다 (`files.rs`의 `roots`). 미리보기·자가 시험 주소(`root=`, `selftest=`)로 연 저장소는 `ggl.root`에 남기지 않고, 남은 저장소가 없어졌으면 버린다. 고르기 끝의 "＋ 프로젝트 추가…"나 폴더+ 단추 → macOS 폴더 고르기 창 | `office-tauri/src/GitGraph.tsx`, 창은 `src-tauri/src/pick.rs` (NSOpenPanel) |
 | 깃 그래프에서 저장소 바꾸기 (egui `src/ops.rs`와 같은 규칙): 머리의 리모트 새로고침·풀·푸시(받을·올릴 커밋 수), 커밋·브랜치 라벨 더블클릭 = 체크아웃, 오른쪽 클릭 = 체크아웃·머지·체리픽·풀·푸시·태그 만들기/푸시·이름 복사, 멈춘 머지·체리픽 띠와 취소. 기록을 바꾸는 작업은 확인 창(칠 git 명령)으로 묻고, 그 저장소에 에이전트가 있으면 체크아웃처럼 파일을 바꾸는 작업도 묻는다. 강제 푸시·리셋은 없다 | `office-tauri/src-tauri/src/ops.rs`, 화면 `office-tauri/src/gitOps.tsx` |
 | 파일 목록, ⌘P | `office-tauri/src/files.tsx` |
 | 앱 아이콘과 왼쪽 위 로고 (깃 가지 끝에 에이전트 동그라미, 주황). 아이콘 파일은 `cd office-tauri && sh scripts/make-icon.sh`로 다시 만든다 (헤드리스 Chrome으로 macOS 여백·그림자를 더해 찍고 `tauri icon`) | `office-tauri/src/assets/logo.svg` |
