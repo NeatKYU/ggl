@@ -1,12 +1,15 @@
 // 깃 그래프 (⌃⇧G): 모든 브랜치의 커밋을 레인으로 그린다. 커밋을 누르면 오른쪽에 메시지와 바뀐 파일,
 // 파일을 누르면 그 커밋에서 바뀐 부분을 편집기에서 읽기 전용으로 연다.
+// 저장소를 바꾸는 작업(egui 앱과 같다): 머리의 리모트 새로고침·풀·푸시, 커밋이나 브랜치 라벨 더블클릭 = 체크아웃,
+// 오른쪽 클릭 = 체크아웃·머지·체리픽·풀·푸시·태그·이름 복사. 멈춘 머지·체리픽은 위에 띠로 알리고 취소할 수 있다.
 // 보이는 줄 근처만 그린다 (커밋이 수천 개여도 가볍게).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ago, IconButton } from "./agents";
 import { ADD_PROJECT, ChangedRow } from "./files";
 import { call } from "./bridge";
-import { Branch, Folder, FolderPlus, GitGraph as GitIcon, Refresh } from "./icons";
-import type { CommitInfo, FileRef, Graph, GraphRow, Project } from "./types";
+import { ConfirmOp, loadCheckouts, loadMenu, RowMenu, TagDialog, useGitOps } from "./gitOps";
+import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, FolderPlus, GitGraph as GitIcon, Refresh } from "./icons";
+import type { CommitInfo, FileRef, GitMenu, Graph, GraphRow, Project } from "./types";
 
 const ROW = 30;
 const LANE = 14;
@@ -25,16 +28,32 @@ type Props = {
   onOpenFile: (f: FileRef) => void;
   /** 바뀌면 다시 읽는다 (저장, 에이전트 상태 변화) */
   stamp: number;
+  /** 이 저장소에서 일하는 에이전트 수 (파일을 바꾸는 작업 전에 묻는다) */
+  agentsHere: number;
+  /** 체크아웃·풀 같은 작업으로 저장소가 바뀌었다 (파일 목록 등도 다시 읽게) */
+  onChanged: () => void;
 };
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const laneX = (l: number) => PAD + l * LANE + LANE / 2;
 
-function Refs({ row }: { row: GraphRow }) {
+/** 브랜치·태그 라벨. `onPick`이 있으면 라벨을 더블클릭해서 그 브랜치로 체크아웃한다. */
+function Refs({ row, onPick }: { row: GraphRow; onPick?: (name: string) => void }) {
   return (
     <>
       {row.refs.map((r) => (
-        <span key={`${r.kind}${r.name}`} className={`ref ${r.kind}`}>
+        <span
+          key={`${r.kind}${r.name}`}
+          className={`ref ${r.kind}`}
+          onDoubleClick={
+            onPick &&
+            ((e) => {
+              e.stopPropagation();
+              onPick(r.name);
+            })
+          }
+          title={onPick && (r.kind === "branch" || r.kind === "remote") ? "더블클릭하면 이 브랜치로 체크아웃" : undefined}
+        >
           {r.kind === "head" && <Branch size={10} />}
           {r.name}
         </span>
@@ -55,6 +74,14 @@ export default function GitGraph(props: Props) {
   const [viewH, setViewH] = useState(600);
   const [again, setAgain] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  /** 오른쪽 클릭 메뉴 */
+  const [ctx, setCtx] = useState<{ x: number; y: number; sha: string | null; menu: GitMenu | null } | null>(null);
+  const [tagFor, setTagFor] = useState<{ sha: string; subject: string } | null>(null);
+  const [pushOpen, setPushOpen] = useState(false);
+  const ops = useGitOps(root, props.agentsHere, () => {
+    setAgain((n) => n + 1);
+    props.onChanged();
+  });
 
   useEffect(() => {
     let alive = true;
@@ -65,6 +92,7 @@ export default function GitGraph(props: Props) {
         setError(null);
       })
       .catch((e) => alive && setError(String(e)));
+    void ops.loadBar();
     return () => {
       alive = false;
     };
@@ -124,6 +152,43 @@ export default function GitGraph(props: Props) {
     else if (top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW - el.clientHeight;
   };
 
+  const openMenu = (e: React.MouseEvent, i: number) => {
+    e.preventDefault();
+    const r = rows[i];
+    setSel(i);
+    const sha = r.sha || null;
+    setCtx({ x: e.clientX, y: e.clientY, sha, menu: null });
+    loadMenu(root, sha)
+      .then((menu) => setCtx((c) => (c && c.sha === sha ? { ...c, menu } : c)))
+      .catch((err) => {
+        setCtx(null);
+        ops.setNotice({ title: "메뉴를 읽지 못했어요", body: String(err), error: true });
+      });
+  };
+
+  /** 더블클릭: 라벨 위였으면 그 브랜치로, 아니면 체크아웃할 브랜치가 하나로 정해질 때만 */
+  const checkoutAt = async (sha: string, label: string | null) => {
+    if (!sha || ops.busy) return;
+    const items = await loadCheckouts(root, sha, label).catch(() => []);
+    if (items.length > 1) {
+      ops.setNotice({
+        title: "이 커밋에는 브랜치가 여러 개 있어요",
+        body: "체크아웃할 브랜치의 라벨을 더블클릭하거나, 오른쪽 클릭 메뉴에서 골라 주세요.",
+        error: false,
+      });
+    } else if (items.length === 1) ops.request(items[0]);
+  };
+
+  const copy = (text: string, what: string) =>
+    navigator.clipboard
+      .writeText(text)
+      .then(() => ops.setNotice({ title: `${what}를 복사했어요`, body: text, error: false }))
+      .catch(() => ops.setNotice({ title: "복사하지 못했어요", error: true }));
+
+  const bar = ops.bar;
+  const busy = ops.busy !== null;
+  const push = bar?.pushes ?? [];
+
   return (
     <div className="gg">
       <header className="gg-head">
@@ -154,12 +219,85 @@ export default function GitGraph(props: Props) {
         <span className="muted small">
           {graph ? `커밋 ${rows.filter((r) => r.sha).length}${graph.more ? "+" : ""}` : "읽는 중…"}
         </span>
+        {ops.busy && <span className="gg-busy">{ops.busy}</span>}
         <span className="grow" />
         {error && <span className="err">{error}</span>}
+        <span className="gg-sync">
+          <IconButton
+            label={bar?.fetch ? "리모트 새로고침 (git fetch): 리모트의 새 커밋과 브랜치를 가져와요. 내 브랜치와 파일은 그대로예요" : "이 저장소에는 리모트가 없어요"}
+            disabled={!bar?.fetch || busy}
+            onClick={() => bar?.fetch && ops.request(bar.fetch)}
+          >
+            <CloudDown size={16} />
+          </IconButton>
+          <button
+            type="button"
+            className="ib gg-count"
+            disabled={!bar?.pull || busy}
+            onClick={() => bar?.pull && ops.request(bar.pull)}
+            title={bar?.pull ? `${bar.pull.text}${bar.behind ? ` (받을 커밋 ${bar.behind}개)` : ""}` : "따라가는 리모트 브랜치가 없어서 풀할 수 없어요"}
+            aria-label="풀"
+          >
+            <ArrowDown size={16} />
+            {!!bar?.behind && <b>{bar.behind}</b>}
+          </button>
+          <span className="gg-push">
+            <button
+              type="button"
+              className={`ib gg-count${pushOpen ? " open" : ""}`}
+              disabled={push.length === 0 || busy}
+              onClick={() => (push.length === 1 ? ops.request(push[0]) : setPushOpen((o) => !o))}
+              title={push.length === 1 ? `${push[0].text}${bar?.ahead ? ` (올릴 커밋 ${bar.ahead}개)` : ""}` : push.length ? "푸시: 어디로 올릴지 골라요" : (bar?.push_hint ?? "푸시")}
+              aria-label="푸시"
+            >
+              <ArrowUp size={16} />
+              {!!bar?.ahead && <b>{bar.ahead}</b>}
+            </button>
+            {pushOpen && push.length > 1 && (
+              <div className="menu gg-push-menu" role="menu" onMouseLeave={() => setPushOpen(false)}>
+                <span className="menu-note">어디로 푸시할까요?</span>
+                {push.map((item) => (
+                  <button
+                    key={item.text}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPushOpen(false);
+                      ops.request(item);
+                    }}
+                  >
+                    {item.text}
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
+        </span>
         <IconButton label="새로 읽기" onClick={() => setAgain((n) => n + 1)}>
           <Refresh size={16} />
         </IconButton>
       </header>
+      {bar?.stalled && (
+        <div className="gg-band warn" role="alert">
+          <span>{bar.stalled}</span>
+          {bar.abort && (
+            <button type="button" className="pill" disabled={busy} onClick={() => ops.request(bar.abort!)}>
+              {bar.abort.text}
+            </button>
+          )}
+        </div>
+      )}
+      {ops.notice && (
+        <div className={`gg-band${ops.notice.error ? " bad" : " ok"}`} role={ops.notice.error ? "alert" : "status"}>
+          <span className="gg-band-text">
+            <b>{ops.notice.title}</b>
+            {ops.notice.body && <pre>{ops.notice.body}</pre>}
+          </span>
+          <button type="button" className="ib" onClick={() => ops.setNotice(null)} aria-label="닫기" title="닫기">
+            <Close size={14} />
+          </button>
+        </div>
+      )}
 
       <div className="gg-body">
         <div
@@ -220,10 +358,16 @@ export default function GitGraph(props: Props) {
                   aria-selected={i === sel}
                   className={`gg-row${i === sel ? " on" : ""}${r.sha ? "" : " wip"}${r.sha && r.sha === headSha ? " head" : ""}`}
                   style={{ top: i * ROW, paddingLeft: gw }}
-                  onClick={() => setSel(i === sel ? -1 : i)}
+                  // 더블클릭의 두 번째 클릭은 고른 줄을 바꾸지 않는다
+                  onClick={(e) => e.detail < 2 && setSel(i === sel ? -1 : i)}
+                  onDoubleClick={() => {
+                    setSel(i);
+                    void checkoutAt(r.sha, null);
+                  }}
+                  onContextMenu={(e) => openMenu(e, i)}
                 >
                   <span className="gg-subject">
-                    <Refs row={r} />
+                    <Refs row={r} onPick={r.sha ? (name) => void checkoutAt(r.sha, name) : undefined} />
                     <span className="gg-text">{r.subject}</span>
                   </span>
                   <span className="gg-author">{r.author}</span>
@@ -295,6 +439,33 @@ export default function GitGraph(props: Props) {
           </aside>
         )}
       </div>
+      {ctx && (
+        <RowMenu
+          at={ctx}
+          menu={ctx.menu}
+          sha={ctx.sha}
+          busy={busy}
+          onPick={ops.request}
+          onTag={() => ctx.sha && setTagFor({ sha: ctx.sha, subject: rows.find((r) => r.sha === ctx.sha)?.subject ?? "" })}
+          onCopy={copy}
+          onClose={() => setCtx(null)}
+        />
+      )}
+      {ops.asking && (
+        <ConfirmOp item={ops.asking} agentsHere={props.agentsHere} onRun={() => void ops.exec(ops.asking!)} onClose={() => ops.setAsking(null)} />
+      )}
+      {tagFor && (
+        <TagDialog
+          root={root}
+          sha={tagFor.sha}
+          subject={tagFor.subject}
+          onCreate={(item) => {
+            setTagFor(null);
+            ops.request(item);
+          }}
+          onClose={() => setTagFor(null)}
+        />
+      )}
     </div>
   );
 }

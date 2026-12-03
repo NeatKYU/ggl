@@ -761,6 +761,8 @@ export default function App() {
               }
               onOpenFile={openFile}
               stamp={stamp}
+              agentsHere={desks.filter((d) => d.cwd === activeTab.root || d.cwd.startsWith(`${activeTab.root}/`)).length}
+              onChanged={() => setStamp((n) => n + 1)}
             />
           )}
           {!activeTab && <Welcome agents={agents} onGraph={openAgent} />}

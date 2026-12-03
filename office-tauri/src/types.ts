@@ -135,6 +135,48 @@ export type GraphRow = {
 
 export type Graph = { root: string; branch: string; rows: GraphRow[]; lanes: number; more: boolean };
 
+/** 깃 그래프에서 저장소를 바꾸는 작업 (Rust ops.rs의 Op) */
+export type GitOp =
+  | { kind: "checkout"; branch: string }
+  | { kind: "checkoutRemote"; remote: string }
+  | { kind: "pull" }
+  | { kind: "push"; remote: string; refspec: string; upstream: boolean }
+  | { kind: "fetch" }
+  | { kind: "merge"; what: string }
+  | { kind: "cherryPick"; sha: string }
+  | { kind: "abort"; state: "merge" | "cherryPick" | "rebase" }
+  | { kind: "tag"; name: string; sha: string; message: string | null }
+  | { kind: "pushTag"; remote: string; refname: string };
+
+/** 메뉴·단추 하나 */
+export type GitItem = {
+  text: string;
+  op: GitOp;
+  /** 실행 전에 확인 창으로 묻는다 */
+  confirm: boolean;
+  command: string;
+  hint: string | null;
+  progress: string;
+  failed: string;
+};
+
+/** 커밋 줄의 오른쪽 클릭 메뉴 */
+export type GitMenu = { groups: GitItem[][]; tag: boolean; tag_pushes: GitItem[]; names: string[] };
+
+/** 깃 그래프 머리의 단추 */
+export type GitBar = {
+  branch: string | null;
+  upstream: string | null;
+  ahead: number | null;
+  behind: number | null;
+  pull: GitItem | null;
+  pushes: GitItem[];
+  push_hint: string | null;
+  fetch: GitItem | null;
+  stalled: string | null;
+  abort: GitItem | null;
+};
+
 export type CommitInfo = {
   sha: string;
   short: string;

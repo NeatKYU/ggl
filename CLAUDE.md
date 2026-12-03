@@ -49,6 +49,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 실제 앱 안에서 재는 자가 시험 (대화창 입력, 화면 끊김, 에이전트 바꾸기) | `office-tauri/src/selftest.ts` (`selftest` 값을 줄 때만 불러옴) |
 | 파일 종류 아이콘, 폴더 아이콘 | `office-tauri/src/fileIcons.tsx` |
 | 깃 그래프 탭 (⌃⇧G), 커밋 내용. 저장소 고르기 = 에이전트가 일하는 곳 + 더한 프로젝트 (localStorage `ggl.projects`). 고르기 끝의 "＋ 프로젝트 추가…"나 폴더+ 단추 → macOS 폴더 고르기 창 | `office-tauri/src/GitGraph.tsx`, 창은 `src-tauri/src/pick.rs` (NSOpenPanel) |
+| 깃 그래프에서 저장소 바꾸기 (egui `src/ops.rs`와 같은 규칙): 머리의 리모트 새로고침·풀·푸시(받을·올릴 커밋 수), 커밋·브랜치 라벨 더블클릭 = 체크아웃, 오른쪽 클릭 = 체크아웃·머지·체리픽·풀·푸시·태그 만들기/푸시·이름 복사, 멈춘 머지·체리픽 띠와 취소. 기록을 바꾸는 작업은 확인 창(칠 git 명령)으로 묻고, 그 저장소에 에이전트가 있으면 체크아웃처럼 파일을 바꾸는 작업도 묻는다. 강제 푸시·리셋은 없다 | `office-tauri/src-tauri/src/ops.rs`, 화면 `office-tauri/src/gitOps.tsx` |
 | 파일 목록, ⌘P | `office-tauri/src/files.tsx` |
 | 앱 아이콘과 왼쪽 위 로고 (깃 가지 끝에 에이전트 동그라미, 주황). 아이콘 파일은 `cd office-tauri && sh scripts/make-icon.sh`로 다시 만든다 (헤드리스 Chrome으로 macOS 여백·그림자를 더해 찍고 `tauri icon`) | `office-tauri/src/assets/logo.svg` |
 | 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 겹친 종이(그대로), 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표 | `office-tauri/src/icons.tsx` |
@@ -80,7 +81,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `map=1`(에이전트 지도), `view=agents|files`,
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
   `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
-  `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다).
+  `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다),
+  깃 그래프 가짜 작업 `stalled=1`(멈춘 머지 띠), `fail=1`(푸시가 거절된 것처럼).
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/ggl office.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
   화면이 잠겨 있거나 창이 가려져 있으면 WebKit이 그리지 않아서 하얗게 찍힌다.
@@ -98,6 +100,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   - `wheel`: 트랙패드처럼 작은 휠 이벤트 60번(240px)을 보내고 herdr로 나간 휠 신호 수를 센다
   - `newtab`: 탭 줄 + → 새 터미널을 눌러 셸 화면이 오는지 본다. `which=claude|codex`면 새 Claude·Codex (herdr에 진짜 탭이 생기니 시험 뒤 닫는다).
     `bypass=1`은 이번 실행에만 권한 건너뛰기를 켜고 (설정에 남기지 않는다), `exit=1`은 `/exit`로 에이전트를 끄고 머리가 "터미널"이 되는지, 셸에 친 글이 나오는지 본다
+  - `gitops`: 깃 그래프(`root=<버려도 되는 저장소>&git=1`)에서 feature 라벨 줄 더블클릭 체크아웃, 오른쪽 클릭 메뉴로 main 체크아웃,
+    태그 만들기 창으로 태그 달기를 진짜 git으로 해 본다 (main·feature 브랜치가 있는 임시 저장소를 만들어서)
   - `preview`: 연 마크다운(`root=&edit=`)을 미리보기로 바꿔 블록·코드 색 조각·그림(Blob으로 읽혔는지)·걸러진 스크립트를 세고,
     ⇧⌘V로 글↔미리보기를 오간 뒤 첫 그림 링크를 눌러 그림 탭이 뜨는지 본다
   - `count`: 켠 뒤 14초부터 30초 동안 흐르는 점선을 실제로 민 장면 수 (CPU를 잴 때 정말 움직였는지 확인).

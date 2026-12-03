@@ -87,7 +87,7 @@ fn run(dir: &str, args: &[&str]) -> Result<Output, String> {
     Command::new("git").arg("-C").arg(dir).args(args).output().map_err(|e| format!("git을 실행하지 못했어요: {e}"))
 }
 
-fn git(dir: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(dir: &str, args: &[&str]) -> Result<String, String> {
     let out = run(dir, args)?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());

@@ -7,6 +7,7 @@ mod graph;
 mod herdr;
 mod lsp;
 mod office;
+mod ops;
 mod payroll;
 mod pick;
 mod sleep;
@@ -170,6 +171,49 @@ async fn project(cwd: String) -> Result<git::Project, String> {
 #[tauri::command]
 async fn git_graph(root: String, limit: usize) -> Result<git::Graph, String> {
     blocking(move || git::graph(&root, limit.clamp(1, 5000))).await
+}
+
+/// 깃 그래프 머리의 단추 (풀, 푸시, 리모트 새로고침, 멈춘 작업 취소)
+#[tauri::command]
+async fn git_bar(root: String) -> Result<ops::Bar, String> {
+    blocking(move || ops::bar(&root)).await
+}
+
+/// 커밋 줄의 오른쪽 클릭 메뉴. `sha`가 없으면 커밋 안 한 변경 줄.
+#[tauri::command]
+async fn git_menu(root: String, sha: Option<String>) -> Result<ops::Menu, String> {
+    blocking(move || {
+        let s = ops::state(&root)?;
+        let parents = sha.as_deref().map_or(0, |h| ops::parents(&root, h));
+        Ok(ops::menu(&s, sha.as_deref(), parents))
+    })
+    .await
+}
+
+/// 더블클릭으로 체크아웃할 브랜치. `label`이 있으면 그 라벨만.
+#[tauri::command]
+async fn git_checkouts(root: String, sha: String, label: Option<String>) -> Result<Vec<ops::Item>, String> {
+    blocking(move || {
+        let s = ops::state(&root)?;
+        let all = ops::checkouts(&s, &sha);
+        Ok(match label {
+            Some(name) => s.refs.get(&sha).into_iter().flatten().filter(|l| l.name == name).filter_map(|l| ops::checkout(&s, l)).collect(),
+            None => all,
+        })
+    })
+    .await
+}
+
+/// 저장소를 바꾸는 작업 하나 (체크아웃, 풀, 푸시, 머지 …)
+#[tauri::command]
+async fn git_run(root: String, op: ops::Op) -> Result<(), String> {
+    blocking(move || ops::run(&root, &op)).await
+}
+
+/// 새 태그 이름으로 쓸 수 없으면 그 까닭
+#[tauri::command]
+async fn git_tag_problem(root: String, name: String) -> Result<Option<String>, String> {
+    blocking(move || Ok(ops::tag_problem(&name, &ops::state(&root)?.tags).map(String::from))).await
 }
 
 #[tauri::command]
@@ -491,6 +535,11 @@ fn main() {
             project,
             git_graph,
             commit_detail,
+            git_bar,
+            git_menu,
+            git_checkouts,
+            git_run,
+            git_tag_problem,
             file_at,
             agent_activity,
             term_open,

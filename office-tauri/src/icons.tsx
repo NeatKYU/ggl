@@ -244,6 +244,14 @@ export const Diff = (p: Props) => (
   </Svg>
 );
 
+/** 리모트 새로고침 (git fetch) */
+export const CloudDown = (p: Props) => (
+  <Svg {...p}>
+    <path d="M7 17.5h-.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.6 8a4 4 0 0 1-.1 8" />
+    <path d="M12 11v9M9 17l3 3 3-3" />
+  </Svg>
+);
+
 /** 편집기 옆에 미리보기 (나란히) */
 export const Columns = (p: Props) => (
   <Svg {...p}>

@@ -4,6 +4,7 @@
 // - drop: Tauri가 파일을 떨어뜨렸을 때 보내는 알림을 흉내 내서 (창 왼쪽 위 구석, 값 file=<경로>) 입력창에 무엇이 들어갔는지
 // - order: 에이전트 목록에서 첫 줄을 끌어 둘째 줄 뒤에 놓아 보고, 원래 순서로 되돌린다
 // - map: 에이전트 지도를 열고 동그라미·이름표·프로젝트 이름끼리 겹치는 곳이 있는지 센다
+// - gitops: 깃 그래프에서 더블클릭 체크아웃, 오른쪽 클릭 메뉴 체크아웃, 태그 만들기 창 (임시 저장소에서만)
 // - preview: 연 마크다운을 미리보기로 바꿔 블록·코드 색·그림을 세고, ⇧⌘V와 그림 링크(그림 탭)를 눌러 본다
 // 결과는 dev_log로 임시 파일에 적는다. 이 파일은 selftest 값을 줄 때만 불러온다.
 import type { Terminal } from "@xterm/xterm";
@@ -384,6 +385,44 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
       `  링크 → 탭: ${document.querySelector(".tab.on .tab-name")?.textContent ?? "없음"} · 그림 ${pic ? `${pic.naturalWidth}×${pic.naturalHeight}` : "없음"}` +
         ` · 상태 줄 ${document.querySelector(".statusbar, .sb")?.textContent?.replace(/\s+/g, " ").slice(-80) ?? ""}`,
     );
+    return;
+  }
+  if (kind === "gitops") {
+    // 깃 그래프(root=&git=1)에서 진짜 git으로: feature 라벨 줄을 더블클릭해 체크아웃, 오른쪽 클릭 메뉴로 main에 돌아가기,
+    // 태그 만들기 창으로 태그 달기. 버려도 되는 임시 저장소에서만 돌린다.
+    const until = performance.now() + 15_000;
+    while (!document.querySelector(".gg-row") && performance.now() < until) await sleep(200);
+    await sleep(800);
+    const rowWith = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>(".gg-row")].find((r) => [...r.querySelectorAll(".ref")].some((x) => x.textContent === name));
+    const branch = () => document.querySelector(".gg-head .chip")?.textContent?.trim() ?? "없음";
+    const band = () => document.querySelector(".gg-band")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+    const menuAt = async (row: HTMLElement) => {
+      const b = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: b.left + 300, clientY: b.top + 10 }));
+      await sleep(1200);
+      return [...document.querySelectorAll<HTMLButtonElement>(".gg-menu button")];
+    };
+    await write(`  처음 · 브랜치 ${branch()} · 단추 ${document.querySelector('[aria-label="푸시"]')?.getAttribute("title") ?? ""}`);
+    rowWith("feature")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await sleep(2500);
+    await write(`  feature 줄 더블클릭 · 브랜치 ${branch()} · ${band()}`);
+    const items = await menuAt(rowWith("main")!);
+    await write(`  main 줄 메뉴: ${items.map((b) => b.textContent).join(" | ")}`);
+    items.find((b) => b.textContent === "체크아웃: main")?.click();
+    await sleep(2500);
+    await write(`  메뉴로 체크아웃 · 브랜치 ${branch()} · ${band()}`);
+    (await menuAt(rowWith("feature")!)).find((b) => b.textContent?.startsWith("태그 만들기"))?.click();
+    await sleep(500);
+    const input = document.querySelector<HTMLInputElement>(".gg-field input");
+    if (!input) return write("  태그 창이 안 열렸어요");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "v9-selftest");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await sleep(800);
+    document.querySelector<HTMLButtonElement>('.gg-dlg button[type="submit"]')?.click();
+    await sleep(2500);
+    const tagged = !!rowWith("v9-selftest");
+    await write(`  태그 만들기 · ${tagged ? "feature 줄에 v9-selftest 라벨 생김" : "라벨 없음"} · ${band()}`);
     return;
   }
   if (kind === "switch") {

@@ -1,7 +1,7 @@
 // 브라우저 미리보기(`npm run dev`)용 가짜 에이전트와 저장소. 화면을 손볼 때 herdr 없이 볼 수 있게.
 // 주소 뒤에 `?pick=<에이전트 id>&graph=<id>&git=1&theme=dark`를 붙여 연다 (자세한 것은 App.tsx).
 import { mockEmit } from "./bridge";
-import type { Activity, CommitInfo, Desk, Graph, GraphRow, Office, Project, ToolUse } from "./types";
+import type { Activity, CommitInfo, Desk, GitBar, GitItem, GitMenu, GitOp, Graph, GraphRow, Office, Project, ToolUse } from "./types";
 
 const HOME = "/Users/sun";
 const now = Math.floor(Date.now() / 1000);
@@ -354,6 +354,70 @@ const SCREEN = [
   `  ${E}2m⏵⏵ bypass permissions on (shift+tab to cycle)${E}0m`,
 ].join("\r\n");
 
+/** 깃 작업 메뉴·단추 (Rust ops.rs가 보내는 모양) */
+const gi = (text: string, op: GitOp, confirm: boolean, command: string, progress: string, failed: string, hint: string | null = null): GitItem => ({
+  text,
+  op,
+  confirm,
+  command,
+  hint,
+  progress,
+  failed,
+});
+const HEAD_BRANCH = GRAPH.branch;
+const PULL = gi(`풀: origin/${HEAD_BRANCH} → ${HEAD_BRANCH}`, { kind: "pull" }, true, "git pull", "풀 받는 중…", "풀 받지 못했어요", "리모트의 새 커밋을 받아서 현재 브랜치에 합쳐요.");
+const PUSH = gi(
+  `푸시: ${HEAD_BRANCH} → origin/${HEAD_BRANCH}`,
+  { kind: "push", remote: "origin", refspec: HEAD_BRANCH, upstream: false },
+  true,
+  `git push origin ${HEAD_BRANCH}`,
+  "푸시하는 중…",
+  "푸시하지 못했어요",
+  "로컬 커밋을 리모트에 올려요. 리모트에 내가 받지 않은 커밋이 있으면 덮어쓰지 않고 거절돼요.",
+);
+const checkoutItem = (name: string, kind: string): GitItem | null => {
+  if (kind === "branch") return gi(`체크아웃: ${name}`, { kind: "checkout", branch: name }, false, `git switch ${name}`, "체크아웃하는 중…", "체크아웃하지 못했어요");
+  if (kind === "remote") return gi(`체크아웃: ${name.replace(/^origin\//, "")}`, { kind: "checkout", branch: name.replace(/^origin\//, "") }, false, `git switch ${name.replace(/^origin\//, "")}`, "체크아웃하는 중…", "체크아웃하지 못했어요");
+  return null;
+};
+function gitMenu(sha: string | null): GitMenu {
+  const r = GRAPH.rows.find((x) => x.sha === sha);
+  const groups: GitItem[][] = [];
+  if (r) {
+    groups.push(r.refs.map((x) => checkoutItem(x.name, x.kind)).filter((x): x is GitItem => !!x));
+    if (!r.refs.some((x) => x.kind === "head")) {
+      const names = r.refs.filter((x) => x.kind === "branch" || x.kind === "remote").map((x) => x.name);
+      const what = names.length ? names : [r.short];
+      const apply = what.map((w) => gi(`머지: ${w} → ${HEAD_BRANCH}`, { kind: "merge", what: w }, true, `git merge --no-edit ${w}`, "머지하는 중…", "머지하지 못했어요", "충돌이 없으면 현재 브랜치에 바로 합쳐져요."));
+      if (!r.merge) apply.push(gi(`체리픽: ${r.short} → ${HEAD_BRANCH}`, { kind: "cherryPick", sha: r.sha }, true, `git cherry-pick ${r.short}`, "체리픽하는 중…", "체리픽하지 못했어요", "이 커밋의 변경만 현재 브랜치에 새 커밋으로 복사해요."));
+      groups.push(apply);
+    }
+  }
+  groups.push([PULL, PUSH]);
+  const tags = r ? r.refs.filter((x) => x.kind === "tag") : [];
+  return {
+    groups: groups.filter((g) => g.length),
+    tag: !!r,
+    tag_pushes: tags.map((t) => gi(`태그 푸시: ${t.name} → origin`, { kind: "pushTag", remote: "origin", refname: `refs/tags/${t.name}` }, true, `git push origin refs/tags/${t.name}`, "태그 푸시하는 중…", "태그를 푸시하지 못했어요")),
+    names: r ? r.refs.filter((x) => x.kind !== "tag").map((x) => x.name) : [],
+  };
+}
+function gitBar(): GitBar {
+  const stalled = new URLSearchParams(location.search).get("stalled") === "1";
+  return {
+    branch: HEAD_BRANCH,
+    upstream: `origin/${HEAD_BRANCH}`,
+    ahead: 2,
+    behind: 1,
+    pull: stalled ? null : PULL,
+    pushes: stalled ? [] : [PUSH],
+    push_hint: stalled ? "멈춘 작업을 먼저 끝내거나 취소해 주세요" : null,
+    fetch: gi("리모트 새로고침", { kind: "fetch" }, false, "git fetch --all --prune --quiet", "리모트 가져오는 중…", "리모트를 가져오지 못했어요"),
+    stalled: stalled ? "머지가 끝나지 않았어요. 충돌을 해결해서 커밋하거나 취소할 수 있어요." : null,
+    abort: stalled ? gi("머지 취소", { kind: "abort", state: "merge" }, true, "git merge --abort", "취소하는 중…", "취소하지 못했어요", "충돌을 해결하던 내용은 사라지고, 시작하기 전 상태로 돌아가요.") : null,
+  };
+}
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 vanish=<에이전트 id>: 2.5초 뒤 그 에이전트가 끝난 것처럼 목록에서 뺀다 (끝난 뒤 터미널 보기 확인)
   const vanish = new URLSearchParams(location.search).get("vanish");
@@ -374,6 +438,14 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     mockEmit("term-output", { id: args?.id, data: echo });
     return null as T;
   }
+  if (cmd === "git_run") {
+    await new Promise((r) => setTimeout(r, 700));
+    const op = args?.op as GitOp;
+    if (new URLSearchParams(location.search).get("fail") === "1" && op.kind === "push") {
+      throw new Error(" ! [rejected]        feat/office-tauri -> feat/office-tauri (fetch first)\nerror: failed to push some refs to 'github.com:NeatKYU/ggl.git'\nhint: Updates were rejected because the remote contains work that you do not have locally.");
+    }
+    return null as T;
+  }
   if (cmd === "term_open") {
     const id = args?.id;
     window.setTimeout(() => mockEmit("term-output", { id, data: SCREEN }), 50);
@@ -392,6 +464,16 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     wake: null,
     sleep_agents: [],
     list_files: FILES,
+    git_bar: cmd === "git_bar" ? gitBar() : null,
+    git_menu: cmd === "git_menu" ? gitMenu((args?.sha as string | null) ?? null) : null,
+    git_checkouts:
+      cmd === "git_checkouts"
+        ? (GRAPH.rows.find((x) => x.sha === args?.sha)?.refs ?? [])
+            .filter((x) => !args?.label || x.name === args.label)
+            .map((x) => checkoutItem(x.name, x.kind))
+            .filter(Boolean)
+        : null,
+    git_tag_problem: !String(args?.name ?? "") ? "태그 이름을 넣어 주세요" : args?.name === "v0.3.0" ? "이미 있는 태그예요" : null,
     read_file: {
       text: card ? CARD : path.endsWith(".md") ? README : /\.svg$/i.test(path) ? SVG : `// ${path}\n`,
       mtime: 1,
