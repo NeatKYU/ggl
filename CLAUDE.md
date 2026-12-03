@@ -57,7 +57,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 편집기 (CodeMirror, 저장, 디스크가 바뀌었을 때, 커밋 보기 탭) | `office-tauri/src/editor/Workspace.tsx` |
 | 편집기 키, 바뀐 줄 표시, 자동완성 | `office-tauri/src/editor/extensions.ts` |
 | 찾기·바꾸기 창 (⌘F, ⌥⌘F): VS Code처럼 오른쪽 위, `3/12` 개수, Aa·ab·.* 토글, 모든 결과 강조 | `office-tauri/src/editor/find.ts` |
-| 편집기 테마, 언어별 색칠 | `office-tauri/src/editor/themes.ts`, `office-tauri/src/editor/languages.ts` |
+| 편집기 테마, 언어별 색칠 (확장자 → 파일 이름(Dockerfile, .gitignore, Cargo.lock …) → 첫 줄 #! 순서, .bak·.example 같은 꼬리는 떼고 본다) | `office-tauri/src/editor/themes.ts`, `office-tauri/src/editor/languages.ts` |
 | 파일 목록·읽기·저장 (저장 전에 디스크가 바뀌었는지 본다), 커밋 때 파일 | `office-tauri/src-tauri/src/files.rs` |
 | 언어 서버 (Dart, 깔려 있으면 rust-analyzer). 파일을 열 때 켜고 10분 쉬면 끈다 | `office-tauri/src-tauri/src/lsp.rs` |
 

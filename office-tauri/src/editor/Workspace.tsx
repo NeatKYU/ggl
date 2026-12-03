@@ -289,7 +289,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
           call<string | null>("head_text", { root, path }).catch(() => null),
         ]);
       }
-      const lang = languageFor(path);
+      const lang = languageFor(path, opened.text);
       const language = lang ? await lang.load().catch(() => []) : [];
       const head = headText === null ? null : lines(headText);
       const server = !rev && mayHaveServer(path);
