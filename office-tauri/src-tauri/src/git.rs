@@ -31,6 +31,8 @@ pub struct Changed {
     pub added: Option<u32>,
     pub removed: Option<u32>,
     pub untracked: bool,
+    /// 이름이 바뀐 파일의 옛 경로 (비교할 때 옛 내용을 거기서 읽는다)
+    pub old_path: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -305,13 +307,12 @@ fn changed_files(status: &str, numstat: &str) -> Vec<Changed> {
             continue;
         }
         let (xy, path) = (&entry[..2], &entry[3..]);
-        if xy.contains('R') || xy.contains('C') {
-            parts.next();
-        }
+        // 이름이 바뀌면 새 경로 다음에 옛 경로가 온다
+        let old_path = if xy.contains('R') || xy.contains('C') { parts.next().map(str::to_string) } else { None };
         let untracked = xy == "??";
         let status = if untracked { "?".to_string() } else { xy.trim().chars().next().unwrap_or('M').to_string() };
         let (added, removed) = counts.get(path).copied().unwrap_or((None, None));
-        files.push(Changed { path: path.to_string(), status, added, removed, untracked });
+        files.push(Changed { path: path.to_string(), status, added, removed, untracked, old_path });
         if files.len() == MAX_FILES {
             break;
         }
@@ -326,12 +327,11 @@ fn name_status(names: &str, numstat: &str) -> Vec<Changed> {
     let mut parts = names.split('\0');
     while let Some(code) = parts.next() {
         let Some(status) = code.chars().next() else { continue };
-        if matches!(status, 'R' | 'C') {
-            parts.next();
-        }
+        // 이름이 바뀌면 옛 경로가 먼저, 새 경로가 다음에 온다
+        let old_path = if matches!(status, 'R' | 'C') { parts.next().map(str::to_string) } else { None };
         let Some(path) = parts.next() else { break };
         let (added, removed) = counts.get(path).copied().unwrap_or((None, None));
-        files.push(Changed { path: path.to_string(), status: status.to_string(), added, removed, untracked: false });
+        files.push(Changed { path: path.to_string(), status: status.to_string(), added, removed, untracked: false, old_path });
         if files.len() == MAX_FILES {
             break;
         }
@@ -372,6 +372,8 @@ mod tests {
             ]
         );
         assert!(files[1].untracked);
+        assert_eq!(files[2].old_path.as_deref(), Some("old.rs"));
+        assert_eq!(files[0].old_path, None);
     }
 
     #[test]
@@ -381,6 +383,7 @@ mod tests {
         let files = name_status(names, numstat);
         let short: Vec<_> = files.iter().map(|f| (f.path.as_str(), f.status.as_str(), f.added)).collect();
         assert_eq!(short, [("a.rs", "M", Some(2)), ("new.rs", "R", Some(4)), ("b.rs", "A", Some(9))]);
+        assert_eq!(files[1].old_path.as_deref(), Some("old.rs"));
     }
 
     #[test]

@@ -104,6 +104,8 @@ export type Changed = {
   added: number | null;
   removed: number | null;
   untracked: boolean;
+  /** 이름이 바뀐 파일의 옛 경로 */
+  old_path?: string | null;
 };
 
 export type Project = {

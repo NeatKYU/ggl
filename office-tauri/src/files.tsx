@@ -264,12 +264,12 @@ export function QuickOpen(props: { files: string[]; recent: string[]; onPick: (p
 }
 
 /** 바뀐 파일 한 줄 (깃 그래프의 커밋 내용에서 쓴다) */
-export function ChangedRow({ file, onOpen }: { file: Changed; onOpen: () => void }) {
+export function ChangedRow({ file, onOpen, on }: { file: Changed; onOpen: () => void; on?: boolean }) {
   const slash = file.path.lastIndexOf("/");
   const st = file.untracked ? "N" : file.status;
   return (
     <li>
-      <button type="button" className="chg-row" onClick={onOpen} title={`${file.path} · 바뀐 부분 보기`}>
+      <button type="button" className={`chg-row${on ? " on" : ""}`} onClick={onOpen} title={`${file.path} · 바뀐 부분 보기`} aria-pressed={on}>
         <span className={`st st-${st}`}>{st}</span>
         <FileTypeIcon path={file.path} />
         <span className="chg-name">{file.path.slice(slash + 1)}</span>

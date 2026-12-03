@@ -713,7 +713,28 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .gg-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--line); color: var(--text-2); }
 .gg-root { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.gg-body { flex: 1; display: flex; min-height: 0; }
+.gg-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.gg-top { flex: 1; display: flex; min-height: 120px; }
+/* 깃 그래프 아래의 비교 칸 (editor/GitDiff.tsx): 바뀐 파일을 누르면 뜬다 */
+.gg-diff { flex: 0 0 55%; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
+.chg-row.on { background: var(--brand-soft); }
+.gd { flex: 1; display: flex; flex-direction: column; min-height: 0; outline: none; background: var(--ed-bg, var(--surface)); }
+.gd-head { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12.5px; }
+.gd-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.gd-name b { font-size: 13px; }
+.gd-name span { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.gd-what { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+.gd-count { color: var(--text-2); font-size: 11.5px; white-space: nowrap; margin-right: 4px; }
+.gd-sides { display: grid; grid-template-columns: 1fr 1fr; flex: 0 0 auto; border-bottom: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 600; }
+.gd-sides span { padding: 3px 14px; }
+.gd-sides span + span { border-left: 1px solid var(--line); }
+.gd-body { position: relative; flex: 1; min-height: 0; }
+.gd-view { position: absolute; inset: 0; overflow: hidden; }
+.gd-view[hidden] { display: none; }
+.gd-view .cm-mergeView { height: 100%; overflow: auto; }
+.gd-view > .cm-editor { height: 100%; }
+.gd-view .cm-editor.cm-focused { outline: none; }
+.gd-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; margin: 0; padding: 16px; color: var(--muted); font-size: 12.5px; text-align: center; }
 .gg-list { position: relative; flex: 1; min-width: 0; overflow: auto; outline: none; }
 .gg-space { position: relative; }
 .gg-lines { position: absolute; left: 0; z-index: 1; pointer-events: none; }

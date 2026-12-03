@@ -808,6 +808,7 @@ export default function App() {
               stamp={stamp}
               agentsHere={desks.filter((d) => d.cwd === activeTab.root || d.cwd.startsWith(`${activeTab.root}/`)).length}
               onChanged={() => setStamp((n) => n + 1)}
+              appDark={theme === "dark"}
             />
           )}
           {!activeTab && <Welcome agents={agents} onGraph={openAgent} />}

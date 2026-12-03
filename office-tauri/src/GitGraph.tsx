@@ -3,14 +3,17 @@
 // 저장소를 바꾸는 작업(egui 앱과 같다): 머리의 리모트 새로고침·풀·푸시, 커밋이나 브랜치 라벨 더블클릭 = 체크아웃,
 // 오른쪽 클릭 = 체크아웃·머지·체리픽·풀·푸시·태그·이름 복사. 멈춘 머지·체리픽은 위에 띠로 알리고 취소할 수 있다.
 // 보이는 줄 근처만 그린다 (커밋이 수천 개여도 가볍게).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ago, IconButton, Loading, useShowBusy } from "./agents";
 import { ADD_PROJECT, ChangedRow } from "./files";
 import { call } from "./bridge";
 import { ConfirmOp, loadCheckouts, loadMenu, RowMenu, TagDialog, useGitOps } from "./gitOps";
 import { Splitter, useStoredSize } from "./split";
 import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, FolderPlus, GitGraph as GitIcon, Refresh, Spinner, TagIcon } from "./icons";
-import type { CommitInfo, FileRef, GitMenu, Graph, GraphRow, Project } from "./types";
+import type { Changed, CommitInfo, FileRef, GitMenu, Graph, GraphRow, Project } from "./types";
+
+/** 바뀐 파일을 누르면 아래에 뜨는 비교 칸 (CodeMirror 비교 화면이라 누를 때 불러온다) */
+const GitDiff = lazy(() => import("./editor/GitDiff"));
 
 const ROW = 30;
 const LANE = 14;
@@ -33,6 +36,7 @@ type Props = {
   agentsHere: number;
   /** 체크아웃·풀 같은 작업으로 저장소가 바뀌었다 (파일 목록 등도 다시 읽게) */
   onChanged: () => void;
+  appDark: boolean;
 };
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -90,6 +94,11 @@ export default function GitGraph(props: Props) {
   const [ctx, setCtx] = useState<{ x: number; y: number; sha: string | null; menu: GitMenu | null } | null>(null);
   const [tagFor, setTagFor] = useState<{ sha: string; subject: string } | null>(null);
   const [pushOpen, setPushOpen] = useState(false);
+  /** 아래 비교 칸에 연 파일 (커밋이면 sha, 커밋 안 한 변경이면 null) */
+  const [diff, setDiff] = useState<{ file: Changed; sha: string | null } | null>(null);
+  /** 비교 칸 높이 (없으면 깃 그래프의 55%) */
+  const diffH = useStoredSize("ggl.gitDiffHeight", null, 140, () => Math.max(200, window.innerHeight - 240));
+  const diffBox = useRef<HTMLDivElement>(null);
   /** 오른쪽 커밋 내용 칸의 너비 (끌어서 바꾼다) */
   const detailW = useStoredSize("ggl.gitDetailWidth", 360, 260, () => Math.max(300, window.innerWidth - 700));
   const ops = useGitOps(root, props.agentsHere, () => {
@@ -132,6 +141,18 @@ export default function GitGraph(props: Props) {
   }, [root]);
 
   const row = graph && sel >= 0 ? graph.rows[sel] : null;
+  useEffect(() => setDiff(null), [row?.sha, row?.subject, root]);
+  // 개발 빌드에서만: 미리보기 주소 gdiff=<줄>:<파일 번호>면 그 커밋을 골라 그 파일 비교 칸을 연다 (화면 확인용)
+  const gdiff = import.meta.env.DEV ? new URLSearchParams(location.search).get("gdiff") : null;
+  useEffect(() => {
+    if (gdiff && graph && sel < 0) setSel(Number(gdiff.split(":")[0]));
+  }, [graph !== null]);
+  useEffect(() => {
+    const n = Number(gdiff?.split(":")[1] ?? -1);
+    if (!gdiff || !row) return;
+    if (row.sha && info?.files[n]) setDiff({ file: info.files[n], sha: info.sha });
+    else if (!row.sha && changes?.files[n]) setDiff({ file: changes.files[n], sha: null });
+  }, [info, changes]);
   useEffect(() => {
     setInfo(null);
     setChanges(null);
@@ -333,169 +354,209 @@ export default function GitGraph(props: Props) {
       )}
 
       <div className="gg-body">
-        <div
-          className="gg-list"
-          ref={list}
-          tabIndex={0}
-          role="listbox"
-          aria-label="커밋"
-          onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") move(sel + 1);
-            else if (e.key === "ArrowUp") move(sel - 1);
-            else if (e.key === "Escape") setSel(-1);
-            else return;
-            e.preventDefault();
-          }}
-        >
-          {!graph && !error && (
-            <div className="loading-block">
-              <Loading text="커밋을 읽는 중…" />
-            </div>
-          )}
-          <div className="gg-space" style={{ height: rows.length * ROW + (graph?.more ? 48 : 0) }}>
-            <svg
-              className="gg-lines"
-              width={gw}
-              height={(last - from + 1) * ROW}
-              style={{ top: from * ROW }}
-              aria-hidden="true"
-            >
-              {rows.slice(from, last).flatMap((r, k) => {
-                const i = from + k;
-                return r.edges.map(([a, b, color, dashed], j) => {
-                  const x1 = laneX(a);
-                  const x2 = laneX(b);
-                  const y1 = yc(i);
-                  const y2 = y1 + ROW;
-                  const d =
-                    a === b ? `M${x1},${y1} V${y2}` : `M${x1},${y1} C${x1},${y1 + ROW * 0.6} ${x2},${y2 - ROW * 0.6} ${x2},${y2}`;
-                  return <path key={`${i}-${j}`} d={d} className={`gg-e l${color % 8}${dashed ? " dashed" : ""}`} />;
-                });
-              })}
-              {rows.slice(from, last).map((r, k) => {
-                const i = from + k;
-                const head = r.sha && r.sha === headSha;
+        <div className="gg-top">
+          <div
+            className="gg-list"
+            ref={list}
+            tabIndex={0}
+            role="listbox"
+            aria-label="커밋"
+            onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") move(sel + 1);
+              else if (e.key === "ArrowUp") move(sel - 1);
+              else if (e.key === "Escape") setSel(-1);
+              else return;
+              e.preventDefault();
+            }}
+          >
+            {!graph && !error && (
+              <div className="loading-block">
+                <Loading text="커밋을 읽는 중…" />
+              </div>
+            )}
+            <div className="gg-space" style={{ height: rows.length * ROW + (graph?.more ? 48 : 0) }}>
+              <svg
+                className="gg-lines"
+                width={gw}
+                height={(last - from + 1) * ROW}
+                style={{ top: from * ROW }}
+                aria-hidden="true"
+              >
+                {rows.slice(from, last).flatMap((r, k) => {
+                  const i = from + k;
+                  return r.edges.map(([a, b, color, dashed], j) => {
+                    const x1 = laneX(a);
+                    const x2 = laneX(b);
+                    const y1 = yc(i);
+                    const y2 = y1 + ROW;
+                    const d =
+                      a === b ? `M${x1},${y1} V${y2}` : `M${x1},${y1} C${x1},${y1 + ROW * 0.6} ${x2},${y2 - ROW * 0.6} ${x2},${y2}`;
+                    return <path key={`${i}-${j}`} d={d} className={`gg-e l${color % 8}${dashed ? " dashed" : ""}`} />;
+                  });
+                })}
+                {rows.slice(from, last).map((r, k) => {
+                  const i = from + k;
+                  const head = r.sha && r.sha === headSha;
+                  return (
+                    <circle
+                      key={i}
+                      cx={laneX(r.lane)}
+                      cy={yc(i)}
+                      r={head ? 5.5 : r.sha ? 4 : 4.5}
+                      className={`gg-n l${r.color % 8}${r.sha ? "" : " wip"}${r.merge ? " merge" : ""}${head ? " head" : ""}`}
+                    />
+                  );
+                })}
+              </svg>
+              {rows.slice(first, last).map((r, k) => {
+                const i = first + k;
                 return (
-                  <circle
+                  <div
                     key={i}
-                    cx={laneX(r.lane)}
-                    cy={yc(i)}
-                    r={head ? 5.5 : r.sha ? 4 : 4.5}
-                    className={`gg-n l${r.color % 8}${r.sha ? "" : " wip"}${r.merge ? " merge" : ""}${head ? " head" : ""}`}
-                  />
+                    role="option"
+                    aria-selected={i === sel}
+                    className={`gg-row${i === sel ? " on" : ""}${r.sha ? "" : " wip"}${r.sha && r.sha === headSha ? " head" : ""}`}
+                    style={{ top: i * ROW, paddingLeft: gw }}
+                    // 더블클릭의 두 번째 클릭은 고른 줄을 바꾸지 않는다
+                    onClick={(e) => e.detail < 2 && setSel(i === sel ? -1 : i)}
+                    onDoubleClick={() => {
+                      setSel(i);
+                      void checkoutAt(r.sha, null);
+                    }}
+                    onContextMenu={(e) => openMenu(e, i)}
+                  >
+                    <span className="gg-subject">
+                      <Refs row={r} onPick={r.sha ? (name) => void checkoutAt(r.sha, name) : undefined} />
+                      <span className="gg-text">{r.subject}</span>
+                    </span>
+                    <span className="gg-author">{r.author}</span>
+                    <span className="gg-time">{r.time ? ago(r.time * 1000) : ""}</span>
+                    <span className="gg-sha">{r.short}</span>
+                  </div>
                 );
               })}
-            </svg>
-            {rows.slice(first, last).map((r, k) => {
-              const i = first + k;
-              return (
-                <div
-                  key={i}
-                  role="option"
-                  aria-selected={i === sel}
-                  className={`gg-row${i === sel ? " on" : ""}${r.sha ? "" : " wip"}${r.sha && r.sha === headSha ? " head" : ""}`}
-                  style={{ top: i * ROW, paddingLeft: gw }}
-                  // 더블클릭의 두 번째 클릭은 고른 줄을 바꾸지 않는다
-                  onClick={(e) => e.detail < 2 && setSel(i === sel ? -1 : i)}
-                  onDoubleClick={() => {
-                    setSel(i);
-                    void checkoutAt(r.sha, null);
+              {graph?.more && (
+                <button
+                  type="button"
+                  className="pill gg-more"
+                  style={{ top: rows.length * ROW + 10 }}
+                  disabled={spinning}
+                  onClick={() => {
+                    manual.current = true;
+                    setLimit((l) => l + LIMIT);
                   }}
-                  onContextMenu={(e) => openMenu(e, i)}
                 >
-                  <span className="gg-subject">
-                    <Refs row={r} onPick={r.sha ? (name) => void checkoutAt(r.sha, name) : undefined} />
-                    <span className="gg-text">{r.subject}</span>
-                  </span>
-                  <span className="gg-author">{r.author}</span>
-                  <span className="gg-time">{r.time ? ago(r.time * 1000) : ""}</span>
-                  <span className="gg-sha">{r.short}</span>
-                </div>
-              );
-            })}
-            {graph?.more && (
-              <button
-                type="button"
-                className="pill gg-more"
-                style={{ top: rows.length * ROW + 10 }}
-                disabled={spinning}
-                onClick={() => {
-                  manual.current = true;
-                  setLimit((l) => l + LIMIT);
-                }}
-              >
-                {spinning ? <Loading text="더 읽는 중…" /> : `더 오래된 커밋 ${LIMIT}개 더 보기`}
-              </button>
-            )}
+                  {spinning ? <Loading text="더 읽는 중…" /> : `더 오래된 커밋 ${LIMIT}개 더 보기`}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        {row && (
-          <Splitter
-            dir="x"
-            reverse
-            label="커밋 내용 칸 너비"
-            get={() => detailW.size ?? 360}
-            onSize={detailW.set}
-            onDone={detailW.commit}
-            onReset={detailW.reset}
-          />
-        )}
-        {row && (
-          <aside className="gg-detail" aria-label="커밋 내용" style={{ width: detailW.size ?? 360 }}>
-            {row.sha ? (
-              info ? (
-                <>
-                  <b className="gg-d-subject">{info.subject}</b>
-                  {info.body && <p className="gg-d-body">{info.body}</p>}
-                  <dl className="gg-d-meta">
-                    <dt>만든 사람</dt>
-                    <dd title={info.email}>{info.author}</dd>
-                    <dt>시각</dt>
-                    <dd>{new Date(info.time * 1000).toLocaleString("ko-KR")}</dd>
-                    <dt>커밋</dt>
-                    <dd className="mono">{info.short}</dd>
-                    {info.parents.length > 1 && (
-                      <>
-                        <dt>합친 커밋</dt>
-                        <dd className="mono">{info.parents.map((p) => p.slice(0, 7)).join(" · ")}</dd>
-                      </>
+          {row && (
+            <Splitter
+              dir="x"
+              reverse
+              label="커밋 내용 칸 너비"
+              get={() => detailW.size ?? 360}
+              onSize={detailW.set}
+              onDone={detailW.commit}
+              onReset={detailW.reset}
+            />
+          )}
+          {row && (
+            <aside className="gg-detail" aria-label="커밋 내용" style={{ width: detailW.size ?? 360 }}>
+              {row.sha ? (
+                info ? (
+                  <>
+                    <b className="gg-d-subject">{info.subject}</b>
+                    {info.body && <p className="gg-d-body">{info.body}</p>}
+                    <dl className="gg-d-meta">
+                      <dt>만든 사람</dt>
+                      <dd title={info.email}>{info.author}</dd>
+                      <dt>시각</dt>
+                      <dd>{new Date(info.time * 1000).toLocaleString("ko-KR")}</dd>
+                      <dt>커밋</dt>
+                      <dd className="mono">{info.short}</dd>
+                      {info.parents.length > 1 && (
+                        <>
+                          <dt>합친 커밋</dt>
+                          <dd className="mono">{info.parents.map((p) => p.slice(0, 7)).join(" · ")}</dd>
+                        </>
+                      )}
+                    </dl>
+                    {row.refs.length > 0 && (
+                      <div className="gg-d-refs">
+                        <Refs row={row} />
+                      </div>
                     )}
-                  </dl>
-                  {row.refs.length > 0 && (
-                    <div className="gg-d-refs">
-                      <Refs row={row} />
-                    </div>
-                  )}
-                  <h4>
-                    바뀐 파일 <span className="count">{info.files.length}</span>
-                  </h4>
+                    <h4>
+                      바뀐 파일 <span className="count">{info.files.length}</span>
+                    </h4>
+                    <ul className="chg">
+                      {info.files.map((f) => (
+                        <ChangedRow
+                          key={f.path}
+                          file={f}
+                          on={diff?.sha === info.sha && diff.file.path === f.path}
+                          onOpen={() => setDiff({ file: f, sha: info.sha })}
+                        />
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <Loading text="커밋 내용을 읽는 중…" />
+                )
+              ) : (
+                <>
+                  <b className="gg-d-subject">커밋 안 한 변경</b>
+                  {!changes && <Loading text="바뀐 파일을 읽는 중…" />}
                   <ul className="chg">
-                    {info.files.map((f) => (
+                    {(changes?.files ?? []).map((f) => (
                       <ChangedRow
                         key={f.path}
                         file={f}
-                        onOpen={() => onOpenFile({ root, path: f.path, rev: info.sha, diff: true })}
+                        on={diff?.sha === null && diff.file.path === f.path}
+                        onOpen={() => setDiff({ file: f, sha: null })}
                       />
                     ))}
                   </ul>
                 </>
-              ) : (
-                <Loading text="커밋 내용을 읽는 중…" />
-              )
-            ) : (
-              <>
-                <b className="gg-d-subject">커밋 안 한 변경</b>
-                {!changes && <Loading text="바뀐 파일을 읽는 중…" />}
-                <ul className="chg">
-                  {(changes?.files ?? []).map((f) => (
-                    <ChangedRow key={f.path} file={f} onOpen={() => onOpenFile({ root, path: f.path, diff: true })} />
-                  ))}
-                </ul>
-              </>
-            )}
-          </aside>
+              )}
+            </aside>
+          )}
+        </div>
+        {diff && (
+          <>
+            <Splitter
+              dir="y"
+              reverse
+              label="비교 칸 높이"
+              get={() => diffH.size ?? diffBox.current?.offsetHeight ?? 300}
+              onSize={diffH.set}
+              onDone={diffH.commit}
+              onReset={diffH.reset}
+            />
+            <div className="gg-diff" ref={diffBox} style={diffH.size ? { flexBasis: diffH.size } : undefined}>
+              <Suspense
+                fallback={
+                  <p className="gd-note">
+                    <Loading text="비교 화면을 여는 중…" />
+                  </p>
+                }
+              >
+                <GitDiff
+                  key={`${diff.sha}:${diff.file.path}`}
+                  root={root}
+                  file={diff.file}
+                  sha={diff.sha}
+                  appDark={props.appDark}
+                  onClose={() => setDiff(null)}
+                  onOpen={() => onOpenFile({ root, path: diff.file.path, rev: diff.sha ?? undefined, diff: true })}
+                />
+              </Suspense>
+            </div>
+          </>
         )}
       </div>
       {ctx && (

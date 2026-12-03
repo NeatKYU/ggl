@@ -418,6 +418,18 @@ function gitBar(): GitBar {
   };
 }
 
+/** 비교 칸 시험용: 같은 파일의 전·후 (몇 줄을 고치고, 지우고, 더했다) */
+function sample(path: string, after: boolean): string {
+  const lines: string[] = [`// ${path}`, `import { useState } from "react";`, ""];
+  for (let i = 1; i <= 80; i++) {
+    if (i === 12) lines.push(after ? `export const LIMIT = 600; // 한 번에 읽는 커밋 수` : `export const LIMIT = 300;`);
+    else if (i === 40 && !after) lines.push(`function old${i}() { return ${i}; } // 지운 줄`);
+    else if (i === 41 && after) lines.push(`function added${i}() {`, `  return ${i} * 2; // 새로 넣은 줄`, `}`);
+    else lines.push(`export function line${i}(n: number): number { return n + ${i}; }`);
+  }
+  return lines.join("\n") + "\n";
+}
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
   const slow = Number(new URLSearchParams(location.search).get("slow"));
@@ -463,7 +475,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     project: PROJECT,
     git_graph: GRAPH,
     commit_detail: COMMIT(String(args?.sha ?? "")),
-    file_at: card ? (String(args?.rev ?? "").endsWith("^") ? HEAD_CARD : CARD) : `// ${path}\n`,
+    file_at: card ? (String(args?.rev ?? "").endsWith("^") ? HEAD_CARD : CARD) : sample(path, !String(args?.rev ?? "").endsWith("^")),
     agent_activity: ACTIVITY[String(args?.pane ?? "")] ?? { found: false, prompt: null, reply: null, tools: [], helpers: [] },
     focus: null,
     wake: null,
@@ -480,13 +492,13 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
         : null,
     git_tag_problem: !String(args?.name ?? "") ? "태그 이름을 넣어 주세요" : args?.name === "v0.3.0" ? "이미 있는 태그예요" : null,
     read_file: {
-      text: card ? CARD : path.endsWith(".md") ? README : /\.svg$/i.test(path) ? SVG : `// ${path}\n`,
+      text: card ? CARD : path.endsWith(".md") ? README : /\.svg$/i.test(path) ? SVG : sample(path, true),
       mtime: 1,
       readonly: false,
     },
     read_bytes: cmd === "read_bytes" ? await mockPng() : null,
     open_url: null,
-    head_text: card ? HEAD_CARD : null,
+    head_text: card ? HEAD_CARD : path.endsWith(".md") || /\.svg$/i.test(path) ? null : sample(path, false),
     write_file: Date.now(),
     project_roots: [`${HOME}/gitgraph-lite`, `${HOME}/dev/Sun-Onboarding`],
     watch_files: null,

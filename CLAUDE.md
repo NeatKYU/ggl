@@ -49,6 +49,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 실제 앱 안에서 재는 자가 시험 (대화창 입력, 화면 끊김, 에이전트 바꾸기) | `office-tauri/src/selftest.ts` (`selftest` 값을 줄 때만 불러옴) |
 | 파일 종류 아이콘, 폴더 아이콘 | `office-tauri/src/fileIcons.tsx` |
 | 깃 그래프 탭 (⌃⇧G), 커밋 내용. 저장소 고르기 = 에이전트가 일하는 곳 + 더한 프로젝트 (localStorage `ggl.projects`). 브랜치 작업 폴더(git worktree, `.claude/worktrees/<브랜치>`)는 프로젝트가 아니라 원래 저장소로 센다 (`files.rs`의 `roots`). 미리보기·자가 시험 주소(`root=`, `selftest=`)로 연 저장소는 `ggl.root`에 남기지 않고, 남은 저장소가 없어졌으면 버린다. 고르기 끝의 "＋ 프로젝트 추가…"나 폴더+ 단추 → macOS 폴더 고르기 창 | `office-tauri/src/GitGraph.tsx`, 창은 `src-tauri/src/pick.rs` (NSOpenPanel) |
+| 깃 그래프 안의 비교 칸: 커밋 내용·커밋 안 한 변경의 파일을 누르면 아래에 뜬다. 나란히(전 | 후, @codemirror/merge MergeView)·한 칸, 안 바뀐 긴 부분 접기, ⌥↑↓·단추로 바뀐 곳 사이 이동, Esc 닫기, 편집기 탭으로 열기 단추. 커밋이면 첫 부모와, 커밋 안 한 변경이면 HEAD와 비교 (이름 바뀐 파일은 옛 경로에서 읽는다). 비교 칸 안만 스크롤한다 (CodeMirror scrollIntoView는 바깥 화면까지 밀어 올렸다). 높이 `ggl.gitDiffHeight` | `office-tauri/src/editor/GitDiff.tsx` |
 | 깃 그래프에서 저장소 바꾸기 (egui `src/ops.rs`와 같은 규칙): 머리의 리모트 새로고침·풀·푸시(받을·올릴 커밋 수), 커밋·브랜치 라벨 더블클릭 = 체크아웃, 오른쪽 클릭 = 체크아웃·머지·체리픽·풀·푸시·태그 만들기/푸시·이름 복사, 멈춘 머지·체리픽 띠와 취소. 기록을 바꾸는 작업은 확인 창(칠 git 명령)으로 묻고, 그 저장소에 에이전트가 있으면 체크아웃처럼 파일을 바꾸는 작업도 묻는다. 강제 푸시·리셋은 없다 | `office-tauri/src-tauri/src/ops.rs`, 화면 `office-tauri/src/gitOps.tsx` |
 | 파일 목록, ⌘P | `office-tauri/src/files.tsx` |
 | 앱 아이콘과 왼쪽 위 로고 (꼬글꼬글 매듭: 밝게 = 파랑 바탕 흰 매듭 `logo.svg`, 어둡게 = 남색 바탕 빛나는 매듭 `logo-dark.svg`, 그림은 `python3 scripts/make-logo.py`가 수식으로 만든다). 왼쪽 위 로고는 ggl 테마를 따른다. 아이콘 파일은 `cd office-tauri && sh scripts/make-icon.sh`로 다시 만든다 (헤드리스 Chrome으로 macOS 여백·그림자를 더해 찍고 `tauri icon`, 다크 모드 Dock 그림 `icons/dock-dark.png`도). Dock 아이콘은 macOS가 다크 모드면 켜져 있는 동안 `dock-dark.png`로 바꿔 끼운다 (Finder·Launchpad·꺼져 있을 때의 Dock은 밝은 것) | `office-tauri/scripts/make-logo.py`, `office-tauri/src-tauri/src/dock.rs` |
@@ -84,7 +85,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
   `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
   `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다),
-  깃 그래프 가짜 작업 `stalled=1`(멈춘 머지 띠), `fail=1`(푸시가 거절된 것처럼), `slow=<ms>`(읽는 명령을 늦게 돌려줘서 읽는 중 고리·막대를 본다).
+  깃 그래프 가짜 작업 `stalled=1`(멈춘 머지 띠), `fail=1`(푸시가 거절된 것처럼), `slow=<ms>`(읽는 명령을 늦게 돌려줘서 읽는 중 고리·막대를 본다), `gdiff=<줄>:<파일 번호>`(그 커밋의 그 파일 비교 칸을 연다).
+  화면 밖 창(snap.swift, 뒤에서 켠 앱)은 WebKit이 그림 차례를 늦춰서 CodeMirror가 줄 높이를 못 재고 줄 번호가 어긋나 보일 수 있다. 편집기 화면은 헤드리스 Chrome으로도 본다.
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/ggl office.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
   화면이 잠겨 있거나 창이 가려져 있으면 WebKit이 그리지 않아서 하얗게 찍힌다.
