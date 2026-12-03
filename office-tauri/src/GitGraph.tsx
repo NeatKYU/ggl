@@ -37,6 +37,8 @@ type Props = {
   /** 체크아웃·풀 같은 작업으로 저장소가 바뀌었다 (파일 목록 등도 다시 읽게) */
   onChanged: () => void;
   appDark: boolean;
+  /** 지금 보이는 탭. 안 보이는 동안은 다시 읽지 않고, 돌아왔을 때 그사이 바뀐 게 있으면 그때 읽는다. */
+  active: boolean;
 };
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -111,7 +113,14 @@ export default function GitGraph(props: Props) {
   };
   const spinning = useShowBusy(loading && manual.current);
 
+  /** 마지막으로 읽은 조건 (같으면 다시 보일 때 또 읽지 않는다) */
+  const loaded = useRef("");
+  /** 고른 줄 (커밋 번호, 커밋 안 한 변경은 "wip"): 다시 읽어 줄이 밀려도 같은 커밋을 고른 채로 */
+  const picked = useRef<string | null>(null);
   useEffect(() => {
+    if (!props.active) return;
+    const key = `${root}|${limit}|${stamp}|${again}`;
+    if (key === loaded.current) return;
     let alive = true;
     setLoading(true);
     Promise.all([
@@ -120,18 +129,21 @@ export default function GitGraph(props: Props) {
           if (!alive) return;
           setGraph(g);
           setError(null);
+          if (picked.current) setSel(g.rows.findIndex((r) => (r.sha || "wip") === picked.current));
         })
         .catch((e) => alive && setError(String(e))),
       ops.loadBar(),
     ]).finally(() => {
       if (!alive) return;
+      // 끝까지 읽었을 때만 남긴다 (도중에 탭을 옮겨 그만두면 돌아왔을 때 다시 읽는다)
+      loaded.current = key;
       setLoading(false);
       manual.current = false;
     });
     return () => {
       alive = false;
     };
-  }, [root, limit, stamp, again]);
+  }, [root, limit, stamp, again, props.active]);
 
   useEffect(() => {
     setSel(-1);
@@ -141,7 +153,10 @@ export default function GitGraph(props: Props) {
   }, [root]);
 
   const row = graph && sel >= 0 ? graph.rows[sel] : null;
-  useEffect(() => setDiff(null), [row?.sha, row?.subject, root]);
+  const rowKey = row ? row.sha || "wip" : null;
+  picked.current = rowKey;
+  // 다른 커밋을 고르면 비교 칸을 닫는다 (같은 커밋을 다시 읽은 것이면 그대로)
+  useEffect(() => setDiff(null), [rowKey, root]);
   // 개발 빌드에서만: 미리보기 주소 gdiff=<줄>:<파일 번호>면 그 커밋을 골라 그 파일 비교 칸을 연다 (화면 확인용)
   const gdiff = import.meta.env.DEV ? new URLSearchParams(location.search).get("gdiff") : null;
   useEffect(() => {

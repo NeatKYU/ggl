@@ -710,6 +710,9 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 
 /* ── 깃 그래프 ── */
 .gg { position: absolute; inset: 0; display: flex; flex-direction: column; }
+/* 다른 탭을 보는 동안: 그리지 않지만 자리·스크롤은 그대로 (display: none이면 스크롤이 처음으로 간다) */
+.gg-wrap { position: absolute; inset: 0; }
+.gg-wrap.off { visibility: hidden; pointer-events: none; }
 .gg-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--line); color: var(--text-2); }
 .gg-root { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }

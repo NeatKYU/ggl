@@ -789,27 +789,33 @@ export default function App() {
           {activeTab?.kind === "map" && (
             <AgentsMap agents={agents} activities={activities} onOpen={openAgent} selected={selected} />
           )}
-          {activeTab?.kind === "git" && (
-            <GitGraph
-              key={activeTab.key}
-              root={activeTab.root}
-              roots={allRoots}
-              onRoot={(r) => {
-                closeTab(activeTab.key);
-                openGit(r);
-              }}
-              onAdd={() =>
-                addProject((r) => {
-                  closeTab(activeTab.key);
-                  openGit(r);
-                })
-              }
-              onOpenFile={openFile}
-              stamp={stamp}
-              agentsHere={desks.filter((d) => d.cwd === activeTab.root || d.cwd.startsWith(`${activeTab.root}/`)).length}
-              onChanged={() => setStamp((n) => n + 1)}
-              appDark={theme === "dark"}
-            />
+          {/* 깃 그래프 탭은 다른 탭을 보는 동안에도 그대로 두어서 돌아오면 고른 커밋·스크롤·비교 칸이 그대로다 */}
+          {tabs.map(
+            (t) =>
+              t.kind === "git" && (
+                <div key={t.key} className={`gg-wrap${t.key === activeTab?.key ? "" : " off"}`}>
+                  <GitGraph
+                    root={t.root}
+                    roots={allRoots}
+                    active={t.key === activeTab?.key}
+                    onRoot={(r) => {
+                      closeTab(t.key);
+                      openGit(r);
+                    }}
+                    onAdd={() =>
+                      addProject((r) => {
+                        closeTab(t.key);
+                        openGit(r);
+                      })
+                    }
+                    onOpenFile={openFile}
+                    stamp={stamp}
+                    agentsHere={desks.filter((d) => d.cwd === t.root || d.cwd.startsWith(`${t.root}/`)).length}
+                    onChanged={() => setStamp((n) => n + 1)}
+                    appDark={theme === "dark"}
+                  />
+                </div>
+              ),
           )}
           {!activeTab && <Welcome agents={agents} onGraph={openAgent} />}
           {toast && <div className="toast">{toast}</div>}
