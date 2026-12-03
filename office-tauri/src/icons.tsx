@@ -244,6 +244,14 @@ export const Diff = (p: Props) => (
   </Svg>
 );
 
+/** 읽는 중: 도는 고리 (CSS로 돌린다. 움직임을 끄면 멈춘 채로) */
+export const Spinner = ({ size = 16 }: Props) => (
+  <svg className="spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" opacity="0.22" />
+    <path d="M21 12a9 9 0 0 0-9-9" />
+  </svg>
+);
+
 /** 리모트 새로고침 (git fetch) */
 export const CloudDown = (p: Props) => (
   <Svg {...p}>

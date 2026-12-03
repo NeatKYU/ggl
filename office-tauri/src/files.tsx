@@ -1,6 +1,6 @@
 // 왼쪽 파일 목록(바뀐 파일 표시)과 ⌘P 빠른 열기. 편집기(CodeMirror)를 불러오기 전에도 쓸 수 있게 따로 둔다.
 import { memo, useEffect, useMemo, useState } from "react";
-import { IconButton } from "./agents";
+import { IconButton, Loading } from "./agents";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, Refresh, Search } from "./icons";
 import type { Changed, Project } from "./types";
@@ -112,6 +112,8 @@ type TreeProps = {
   onOpen: (path: string) => void;
   onQuick: () => void;
   onRefresh: () => void;
+  /** 새로 읽기를 눌러서 읽는 중 */
+  refreshing: boolean;
 };
 
 export function FilesPanel(props: TreeProps) {
@@ -173,7 +175,7 @@ export function FilesPanel(props: TreeProps) {
         <IconButton label="파일 찾기 (⌘P)" onClick={props.onQuick}>
           <Search size={15} />
         </IconButton>
-        <IconButton label="새로 읽기" onClick={props.onRefresh}>
+        <IconButton label={props.refreshing ? "읽는 중…" : "새로 읽기"} busy={props.refreshing} onClick={props.onRefresh}>
           <Refresh size={15} />
         </IconButton>
       </header>
@@ -184,7 +186,9 @@ export function FilesPanel(props: TreeProps) {
       )}
       <div className="pane-body tree" role="tree" aria-label={base(root)}>
         {files === null ? (
-          <p className="notice">파일 목록을 읽는 중…</p>
+          <p className="notice">
+            <Loading text="파일 목록을 읽는 중…" />
+          </p>
         ) : files.length === 0 ? (
           <p className="notice">파일이 없어요</p>
         ) : (
@@ -252,7 +256,7 @@ export function QuickOpen(props: { files: string[]; recent: string[]; onPick: (p
               </button>
             </li>
           ))}
-          {results.length === 0 && <li className="qo-none">{files.length ? "맞는 파일이 없어요" : "파일 목록을 읽는 중…"}</li>}
+          {results.length === 0 && <li className="qo-none">{files.length ? "맞는 파일이 없어요" : <Loading text="파일 목록을 읽는 중…" />}</li>}
         </ul>
       </div>
     </div>

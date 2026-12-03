@@ -7,6 +7,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
+import { Loading } from "./agents";
 import { call, listenTo } from "./bridge";
 import { getSettings, useSettings } from "./settings";
 
@@ -386,7 +387,11 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
   return (
     <div className={`agt${focused ? " focused" : ""}`}>
       <div className="agt-screen" ref={box} />
-      {state === "opening" && !error && <div className="agt-note">대화창 여는 중…</div>}
+      {state === "opening" && !error && (
+        <div className="agt-note">
+          <Loading text="대화창 여는 중…" />
+        </div>
+      )}
       {error && <div className="agt-note bad">대화창을 열지 못했어요: {error}</div>}
       {state === "ended" && <div className="agt-note">{cwd === undefined ? "herdr 창이 닫혔어요. 탭을 닫아도 돼요" : "셸이 끝났어요. 탭을 닫아도 돼요"}</div>}
       {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}

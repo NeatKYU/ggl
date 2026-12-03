@@ -52,6 +52,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 깃 그래프에서 저장소 바꾸기 (egui `src/ops.rs`와 같은 규칙): 머리의 리모트 새로고침·풀·푸시(받을·올릴 커밋 수), 커밋·브랜치 라벨 더블클릭 = 체크아웃, 오른쪽 클릭 = 체크아웃·머지·체리픽·풀·푸시·태그 만들기/푸시·이름 복사, 멈춘 머지·체리픽 띠와 취소. 기록을 바꾸는 작업은 확인 창(칠 git 명령)으로 묻고, 그 저장소에 에이전트가 있으면 체크아웃처럼 파일을 바꾸는 작업도 묻는다. 강제 푸시·리셋은 없다 | `office-tauri/src-tauri/src/ops.rs`, 화면 `office-tauri/src/gitOps.tsx` |
 | 파일 목록, ⌘P | `office-tauri/src/files.tsx` |
 | 앱 아이콘과 왼쪽 위 로고 (깃 가지 끝에 에이전트 동그라미, 주황). 아이콘 파일은 `cd office-tauri && sh scripts/make-icon.sh`로 다시 만든다 (헤드리스 Chrome으로 macOS 여백·그림자를 더해 찍고 `tauri icon`) | `office-tauri/src/assets/logo.svg` |
+| 읽는 중 표시: `Loading`(0.2초 뒤에 보이는 고리 + 글), `IconButton busy`(아이콘 대신 도는 고리), `useShowBusy`(누른 새로 읽기가 금방 끝나도 0.5초는 돌게). 고리는 CSS transform으로 돌고 움직임을 끄면(`:root.still`) 멈춘다. 뒤에서 저절로 다시 읽을 때는 보이지 않는다 | `office-tauri/src/agents.tsx`, 고리 그림 `icons.tsx`의 `Spinner` |
 | 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 겹친 종이(그대로), 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표 | `office-tauri/src/icons.tsx` |
 | 색과 모양 (밝은·어두운 테마 토큰은 맨 위) | `office-tauri/src/app.css` |
 | 브라우저 미리보기용 가짜 데이터 | `office-tauri/src/mock.ts` (개발 빌드에만 들어감) |
@@ -82,7 +83,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
   `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
   `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다),
-  깃 그래프 가짜 작업 `stalled=1`(멈춘 머지 띠), `fail=1`(푸시가 거절된 것처럼).
+  깃 그래프 가짜 작업 `stalled=1`(멈춘 머지 띠), `fail=1`(푸시가 거절된 것처럼), `slow=<ms>`(읽는 명령을 늦게 돌려줘서 읽는 중 고리·막대를 본다).
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/ggl office.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
   화면이 잠겨 있거나 창이 가려져 있으면 WebKit이 그리지 않아서 하얗게 찍힌다.

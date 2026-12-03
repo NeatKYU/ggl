@@ -419,6 +419,11 @@ function gitBar(): GitBar {
 }
 
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
+  const slow = Number(new URLSearchParams(location.search).get("slow"));
+  if (slow && ["git_graph", "git_bar", "git_menu", "commit_detail", "list_files", "project", "read_file", "git_run"].includes(cmd)) {
+    await new Promise((r) => setTimeout(r, slow));
+  }
   // 미리보기 주소 값 vanish=<에이전트 id>: 2.5초 뒤 그 에이전트가 끝난 것처럼 목록에서 뺀다 (끝난 뒤 터미널 보기 확인)
   const vanish = new URLSearchParams(location.search).get("vanish");
   if (cmd === "office" && vanish) {

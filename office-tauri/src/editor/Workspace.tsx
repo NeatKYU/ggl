@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { Loading } from "../agents";
 import { call, listenTo } from "../bridge";
 import { Columns, Diff, Eye, Minus, Palette, Plus, Wrap } from "../icons";
 import type { Diagnostics, FileFlags, LspStatus, Opened, OpenRequest, Problem } from "../types";
@@ -179,6 +180,8 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   const [asking, setAsking] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Set<string>>(new Set());
   const [, redraw] = useState(0);
+  /** 보여 달라는 탭을 아직 읽는 중 (큰 파일, 그림, 커밋 보기) */
+  const [pending, setPending] = useState<string | null>(null);
   /** 미리보기에 넘기는 글 (나란히 볼 때 칠 때마다 조금 모아서 바꾼다) */
   const [previewText, setPreviewText] = useState("");
   const previewTimer = useRef<number>();
@@ -350,6 +353,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     }
     if (opening.current.has(key)) return;
     opening.current.add(key);
+    if (wanted.current === key) setPending(key);
     const abs = `${root}/${path}`;
     try {
       if (!rev && imageType(path)) return await openImage(key, root, path, abs);
@@ -423,6 +427,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       propsRef.current.onFailed(key, `${base(path)}: ${e}`);
     } finally {
       opening.current.delete(key);
+      setPending((p) => (p === key ? null : p));
     }
   };
 
@@ -801,6 +806,11 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
         </div>
       )}
 
+      {!t && active && pending === active && (
+        <div className="ed-loading">
+          <Loading text="파일을 여는 중…" />
+        </div>
+      )}
       <div className={`ed-body ${mode}`}>
         <div className="ed-view" ref={host} hidden={!t || !!t.image || mode === "preview"} />
         {t?.image && (

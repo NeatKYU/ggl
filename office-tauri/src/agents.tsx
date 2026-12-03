@@ -21,6 +21,7 @@ import {
   Sparkles,
   Terminal,
   Zzz,
+  Spinner,
 } from "./icons";
 import type { Activity, Agent, Desk, Kind, Office, Sleeper, Status, ToolGroup, ToolUse } from "./types";
 
@@ -222,14 +223,49 @@ type IconButtonProps = {
   onClick: () => void;
   children: React.ReactNode;
   disabled?: boolean;
+  /** 이 단추가 시킨 일을 하는 중: 아이콘 대신 도는 고리, 누를 수 없다 */
+  busy?: boolean;
 };
 
-export function IconButton({ label, onClick, children, disabled }: IconButtonProps) {
+export function IconButton({ label, onClick, children, disabled, busy }: IconButtonProps) {
   return (
-    <button type="button" className="ib" onClick={onClick} disabled={disabled} title={label} aria-label={label}>
-      {children}
+    <button type="button" className={`ib${busy ? " busy" : ""}`} onClick={onClick} disabled={disabled || busy} title={label} aria-label={label} aria-busy={busy}>
+      {busy ? <Spinner size={15} /> : children}
     </button>
   );
+}
+
+/** "…읽는 중" 한 줄. 금방 끝나면 깜빡이지 않게 0.2초 뒤에 보인다 (그동안 자리만 잡아 둔다). */
+export function Loading({ text, className = "" }: { text: string; className?: string }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setShown(true), 200);
+    return () => window.clearTimeout(t);
+  }, []);
+  return (
+    <span className={`loading-line${shown ? "" : " wait"} ${className}`} role="status">
+      <Spinner size={14} />
+      {text}
+    </span>
+  );
+}
+
+/** 누른 일이 너무 빨리 끝나도 도는 고리가 `min` ms는 보이게 (새로 읽었다는 걸 알 수 있게) */
+export function useShowBusy(busy: boolean, min = 500): boolean {
+  const [shown, setShown] = useState(busy);
+  const since = useRef(0);
+  useEffect(() => {
+    if (busy) {
+      since.current = performance.now();
+      setShown(true);
+      return;
+    }
+    const left = min - (performance.now() - since.current);
+    if (left <= 0) return setShown(false);
+    const t = window.setTimeout(() => setShown(false), left);
+    return () => window.clearTimeout(t);
+  }, [busy]);
+  return busy || shown;
 }
 
 type PanelProps = {

@@ -2,6 +2,7 @@
 // 무엇을 할 수 있는지는 Rust(ops.rs)가 정해서 보내고, 여기서는 보여 주고 고른 것을 git_run으로 돌린다.
 // 체크아웃처럼 파일을 바꾸는 작업은, 그 저장소에서 에이전트가 일하고 있으면 바로 하지 않고 한 번 묻는다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Loading } from "./agents";
 import { call } from "./bridge";
 import type { GitBar, GitItem, GitMenu, GitOp } from "./types";
 
@@ -14,6 +15,8 @@ const touchesFiles = (op: GitOp) => ["checkout", "checkoutRemote", "pull", "merg
 export function useGitOps(root: string, agentsHere: number, onDone: () => void) {
   const [bar, setBar] = useState<GitBar | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** 돌고 있는 작업 (그 단추에 도는 고리) */
+  const [running, setRunning] = useState<GitItem | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [asking, setAsking] = useState<GitItem | null>(null);
   const doneRef = useRef(onDone);
@@ -41,6 +44,7 @@ export function useGitOps(root: string, agentsHere: number, onDone: () => void) 
     setAsking(null);
     setNotice(null);
     setBusy(item.progress);
+    setRunning(item);
     try {
       await call("git_run", { root, op: item.op });
       setNotice({ title: `끝났어요 · ${item.text}`, error: false });
@@ -48,6 +52,7 @@ export function useGitOps(root: string, agentsHere: number, onDone: () => void) 
       setNotice({ title: item.failed, body: String(e), error: true });
     } finally {
       setBusy(null);
+      setRunning(null);
       void loadBar();
       doneRef.current();
     }
@@ -59,7 +64,7 @@ export function useGitOps(root: string, agentsHere: number, onDone: () => void) 
     else void exec(item);
   };
 
-  return { bar, loadBar, busy, notice, setNotice, asking, setAsking, request, exec };
+  return { bar, loadBar, busy, running, notice, setNotice, asking, setAsking, request, exec };
 }
 
 /** 커밋 줄의 오른쪽 클릭 메뉴 */
@@ -112,7 +117,9 @@ export function RowMenu(props: {
   return (
     <div className="menu gg-menu" role="menu" ref={box} style={pos} aria-label="커밋 작업">
       {!menu ? (
-        <span className="menu-note">읽는 중…</span>
+        <span className="menu-note">
+          <Loading text="할 수 있는 작업을 읽는 중…" />
+        </span>
       ) : (
         <>
           {groups.map((g, i) => (

@@ -4,11 +4,11 @@
 // 오른쪽 클릭 = 체크아웃·머지·체리픽·풀·푸시·태그·이름 복사. 멈춘 머지·체리픽은 위에 띠로 알리고 취소할 수 있다.
 // 보이는 줄 근처만 그린다 (커밋이 수천 개여도 가볍게).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ago, IconButton } from "./agents";
+import { ago, IconButton, Loading, useShowBusy } from "./agents";
 import { ADD_PROJECT, ChangedRow } from "./files";
 import { call } from "./bridge";
 import { ConfirmOp, loadCheckouts, loadMenu, RowMenu, TagDialog, useGitOps } from "./gitOps";
-import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, FolderPlus, GitGraph as GitIcon, Refresh } from "./icons";
+import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, FolderPlus, GitGraph as GitIcon, Refresh, Spinner } from "./icons";
 import type { CommitInfo, FileRef, GitMenu, Graph, GraphRow, Project } from "./types";
 
 const ROW = 30;
@@ -73,26 +73,42 @@ export default function GitGraph(props: Props) {
   const [scroll, setScroll] = useState(0);
   const [viewH, setViewH] = useState(600);
   const [again, setAgain] = useState(0);
+  /** 그래프를 읽는 중. 내가 시킨 것(새로 읽기, 더 보기, 작업 뒤)일 때만 고리와 막대를 보인다
+   *  (에이전트 상태가 바뀔 때마다 뒤에서 다시 읽는 것은 조용히) */
+  const [loading, setLoading] = useState(false);
+  const manual = useRef(true);
   const list = useRef<HTMLDivElement>(null);
   /** 오른쪽 클릭 메뉴 */
   const [ctx, setCtx] = useState<{ x: number; y: number; sha: string | null; menu: GitMenu | null } | null>(null);
   const [tagFor, setTagFor] = useState<{ sha: string; subject: string } | null>(null);
   const [pushOpen, setPushOpen] = useState(false);
   const ops = useGitOps(root, props.agentsHere, () => {
-    setAgain((n) => n + 1);
+    reload();
     props.onChanged();
   });
+  const reload = () => {
+    manual.current = true;
+    setAgain((n) => n + 1);
+  };
+  const spinning = useShowBusy(loading && manual.current);
 
   useEffect(() => {
     let alive = true;
-    call<Graph>("git_graph", { root, limit })
-      .then((g) => {
-        if (!alive) return;
-        setGraph(g);
-        setError(null);
-      })
-      .catch((e) => alive && setError(String(e)));
-    void ops.loadBar();
+    setLoading(true);
+    Promise.all([
+      call<Graph>("git_graph", { root, limit })
+        .then((g) => {
+          if (!alive) return;
+          setGraph(g);
+          setError(null);
+        })
+        .catch((e) => alive && setError(String(e))),
+      ops.loadBar(),
+    ]).finally(() => {
+      if (!alive) return;
+      setLoading(false);
+      manual.current = false;
+    });
     return () => {
       alive = false;
     };
@@ -101,6 +117,7 @@ export default function GitGraph(props: Props) {
   useEffect(() => {
     setSel(-1);
     setLimit(LIMIT);
+    manual.current = true;
     list.current?.scrollTo({ top: 0 });
   }, [root]);
 
@@ -219,38 +236,43 @@ export default function GitGraph(props: Props) {
         <span className="muted small">
           {graph ? `커밋 ${rows.filter((r) => r.sha).length}${graph.more ? "+" : ""}` : "읽는 중…"}
         </span>
-        {ops.busy && <span className="gg-busy">{ops.busy}</span>}
+        {ops.busy && (
+          <span className="gg-busy" role="status">
+            <Spinner size={13} /> {ops.busy}
+          </span>
+        )}
         <span className="grow" />
         {error && <span className="err">{error}</span>}
         <span className="gg-sync">
           <IconButton
             label={bar?.fetch ? "리모트 새로고침 (git fetch): 리모트의 새 커밋과 브랜치를 가져와요. 내 브랜치와 파일은 그대로예요" : "이 저장소에는 리모트가 없어요"}
             disabled={!bar?.fetch || busy}
+            busy={ops.running?.op.kind === "fetch"}
             onClick={() => bar?.fetch && ops.request(bar.fetch)}
           >
             <CloudDown size={16} />
           </IconButton>
           <button
             type="button"
-            className="ib gg-count"
+            className={`ib gg-count${ops.running?.op.kind === "pull" ? " busy" : ""}`}
             disabled={!bar?.pull || busy}
             onClick={() => bar?.pull && ops.request(bar.pull)}
             title={bar?.pull ? `${bar.pull.text}${bar.behind ? ` (받을 커밋 ${bar.behind}개)` : ""}` : "따라가는 리모트 브랜치가 없어서 풀할 수 없어요"}
             aria-label="풀"
           >
-            <ArrowDown size={16} />
+            {ops.running?.op.kind === "pull" ? <Spinner size={15} /> : <ArrowDown size={16} />}
             {!!bar?.behind && <b>{bar.behind}</b>}
           </button>
           <span className="gg-push">
             <button
               type="button"
-              className={`ib gg-count${pushOpen ? " open" : ""}`}
+              className={`ib gg-count${pushOpen ? " open" : ""}${ops.running?.op.kind === "push" ? " busy" : ""}`}
               disabled={push.length === 0 || busy}
               onClick={() => (push.length === 1 ? ops.request(push[0]) : setPushOpen((o) => !o))}
               title={push.length === 1 ? `${push[0].text}${bar?.ahead ? ` (올릴 커밋 ${bar.ahead}개)` : ""}` : push.length ? "푸시: 어디로 올릴지 골라요" : (bar?.push_hint ?? "푸시")}
               aria-label="푸시"
             >
-              <ArrowUp size={16} />
+              {ops.running?.op.kind === "push" ? <Spinner size={15} /> : <ArrowUp size={16} />}
               {!!bar?.ahead && <b>{bar.ahead}</b>}
             </button>
             {pushOpen && push.length > 1 && (
@@ -273,10 +295,11 @@ export default function GitGraph(props: Props) {
             )}
           </span>
         </span>
-        <IconButton label="새로 읽기" onClick={() => setAgain((n) => n + 1)}>
+        <IconButton label={spinning ? "읽는 중…" : "새로 읽기"} busy={spinning} onClick={reload}>
           <Refresh size={16} />
         </IconButton>
       </header>
+      <div className={`gg-progress${spinning || busy ? " on" : ""}`} aria-hidden="true" />
       {bar?.stalled && (
         <div className="gg-band warn" role="alert">
           <span>{bar.stalled}</span>
@@ -315,6 +338,11 @@ export default function GitGraph(props: Props) {
             e.preventDefault();
           }}
         >
+          {!graph && !error && (
+            <div className="loading-block">
+              <Loading text="커밋을 읽는 중…" />
+            </div>
+          )}
           <div className="gg-space" style={{ height: rows.length * ROW + (graph?.more ? 48 : 0) }}>
             <svg
               className="gg-lines"
@@ -377,8 +405,17 @@ export default function GitGraph(props: Props) {
               );
             })}
             {graph?.more && (
-              <button type="button" className="pill gg-more" style={{ top: rows.length * ROW + 10 }} onClick={() => setLimit((l) => l + LIMIT)}>
-                더 오래된 커밋 {LIMIT}개 더 보기
+              <button
+                type="button"
+                className="pill gg-more"
+                style={{ top: rows.length * ROW + 10 }}
+                disabled={spinning}
+                onClick={() => {
+                  manual.current = true;
+                  setLimit((l) => l + LIMIT);
+                }}
+              >
+                {spinning ? <Loading text="더 읽는 중…" /> : `더 오래된 커밋 ${LIMIT}개 더 보기`}
               </button>
             )}
           </div>
@@ -424,11 +461,12 @@ export default function GitGraph(props: Props) {
                   </ul>
                 </>
               ) : (
-                <p className="muted small">읽는 중…</p>
+                <Loading text="커밋 내용을 읽는 중…" />
               )
             ) : (
               <>
                 <b className="gg-d-subject">커밋 안 한 변경</b>
+                {!changes && <Loading text="바뀐 파일을 읽는 중…" />}
                 <ul className="chg">
                   {(changes?.files ?? []).map((f) => (
                     <ChangedRow key={f.path} file={f} onOpen={() => onOpenFile({ root, path: f.path, diff: true })} />

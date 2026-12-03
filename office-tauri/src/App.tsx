@@ -5,7 +5,7 @@ import AgentGraph from "./AgentGraph";
 import logoUrl from "./assets/logo.svg";
 import AgentsMap from "./AgentsMap";
 import { KindMark } from "./agentNode";
-import { AgentsPanel, agentsOf, allDesks, mb, resetAgentOrder, StatusIcon, STATUS_TEXT } from "./agents";
+import { AgentsPanel, agentsOf, allDesks, Loading, mb, resetAgentOrder, StatusIcon, STATUS_TEXT, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -13,7 +13,7 @@ import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
 import { launchArgs, useSettings } from "./settings";
 import SettingsView from "./SettingsView";
-import { alwaysMove, setFps, setMotion, stopMotion } from "./ticker";
+import { alwaysMove, reducedMotion, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
 import {
   Bot,
@@ -209,6 +209,8 @@ export default function App() {
   useEffect(() => {
     setFps(settings.fps);
     setMotion(settings.motion);
+    // CSS로 도는 것(읽는 중 고리)도 같이 멈춘다
+    document.documentElement.classList.toggle("still", !settings.motion || reducedMotion());
   }, [settings.fps, settings.motion]);
 
   // 에이전트 탭은 그 에이전트의 활동을, 지도는 일하거나 나를 기다리는 에이전트들의 활동을 읽는다 (말풍선)
@@ -379,18 +381,29 @@ export default function App() {
 
   // 그 저장소의 파일 목록 (파일 패널이나 ⌘P를 쓸 때만)과 바뀐 파일
   const needFiles = view === "files" || quick;
+  /** 파일 패널의 새로 읽기를 눌렀다: 다 읽을 때까지 그 단추에 도는 고리 (뒤에서 다시 읽을 때는 조용히) */
+  const [filesLoading, setFilesLoading] = useState(0);
+  const refreshAsked = useRef(false);
+  const filesSpin = useShowBusy(filesLoading > 0 && refreshAsked.current);
+  useEffect(() => {
+    if (filesLoading === 0) refreshAsked.current = false;
+  }, [filesLoading]);
+  const reading = <T,>(p: Promise<T>) => {
+    setFilesLoading((n) => n + 1);
+    return p.finally(() => setFilesLoading((n) => n - 1));
+  };
   useEffect(() => {
     setFiles(null);
   }, [root]);
   useEffect(() => {
     if (!root || !needFiles) return;
-    call<string[]>("list_files", { root })
+    reading(call<string[]>("list_files", { root }))
       .then(setFiles)
       .catch((e) => say(String(e)));
   }, [root, needFiles, stamp]);
   useEffect(() => {
     if (!root) return;
-    call<Project>("project", { cwd: root })
+    reading(call<Project>("project", { cwd: root }))
       .then(setProject)
       .catch(() => setProject(null));
   }, [root, stamp]);
@@ -503,7 +516,12 @@ export default function App() {
     else say("git 저장소가 아니에요");
   };
 
-  if (!office) return <div className="loading">에이전트를 불러오는 중…</div>;
+  if (!office)
+    return (
+      <div className="loading">
+        <Loading text="에이전트를 불러오는 중…" />
+      </div>
+    );
 
   const working = desks.filter((d) => d.status === "working").length;
   const waiting = agents.filter((a) => a.lead.status === "blocked");
@@ -596,7 +614,11 @@ export default function App() {
               active={activeTab?.kind === "file" && activeTab.file.root === root && !activeTab.file.rev ? activeTab.file.path : null}
               onOpen={(path) => openFile({ root, path })}
               onQuick={openQuick}
-              onRefresh={() => setStamp((n) => n + 1)}
+              onRefresh={() => {
+                refreshAsked.current = true;
+                setStamp((n) => n + 1);
+              }}
+              refreshing={filesSpin}
             />
           ) : (
             <div className="notice">
