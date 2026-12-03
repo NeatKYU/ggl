@@ -182,7 +182,16 @@ export function themeExtension(p: Palette): Extension {
     },
     { dark: p.dark },
   );
-  const highlight = HighlightStyle.define([
+  return [view, syntaxHighlighting(highlightStyle(p))];
+}
+
+const styles = new WeakMap<Palette, HighlightStyle>();
+
+/** 문법 색. 마크다운 미리보기의 코드 블록도 이것으로 칠한다. */
+export function highlightStyle(p: Palette): HighlightStyle {
+  const known = styles.get(p);
+  if (known) return known;
+  const style = HighlightStyle.define([
     { tag: [t.keyword, t.operatorKeyword, t.modifier, t.definitionKeyword, t.moduleKeyword, t.self], color: p.keyword },
     { tag: t.controlKeyword, color: p.control ?? p.keyword },
     { tag: [t.string, t.special(t.string), t.character, t.docString], color: p.string },
@@ -211,5 +220,6 @@ export function themeExtension(p: Palette): Extension {
     { tag: [t.link, t.url], color: p.fn, textDecoration: "underline" },
     { tag: t.invalid, color: "#f14c4c" },
   ]);
-  return [view, syntaxHighlighting(highlight)];
+  styles.set(p, style);
+  return style;
 }

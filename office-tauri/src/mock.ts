@@ -189,6 +189,8 @@ const COMMIT = (sha: string): CommitInfo => {
 
 const FILES = [
   "README.md",
+  "docs/screen.png",
+  "assets/logo.svg",
   "pubspec.yaml",
   "lib/main.dart",
   "lib/app.dart",
@@ -203,6 +205,77 @@ const FILES = [
   "office-tauri/src-tauri/src/activity.rs",
   "office-tauri/src-tauri/src/office.rs",
 ];
+
+/** 마크다운 미리보기 시험: 제목, 표, 할 일, 코드 블록, 저장소 안 그림, 링크, 걸러야 하는 HTML */
+const README = `---
+title: 앞머리는 안 보여야 한다
+---
+# ggl 미리보기
+
+**굵게**, *기울임*, ~~지움~~, \`인라인 코드\`, <kbd>⌘</kbd><kbd>P</kbd>.
+[설치](#설치하기)로 가기 · [가이드](docs/guide.md) · [웹](https://example.com)
+
+## 설치하기
+
+1. 저장소를 받는다
+2. 앱을 빌드한다
+   - [x] cargo
+   - [ ] npm
+
+| 명령 | 하는 일 |
+| --- | :---: |
+| \`npm run dev\` | 미리보기 |
+| \`./bundle.sh\` | 앱 빌드 |
+
+\`\`\`ts
+// 주석
+export function hello(name: string): number {
+  return name.length + 42;
+}
+\`\`\`
+
+\`\`\`bash
+cd office-tauri && npx tauri build --bundles app
+\`\`\`
+
+> 인용: 에이전트가 고친 파일도 바로 다시 그린다.
+
+![화면](docs/screen.png)
+
+<details><summary>펼쳐 보기</summary>
+
+안쪽 글. <img src="x" onerror="document.body.style.background='red'"> <script>document.body.style.background='red'</script>
+
+</details>
+
+---
+
+[맨 위로](#ggl-미리보기)
+`;
+
+const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="240" height="240">
+  <rect x="10" y="10" width="100" height="100" rx="24" fill="#e8734a"/>
+  <circle cx="60" cy="60" r="26" fill="none" stroke="#fff" stroke-width="8"/>
+</svg>
+`;
+
+/** 그림 시험용 PNG (캔버스로 만든다) */
+async function mockPng(): Promise<ArrayBuffer> {
+  const c = document.createElement("canvas");
+  c.width = 640;
+  c.height = 360;
+  const g = c.getContext("2d")!;
+  const grad = g.createLinearGradient(0, 0, 640, 360);
+  grad.addColorStop(0, "#2f72d6");
+  grad.addColorStop(1, "#e8734a");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 640, 360);
+  g.fillStyle = "#fff";
+  g.font = "bold 40px sans-serif";
+  g.fillText("screen.png 640×360", 120, 190);
+  const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), "image/png"));
+  return blob.arrayBuffer();
+}
 
 const HEAD_CARD = `import 'package:flutter/material.dart';
 
@@ -319,7 +392,13 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     wake: null,
     sleep_agents: [],
     list_files: FILES,
-    read_file: { text: card ? CARD : `// ${path}\n`, mtime: 1, readonly: false },
+    read_file: {
+      text: card ? CARD : path.endsWith(".md") ? README : /\.svg$/i.test(path) ? SVG : `// ${path}\n`,
+      mtime: 1,
+      readonly: false,
+    },
+    read_bytes: cmd === "read_bytes" ? await mockPng() : null,
+    open_url: null,
     head_text: card ? HEAD_CARD : null,
     write_file: Date.now(),
     project_roots: [`${HOME}/gitgraph-lite`, `${HOME}/dev/Sun-Onboarding`],

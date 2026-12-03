@@ -1,0 +1,303 @@
+// 마크다운·SVG 미리보기. 마크다운은 marked로 HTML을 만들고 DOMPurify로 스크립트·이벤트 속성을 걷어 낸 뒤 그린다
+// (저장소의 README가 앱 안에서 명령을 부르지 못하게). 맨 위 블록마다 원본 줄(data-line)을 달아서
+// 나란히 볼 때 편집기 스크롤을 따라간다. 코드 블록은 편집기와 같은 문법 색, 저장소 안 그림은 read_bytes로 읽고,
+// 링크는 #제목이면 그 자리로, 저장소 안 파일이면 편집기로, 웹 주소면 기본 브라우저로 연다.
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { Marked, Renderer, type Token, type Tokens } from "marked";
+import DOMPurify from "dompurify";
+import { highlightCode } from "@lezer/highlight";
+import { StyleModule } from "style-mod";
+import { call } from "../bridge";
+import { parserFor } from "./languages";
+import { highlightStyle, type Palette } from "./themes";
+
+export type PreviewHandle = {
+  /** 편집기 맨 위에 보이는 줄 (0부터, 소수면 그 줄 안의 위치) */
+  syncTo: (line: number, atEnd: boolean) => void;
+};
+
+type Props = {
+  kind: "markdown" | "svg";
+  text: string;
+  root: string;
+  path: string;
+  pal: Palette;
+  /** 저장소 안 다른 파일 링크를 눌렀다 */
+  onOpen: (path: string) => void;
+  onError: (message: string) => void;
+};
+
+const MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+  svg: "image/svg+xml",
+};
+
+/** 편집기가 그림으로 보여 주는 파일 */
+export function imageType(path: string): string | null {
+  const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  return ext === "svg" ? null : (MIME[ext] ?? null);
+}
+
+/** 미리보기가 있는 파일 */
+export function previewKind(path: string): "markdown" | "svg" | null {
+  if (/\.(md|markdown|mdx)$/i.test(path)) return "markdown";
+  if (/\.svg$/i.test(path)) return "svg";
+  return null;
+}
+
+export type Picture = { url: string; bytes: number };
+
+/** 저장소 안 그림을 Blob 주소로 (같은 그림은 한 번만 읽는다) */
+const blobs = new Map<string, Promise<Picture>>();
+export function picture(root: string, path: string): Promise<Picture> {
+  const key = `${root}/${path}`;
+  let got = blobs.get(key);
+  if (!got) {
+    const type = MIME[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream";
+    got = call<ArrayBuffer>("read_bytes", { root, path }).then((b) => ({
+      url: URL.createObjectURL(new Blob([b], { type })),
+      bytes: b.byteLength,
+    }));
+    blobs.set(key, got);
+    got.catch(() => blobs.delete(key));
+  }
+  return got;
+}
+
+/** 파일이 바뀌었거나 탭을 닫았다: 다음에 다시 읽는다 */
+export function forgetPicture(root: string, path: string) {
+  const key = `${root}/${path}`;
+  blobs.get(key)?.then((p) => URL.revokeObjectURL(p.url)).catch(() => {});
+  blobs.delete(key);
+}
+
+/** 깨진 %가 있어도 멈추지 않게 */
+function decode(s: string): string {
+  try {
+    return decodeURI(s);
+  } catch {
+    return s;
+  }
+}
+
+/** `from` 파일 옆의 상대 경로 → 저장소 안 경로. 저장소 밖으로 나가면 없음. */
+function resolveIn(from: string, rel: string): string | null {
+  const parts = rel.startsWith("/") ? [] : from.split("/").slice(0, -1);
+  for (const p of rel.split("/")) {
+    if (p === "" || p === ".") continue;
+    if (p === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push(p);
+  }
+  return parts.length ? parts.join("/") : null;
+}
+
+const hasScheme = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//");
+
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
+
+/** GitHub처럼 제목에 붙는 id (한글은 그대로, 같은 제목이면 -1, -2) */
+function slugger() {
+  const seen = new Map<string, number>();
+  return (html: string) => {
+    const text = html.replace(/<[^>]*>/g, "").replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]);
+    const base = text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return n ? `${base}-${n}` : base;
+  };
+}
+
+/** 맨 위 블록에 원본 줄 번호를 달아 HTML로 */
+function render(text: string): string {
+  // 앞머리(--- … ---)는 빈 줄로 바꿔서 줄 번호는 그대로 두고 화면에서는 뺀다
+  const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text);
+  if (front) text = front[0].replace(/[^\n]/g, "") + text.slice(front[0].length);
+  const md = new Marked({ gfm: true });
+  const lineOf = new Map<Token, number>();
+  const slug = slugger();
+  const base = new Renderer();
+  const mark = (html: string, t: Token) => {
+    const line = lineOf.get(t);
+    return line === undefined ? html : html.replace(/^<([a-z][a-z0-9]*)/, `<$1 data-line="${line}"`);
+  };
+  md.use({
+    renderer: {
+      heading(t: Tokens.Heading) {
+        const inner = this.parser.parseInline(t.tokens);
+        return mark(`<h${t.depth} id="${slug(inner)}">${inner}</h${t.depth}>\n`, t);
+      },
+      paragraph(t: Tokens.Paragraph) {
+        return mark(base.paragraph.call(this, t), t);
+      },
+      code(t: Tokens.Code) {
+        return mark(base.code.call(this, t), t);
+      },
+      blockquote(t: Tokens.Blockquote) {
+        return mark(base.blockquote.call(this, t), t);
+      },
+      list(t: Tokens.List) {
+        return mark(base.list.call(this, t), t);
+      },
+      table(t: Tokens.Table) {
+        return mark(base.table.call(this, t), t);
+      },
+      hr(t: Tokens.Hr) {
+        return mark(base.hr.call(this, t), t);
+      },
+    },
+  });
+  const tokens = md.lexer(text);
+  // 블록 원문을 원본에서 찾아 줄을 센다 (링크 정의처럼 토큰이 안 남는 줄이 있어도 어긋나지 않게)
+  const src = text.replace(/\r\n?/g, "\n");
+  let at = 0;
+  let line = 0;
+  for (const t of tokens) {
+    const found = t.raw ? src.indexOf(t.raw, at) : -1;
+    if (found >= 0) {
+      for (let i = at; i < found; i++) if (src.charCodeAt(i) === 10) line++;
+      at = found;
+    }
+    if (t.type !== "space") lineOf.set(t, line);
+    for (let i = at; i < at + t.raw.length && i < src.length; i++) if (src.charCodeAt(i) === 10) line++;
+    at += t.raw.length;
+  }
+  return md.parser(tokens);
+}
+
+/** 스크립트·이벤트 속성·javascript: 주소를 걷어 낸다. 저장소 안 그림은 src를 data-src로 옮겨 두고 나중에 읽는다. */
+const purify = DOMPurify(window);
+purify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.tagName === "IMG") {
+    const src = node.getAttribute("src") ?? "";
+    if (src && !hasScheme(src)) {
+      node.setAttribute("data-src", src);
+      node.removeAttribute("src");
+    }
+  }
+});
+
+async function paintCode(box: HTMLElement, pal: Palette, stale: () => boolean) {
+  const style = highlightStyle(pal);
+  if (style.module) StyleModule.mount(document, style.module);
+  for (const code of box.querySelectorAll<HTMLElement>("pre > code[class*='language-']")) {
+    const lang = /language-(\S+)/.exec(code.className)?.[1] ?? "";
+    const parser = await parserFor(lang);
+    if (stale()) return;
+    if (!parser) continue;
+    const text = code.textContent ?? "";
+    const out = document.createDocumentFragment();
+    highlightCode(
+      text,
+      parser.parse(text),
+      style,
+      (piece, classes) => {
+        if (!classes) return void out.append(piece);
+        const span = document.createElement("span");
+        span.className = classes;
+        span.textContent = piece;
+        out.append(span);
+      },
+      () => out.append("\n"),
+    );
+    code.replaceChildren(out);
+  }
+}
+
+export default forwardRef<PreviewHandle, Props>(function Preview(props, ref) {
+  const { kind, text, root, path, pal } = props;
+  const scroller = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const generation = useRef(0);
+
+  // 마크다운: 글이 바뀌면 다시 그린다 (스크롤 자리는 그대로)
+  useEffect(() => {
+    if (kind !== "markdown" || !body.current) return;
+    const gen = ++generation.current;
+    const stale = () => gen !== generation.current;
+    const box = body.current;
+    try {
+      box.innerHTML = purify.sanitize(render(text));
+    } catch (e) {
+      box.textContent = `미리보기를 그리지 못했어요: ${e}`;
+      return;
+    }
+    for (const img of box.querySelectorAll<HTMLImageElement>("img[data-src]")) {
+      const target = resolveIn(path, decode(img.dataset.src!.split(/[?#]/)[0]));
+      if (!target) continue;
+      picture(root, target)
+        .then((p) => {
+          if (!stale()) img.src = p.url;
+        })
+        .catch(() => img.classList.add("md-missing"));
+    }
+    void paintCode(box, pal, stale);
+  }, [kind, text, root, path, pal]);
+
+  useImperativeHandle(ref, () => ({
+    syncTo: (line, atEnd) => {
+      const el = scroller.current;
+      const box = body.current;
+      if (!el || !box) return;
+      if (atEnd) return void (el.scrollTop = el.scrollHeight);
+      const blocks = [...box.querySelectorAll<HTMLElement>("[data-line]")];
+      const top = el.getBoundingClientRect().top - el.scrollTop;
+      let prev: [number, number] = [0, 0];
+      let next: [number, number] | null = null;
+      for (const b of blocks) {
+        const at: [number, number] = [Number(b.dataset.line), b.getBoundingClientRect().top - top];
+        if (at[0] <= line) prev = at;
+        else {
+          next = at;
+          break;
+        }
+      }
+      const [l0, y0] = prev;
+      const [l1, y1] = next ?? [l0 + 1, y0];
+      el.scrollTop = Math.max(0, y0 + ((line - l0) / Math.max(1, l1 - l0)) * (y1 - y0) - 12);
+    },
+  }));
+
+  const onClick = (e: React.MouseEvent) => {
+    const a = (e.target as Element).closest("a");
+    if (!a) return;
+    e.preventDefault();
+    const href = a.getAttribute("href") ?? "";
+    if (href.startsWith("#")) {
+      const id = decode(href.slice(1));
+      body.current?.querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start" });
+      return;
+    }
+    if (/^(https?:|mailto:)/i.test(href)) {
+      call("open_url", { url: href }).catch((err) => propsRef.current.onError(String(err)));
+      return;
+    }
+    if (!href || hasScheme(href)) return;
+    const target = resolveIn(path, decode(href.split("#")[0]));
+    if (target) propsRef.current.onOpen(target);
+  };
+
+  const svg = kind === "svg" ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}` : null;
+
+  return (
+    <div className={`ed-preview${pal.dark ? " dark" : ""}`} ref={scroller} tabIndex={-1}>
+      {svg ? (
+        <div className="ed-image">
+          <img src={svg} alt={path} />
+        </div>
+      ) : (
+        <div className="md-body" ref={body} onClick={onClick} onAuxClick={(e) => e.preventDefault()} />
+      )}
+    </div>
+  );
+});

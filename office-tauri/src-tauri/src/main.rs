@@ -205,6 +205,25 @@ async fn read_file(root: String, path: String) -> Result<files::Opened, String> 
     blocking(move || files::read(&root, &path)).await
 }
 
+/// 그림 파일 바이트 (JSON 배열이 아니라 ArrayBuffer로 건넨다)
+#[tauri::command]
+async fn read_bytes(root: String, path: String) -> Result<tauri::ipc::Response, String> {
+    blocking(move || files::read_bytes(&root, &path)).await.map(tauri::ipc::Response::new)
+}
+
+/// 마크다운 미리보기의 바깥 링크를 기본 브라우저(메일 앱)로 연다. 웹·메일 주소만 받는다.
+#[tauri::command]
+async fn open_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:")) {
+        return Err("웹 주소만 열 수 있어요".into());
+    }
+    blocking(move || {
+        let status = std::process::Command::new("open").arg(&url).status().map_err(|e| e.to_string())?;
+        if status.success() { Ok(()) } else { Err(format!("열지 못했어요: {url}")) }
+    })
+    .await
+}
+
 #[tauri::command]
 async fn write_file(root: String, path: String, text: String, expected: Option<u64>) -> Result<u64, String> {
     blocking(move || files::write(&root, &path, &text, expected)).await
@@ -480,6 +499,8 @@ fn main() {
             term_close,
             list_files,
             read_file,
+            read_bytes,
+            open_url,
             write_file,
             head_text,
             project_roots,

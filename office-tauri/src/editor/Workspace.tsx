@@ -1,13 +1,14 @@
 // 가운데 편집기: CodeMirror 하나에 파일 탭마다 상태를 갈아 끼운다. 탭 줄과 파일 목록은 App이 그린다.
 // 에이전트가 같은 파일을 고칠 수 있다: 디스크가 바뀌면 수정이 없을 때는 조용히 다시 읽고, 있으면 고르게 한다.
 // 커밋을 가리키는 탭(rev)은 그 커밋에서 바뀐 부분을 읽기만 한다.
+// 그림 파일은 그림으로 보여 주고, 마크다운·SVG는 미리보기(통째로 또는 편집기 옆에)를 켤 수 있다.
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { call, listenTo } from "../bridge";
-import { Diff, Minus, Palette, Plus, Wrap } from "../icons";
+import { Columns, Diff, Eye, Minus, Palette, Plus, Wrap } from "../icons";
 import type { Diagnostics, FileFlags, LspStatus, Opened, OpenRequest, Problem } from "../types";
 import {
   actions,
@@ -26,6 +27,7 @@ import {
 } from "./extensions";
 import { openFind } from "./find";
 import { languageFor, mayHaveServer } from "./languages";
+import Preview, { forgetPicture, imageType, picture, previewKind, type PreviewHandle } from "./Preview";
 import { FOLLOW, palette, PALETTES, themeExtension } from "./themes";
 
 type TabData = {
@@ -43,7 +45,16 @@ type TabData = {
   diff: boolean;
   problems: Problem[];
   lang: string;
+  /** 그림 파일이면 Blob 주소와 크기 (편집기 대신 그림을 보여 준다) */
+  image?: { url: string; bytes: number; size?: [number, number] };
+  /** 마크다운·SVG: 글만, 미리보기만, 나란히 */
+  mode: ViewMode;
 };
+
+type ViewMode = "code" | "preview" | "split";
+/** 미리보기가 있는 파일의 마지막 보기 (종류마다 기억한다) */
+const MODE_KEY = { markdown: "ggl.mdView", svg: "ggl.svgView" } as const;
+const MODE_DEFAULT = { markdown: "code", svg: "preview" } as const;
 
 export type WorkspaceHandle = {
   /** 탭을 닫는다. 저장 안 한 수정이 있으면 먼저 묻는다. */
@@ -66,6 +77,8 @@ type Props = {
   onShow: (key: string) => void;
   onSaved: (root: string) => void;
   onQuickOpen: () => void;
+  /** 마크다운 미리보기에서 같은 저장소의 다른 파일 링크를 눌렀다 */
+  onOpenFile: (root: string, path: string) => void;
 };
 
 function load<T>(key: string, fallback: T): T {
@@ -86,6 +99,15 @@ function store(key: string, value: unknown) {
 }
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+/** 미리보기가 있는 파일을 처음 열 때의 보기. 개발 빌드의 미리보기 주소 `md=preview|split`이 먼저다. */
+function firstMode(path: string): ViewMode {
+  const kind = previewKind(path);
+  if (!kind) return "code";
+  const want = import.meta.env.DEV ? new URLSearchParams(location.search).get("md") : null;
+  if (want === "preview" || want === "split" || want === "code") return want;
+  return load<ViewMode>(MODE_KEY[kind], MODE_DEFAULT[kind]);
+}
+const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`);
 const lines = (text: string) => Text.of(text.split(/\r\n?|\n/));
 
 /** 앞뒤가 같은 부분은 두고 가운데만 바꾼다 (커서와 스크롤이 덜 튄다) */
@@ -157,6 +179,10 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   const [asking, setAsking] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Set<string>>(new Set());
   const [, redraw] = useState(0);
+  /** 미리보기에 넘기는 글 (나란히 볼 때 칠 때마다 조금 모아서 바꾼다) */
+  const [previewText, setPreviewText] = useState("");
+  const previewTimer = useRef<number>();
+  const preview = useRef<PreviewHandle>(null);
 
   const pal = palette(themeId, appDark);
 
@@ -236,10 +262,11 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       const find = import.meta.env.DEV ? new URLSearchParams(location.search).get("find") : null;
       if (find) window.setTimeout(() => openFind(v, ...(find.split("|") as [string, string?])), 100);
       cursorSink.current?.(v.state);
+      if (t.mode !== "code") setPreviewText(v.state.sliceDoc());
     }
     window.requestAnimationFrame(() => {
       v.requestMeasure();
-      v.focus();
+      if (t.mode === "code" || t.mode === "split") v.focus();
     });
   };
 
@@ -258,6 +285,58 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     redraw((n) => n + 1);
   };
 
+  /** 미리보기 켜고 끄기. 같은 단추를 다시 누르면 글로 돌아간다. */
+  const setMode = (want: ViewMode) => {
+    const key = activeRef.current;
+    const t = key && data.current.get(key);
+    const v = view.current;
+    const kind = t && previewKind(t.path);
+    if (!t || !v || !kind) return;
+    t.mode = t.mode === want ? "code" : want;
+    store(MODE_KEY[kind], t.mode);
+    if (t.mode !== "code") setPreviewText(v.state.sliceDoc());
+    redraw((n) => n + 1);
+    window.requestAnimationFrame(() => {
+      v.requestMeasure();
+      if (t.mode !== "preview") v.focus();
+    });
+  };
+
+  /** 그림 탭: 편집기 대신 그림. 디스크에서 바뀌면 다시 읽는다. */
+  const openImage = async (key: string, root: string, path: string, abs: string) => {
+    const pic = await picture(root, path);
+    const state = createState({
+      doc: "",
+      file: { root, path, abs },
+      language: [],
+      theme: themeExtension(pal),
+      font,
+      wrap,
+      readOnly: true,
+      server: false,
+      head: null,
+      diff: false,
+    });
+    data.current.set(key, {
+      key,
+      root,
+      path,
+      abs,
+      state,
+      saved: state.doc,
+      mtime: 0,
+      readonly: true,
+      diff: false,
+      problems: [],
+      lang: `그림 ${path.slice(path.lastIndexOf(".") + 1).toUpperCase()}`,
+      image: pic,
+      mode: "code",
+    });
+    setFlags(key, { dirty: false, conflict: false });
+    if (wanted.current === key) activate(key);
+    watch();
+  };
+
   const open = async (req: OpenRequest) => {
     const { key, root, path, rev } = req;
     const diff = req.diff ?? false;
@@ -273,6 +352,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     opening.current.add(key);
     const abs = `${root}/${path}`;
     try {
+      if (!rev && imageType(path)) return await openImage(key, root, path, abs);
       let opened: Opened;
       let headText: string | null;
       if (rev) {
@@ -318,6 +398,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
         diff: diff && head !== null,
         problems: [],
         lang: lang?.name ?? "글자",
+        mode: firstMode(path),
       });
       setFlags(key, { dirty: false, conflict: false });
       if (wanted.current === key) activate(key);
@@ -373,6 +454,12 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   const reload = async (key: string, force: boolean) => {
     const t = data.current.get(key);
     if (!t || t.rev) return;
+    if (t.image) {
+      forgetPicture(t.root, t.path);
+      t.image = await picture(t.root, t.path).catch(() => t.image);
+      redraw((n) => n + 1);
+      return;
+    }
     let opened: Opened;
     try {
       opened = await call<Opened>("read_file", { root: t.root, path: t.path });
@@ -412,6 +499,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     }
     setAsking(null);
     data.current.delete(t.key);
+    if (t.image) forgetPicture(t.root, t.path);
     flags.current.delete(t.key);
     const stillOpen = [...data.current.values()].some((x) => x.abs === t.abs && !x.rev);
     if (!t.rev && !stillOpen) {
@@ -452,6 +540,10 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       cursorSink.current?.(state);
       if (!docChanged) return;
       setFlags(t.key, { dirty: !state.doc.eq(t.saved) });
+      if (t.mode !== "code") {
+        window.clearTimeout(previewTimer.current);
+        previewTimer.current = window.setTimeout(() => setPreviewText(t.state.sliceDoc()), 150);
+      }
       if (serverFiles.has(t.abs) && !t.rev) {
         window.clearTimeout(syncTimer.current);
         syncTimer.current = window.setTimeout(() => {
@@ -512,7 +604,38 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     return () => window.clearTimeout(timer);
   }, [servers]);
 
+  // ⇧⌘V: 미리보기 켜고 끄기 (미리보기만 보일 때는 편집기에 포커스가 없어서 창에서 듣는다)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || !e.shiftKey || e.ctrlKey || e.altKey || e.code !== "KeyV") return;
+      const t = activeRef.current && active === activeRef.current ? data.current.get(activeRef.current) : undefined;
+      if (!t || !previewKind(t.path)) return;
+      e.preventDefault();
+      setMode("preview");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const t = shown && active === shown ? data.current.get(shown) : undefined;
+  const kind = t && !t.image ? previewKind(t.path) : null;
+  const mode: ViewMode = kind ? t!.mode : "code";
+
+  // 나란히 볼 때 미리보기가 편집기 스크롤을 따라간다
+  useEffect(() => {
+    const v = view.current;
+    if (mode !== "split" || kind !== "markdown" || !v) return;
+    const follow = () => {
+      const top = v.scrollDOM.scrollTop;
+      const block = v.lineBlockAtHeight(top);
+      const line = v.state.doc.lineAt(block.from).number - 1 + Math.max(0, Math.min(1, (top - block.top) / Math.max(1, block.height)));
+      preview.current?.syncTo(line, top > 0 && top + v.scrollDOM.clientHeight >= v.scrollDOM.scrollHeight - 2);
+    };
+    v.scrollDOM.addEventListener("scroll", follow, { passive: true });
+    follow();
+    return () => v.scrollDOM.removeEventListener("scroll", follow);
+  }, [mode, kind, shown, previewText]);
+
   const liveView = t && view.current ? view.current.state : null;
   const chunks = liveView ? changedChunks(liveView) : 0;
   const errors = t?.problems.filter((p) => p.severity === 1).length ?? 0;
@@ -520,6 +643,8 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   const server = t ? servers.find((s) => s.root === t.root && t.path.endsWith(s.lang === "dart" ? ".dart" : ".rs")) : null;
   const helper = !t
     ? ""
+    : t.image
+      ? [t.image.size && `${t.image.size[0]}×${t.image.size[1]}`, kb(t.image.bytes)].filter(Boolean).join(" · ")
     : t.rev
       ? "커밋 보기 · 읽기만"
       : !mayHaveServer(t.path)
@@ -554,8 +679,8 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
               {warnings > 0 && <b className="w">경고 {warnings}</b>}
             </span>
           )}
-          <Cursor sink={cursorSink} view={view} />
-          <span>{t.state.lineBreak === "\r\n" ? "CRLF" : "LF"}</span>
+          {!t.image && <Cursor sink={cursorSink} view={view} />}
+          {!t.image && <span>{t.state.lineBreak === "\r\n" ? "CRLF" : "LF"}</span>}
           <label className="sb-theme" title="편집기 테마">
             <Palette size={13} />
             <select value={themeId} onChange={(e) => setThemeId(e.target.value)} aria-label="편집기 테마">
@@ -590,9 +715,33 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
               <span key={i}>{c}</span>
             ))}
             {t.rev && <em>커밋 {t.rev.slice(0, 7)} · 읽기만</em>}
-            {!t.rev && t.readonly && <em>읽기만</em>}
+            {!t.rev && !t.image && t.readonly && <em>읽기만</em>}
           </div>
-          {headOf(view.current!.state) && (chunks > 0 || t.diff) && (
+          {kind && (
+            <>
+              <button
+                type="button"
+                className={`ed-btn${mode === "split" ? " on" : ""}`}
+                onClick={() => setMode("split")}
+                title={mode === "split" ? "미리보기 닫기" : "옆에 미리보기"}
+                aria-label="옆에 미리보기"
+                aria-pressed={mode === "split"}
+              >
+                <Columns size={15} />
+              </button>
+              <button
+                type="button"
+                className={`ed-btn${mode === "preview" ? " on" : ""}`}
+                onClick={() => setMode("preview")}
+                title={mode === "preview" ? "글로 보기 (⇧⌘V)" : "미리보기 (⇧⌘V)"}
+                aria-label="미리보기"
+                aria-pressed={mode === "preview"}
+              >
+                <Eye size={15} />
+              </button>
+            </>
+          )}
+          {mode !== "preview" && !t.image && headOf(view.current!.state) && (chunks > 0 || t.diff) && (
             <button
               type="button"
               className={`ed-btn${t.diff ? " on" : ""}`}
@@ -605,16 +754,18 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
               {chunks > 0 && <b>{chunks}</b>}
             </button>
           )}
-          <button
-            type="button"
-            className={`ed-btn${wrap ? " on" : ""}`}
-            onClick={() => setWrap((w) => !w)}
-            title="긴 줄 접기 (⌥Z)"
-            aria-label="긴 줄 접기"
-            aria-pressed={wrap}
-          >
-            <Wrap size={15} />
-          </button>
+          {mode !== "preview" && !t.image && (
+            <button
+              type="button"
+              className={`ed-btn${wrap ? " on" : ""}`}
+              onClick={() => setWrap((w) => !w)}
+              title="긴 줄 접기 (⌥Z)"
+              aria-label="긴 줄 접기"
+              aria-pressed={wrap}
+            >
+              <Wrap size={15} />
+            </button>
+          )}
         </div>
       )}
 
@@ -650,7 +801,36 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
         </div>
       )}
 
-      <div className="ed-view" ref={host} hidden={!t} />
+      <div className={`ed-body ${mode}`}>
+        <div className="ed-view" ref={host} hidden={!t || !!t.image || mode === "preview"} />
+        {t?.image && (
+          <div className="ed-image">
+            <img
+              src={t.image.url}
+              alt={base(t.path)}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (t.image && !t.image.size) {
+                  t.image.size = [img.naturalWidth, img.naturalHeight];
+                  redraw((n) => n + 1);
+                }
+              }}
+            />
+          </div>
+        )}
+        {t && kind && mode !== "code" && (
+          <Preview
+            ref={preview}
+            kind={kind}
+            text={previewText}
+            root={t.root}
+            path={t.path}
+            pal={pal}
+            onOpen={(path) => propsRef.current.onOpenFile(t.root, path)}
+            onError={flash}
+          />
+        )}
+      </div>
       {notice && <div className="toast">{notice}</div>}
       {status}
     </section>

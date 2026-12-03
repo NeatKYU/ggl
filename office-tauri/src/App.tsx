@@ -687,6 +687,7 @@ export default function App() {
                   onShow={setActive}
                   onSaved={() => setStamp((n) => n + 1)}
                   onQuickOpen={openQuick}
+                  onOpenFile={(root, path) => openFile({ root, path })}
                 />
               </Suspense>
             </div>

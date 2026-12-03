@@ -54,7 +54,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 겹친 종이(그대로), 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표 | `office-tauri/src/icons.tsx` |
 | 색과 모양 (밝은·어두운 테마 토큰은 맨 위) | `office-tauri/src/app.css` |
 | 브라우저 미리보기용 가짜 데이터 | `office-tauri/src/mock.ts` (개발 빌드에만 들어감) |
-| 편집기 (CodeMirror, 저장, 디스크가 바뀌었을 때, 커밋 보기 탭) | `office-tauri/src/editor/Workspace.tsx` |
+| 편집기 (CodeMirror, 저장, 디스크가 바뀌었을 때, 커밋 보기 탭, 그림 파일 탭, 미리보기 단추·⇧⌘V) | `office-tauri/src/editor/Workspace.tsx` |
+| 마크다운·SVG 미리보기 (marked → DOMPurify로 스크립트·이벤트 속성 걷기, 블록마다 원본 줄을 달아 나란히 볼 때 편집기 스크롤 따라가기, 코드 블록은 편집기 문법 색, 저장소 안 그림, 링크: #제목·저장소 안 파일·웹은 기본 브라우저) | `office-tauri/src/editor/Preview.tsx`, 그림 바이트 `read_bytes`·바깥 링크 `open_url`은 `main.rs` |
 | 편집기 키, 바뀐 줄 표시, 자동완성 | `office-tauri/src/editor/extensions.ts` |
 | 찾기·바꾸기 창 (⌘F, ⌥⌘F): VS Code처럼 오른쪽 위, `3/12` 개수, Aa·ab·.* 토글, 모든 결과 강조 | `office-tauri/src/editor/find.ts` |
 | 편집기 테마, 언어별 색칠 (확장자 → 파일 이름(Dockerfile, .gitignore, Cargo.lock …) → 첫 줄 #! 순서, .bak·.example 같은 꼬리는 떼고 본다) | `office-tauri/src/editor/themes.ts`, `office-tauri/src/editor/languages.ts` |
@@ -78,7 +79,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   "http://localhost:1420/?pick=w1:p1&theme=dark"`.
   주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `map=1`(에이전트 지도), `view=agents|files`,
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
-  `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `theme=light|dark`,
+  `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
   `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다).
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/ggl office.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
@@ -97,6 +98,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   - `wheel`: 트랙패드처럼 작은 휠 이벤트 60번(240px)을 보내고 herdr로 나간 휠 신호 수를 센다
   - `newtab`: 탭 줄 + → 새 터미널을 눌러 셸 화면이 오는지 본다. `which=claude|codex`면 새 Claude·Codex (herdr에 진짜 탭이 생기니 시험 뒤 닫는다).
     `bypass=1`은 이번 실행에만 권한 건너뛰기를 켜고 (설정에 남기지 않는다), `exit=1`은 `/exit`로 에이전트를 끄고 머리가 "터미널"이 되는지, 셸에 친 글이 나오는지 본다
+  - `preview`: 연 마크다운(`root=&edit=`)을 미리보기로 바꿔 블록·코드 색 조각·그림(Blob으로 읽혔는지)·걸러진 스크립트를 세고,
+    ⇧⌘V로 글↔미리보기를 오간 뒤 첫 그림 링크를 눌러 그림 탭이 뜨는지 본다
   - `count`: 켠 뒤 14초부터 30초 동안 흐르는 점선을 실제로 민 장면 수 (CPU를 잴 때 정말 움직였는지 확인).
     `fps=<N>`으로 움직임 횟수를 바꿔 잴 수 있다. 창이 가려지면 WebKit이 그리지 않으니 ggl을 맨 앞에 두고 잰다.
 - 대화창 글자 입력은 xterm에 맡기지 않는다 (`AgentTerminal.tsx`의 `handleTextInput`). 이 WebKit에서 macOS 한글 입력기는
@@ -146,6 +149,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   초당 8번 +0~1%, 15번 +2.5%, 30번 +7%, 60번(실제 50번) +9%. 대부분 WebContent와 앱(레이어 반영) 몫.
 - 2026-12-02 프로젝트 추가·찾기 창·실행 옵션을 넣은 뒤: 앱 바이너리 5.14MB (+49KB). 폴더 고르기 창은 tauri-plugin-dialog 대신
   Tauri가 이미 쓰는 objc2-app-kit의 NSOpenPanel을 직접 불러서 (dialog 플러그인은 fs 플러그인까지 딸려 온다) 거의 늘지 않았다.
+- 2026-12-03 마크다운 미리보기와 언어·그림 보기를 넣은 뒤: 앱 바이너리 5.24MB (+약 100KB). 대부분 marked와 DOMPurify(줄여서 약 60KB)이고,
+  marked·DOMPurify는 편집기 묶음(처음 파일을 열 때 불러옴)에, 언어 꾸러미는 그 언어 파일을 처음 열 때 불러와서 앱 첫 화면은 그대로다.
 
 ## 규칙
 

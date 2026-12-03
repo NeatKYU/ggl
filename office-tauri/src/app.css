@@ -376,8 +376,55 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
   background: var(--ask-soft); color: var(--ask); font-size: 12.5px; font-weight: 600;
 }
 .ed-banner button { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12px; cursor: pointer; }
-.ed-view { flex: 1; min-height: 0; }
+.ed-body { flex: 1; min-height: 0; display: flex; }
+.ed-view { flex: 1; min-width: 0; min-height: 0; }
 .ed-view[hidden] { display: none; }
+/* 그림 보기 (그림 파일, SVG 미리보기): 투명한 곳은 바둑판 */
+.ed-image {
+  flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box;
+  --chk: color-mix(in srgb, var(--ed-fg) 7%, transparent);
+  background: conic-gradient(var(--chk) 25%, transparent 0 50%, var(--chk) 0 75%, transparent 0) 0 0 / 16px 16px, var(--ed-bg);
+}
+.ed-image img { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* 마크다운 미리보기 */
+.ed-preview { flex: 1; min-width: 0; overflow: auto; background: var(--ed-bg); color: var(--ed-fg); outline: none; display: flex; flex-direction: column; }
+.ed-body.split .ed-preview { border-left: 1px solid var(--ed-line); }
+.md-body {
+  --md-link: #2f72d6; --md-soft: color-mix(in srgb, var(--ed-fg) 7%, transparent); --md-muted: color-mix(in srgb, var(--ed-fg) 62%, transparent);
+  width: 100%; max-width: 860px; margin: 0 auto; padding: 26px 40px 80px; box-sizing: border-box;
+  font: 14.5px/1.7 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; word-wrap: break-word;
+}
+.ed-dark .md-body { --md-link: #6aa8f7; }
+.md-body > :first-child, .md-body > :first-child > :first-child { margin-top: 0; }
+.md-body h1, .md-body h2, .md-body h3, .md-body h4, .md-body h5, .md-body h6 { margin: 1.5em 0 0.6em; line-height: 1.3; font-weight: 700; }
+.md-body h1 { font-size: 1.9em; padding-bottom: 0.3em; border-bottom: 1px solid var(--ed-line); }
+.md-body h2 { font-size: 1.45em; padding-bottom: 0.3em; border-bottom: 1px solid var(--ed-line); }
+.md-body h3 { font-size: 1.2em; }
+.md-body h4 { font-size: 1.05em; }
+.md-body h5, .md-body h6 { font-size: 0.95em; color: var(--md-muted); }
+.md-body p, .md-body ul, .md-body ol, .md-body blockquote, .md-body pre, .md-body table, .md-body details { margin: 0 0 14px; }
+.md-body a { color: var(--md-link); text-decoration: none; cursor: pointer; }
+.md-body a:hover { text-decoration: underline; }
+.md-body ul, .md-body ol { padding-left: 1.7em; }
+.md-body li + li, .md-body li > ul, .md-body li > ol { margin-top: 3px; }
+.md-body li > ul, .md-body li > ol { margin-bottom: 0; }
+.md-body li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.35em; }
+.md-body li > input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; }
+.md-body code, .md-body kbd { font: 0.87em/1.5 "SF Mono", ui-monospace, Menlo, monospace; }
+.md-body :not(pre) > code { padding: 0.15em 0.38em; border-radius: 5px; background: var(--md-soft); }
+.md-body kbd { padding: 0.1em 0.4em; border: 1px solid var(--ed-line); border-bottom-width: 2px; border-radius: 5px; background: var(--md-soft); }
+.md-body pre { padding: 12px 14px; border: 1px solid var(--ed-line); border-radius: 8px; background: var(--md-soft); overflow: auto; line-height: 1.55; }
+.md-body pre code { font-size: 12.5px; white-space: pre; }
+.md-body blockquote { padding: 0 0 0 14px; border-left: 3px solid var(--ed-line); color: var(--md-muted); }
+.md-body blockquote > :last-child { margin-bottom: 0; }
+.md-body table { border-collapse: collapse; display: block; max-width: 100%; overflow: auto; font-size: 13.5px; }
+.md-body th, .md-body td { padding: 6px 12px; border: 1px solid var(--ed-line); }
+.md-body th { background: var(--md-soft); font-weight: 600; }
+.md-body th:not([align]) { text-align: left; }
+.md-body hr { height: 1px; margin: 24px 0; border: 0; background: var(--ed-line); }
+.md-body img { max-width: 100%; }
+.md-body img.md-missing { min-width: 48px; min-height: 24px; outline: 1px dashed var(--ed-line); }
+.md-body summary { cursor: pointer; }
 .ed-view .cm-editor { height: 100%; }
 .ed-view .cm-editor.cm-focused { outline: none; }
 .ed-view .cm-gutters { padding-left: 6px; }

@@ -69,6 +69,19 @@ pub fn read(root: &str, path: &str) -> Result<Opened, String> {
     })
 }
 
+/// 이보다 큰 그림은 보여 주지 않는다
+const MAX_IMAGE: u64 = 30 * 1024 * 1024;
+
+/// 그림 보기·마크다운 미리보기용 날 바이트
+pub fn read_bytes(root: &str, path: &str) -> Result<Vec<u8>, String> {
+    let full = resolve(root, path)?;
+    let meta = std::fs::metadata(&full).map_err(|_| "파일이 없어요".to_string())?;
+    if meta.len() > MAX_IMAGE {
+        return Err(format!("{}MB가 넘는 그림은 열지 않아요", MAX_IMAGE / 1024 / 1024));
+    }
+    std::fs::read(&full).map_err(|e| e.to_string())
+}
+
 /// 저장한다. `expected`(연 때의 시각)와 디스크 시각이 다르면 덮어쓰지 않고 `changed`로 알린다.
 /// 덮어쓰기를 고른 경우에만 `expected`를 비워서 부른다.
 pub fn write(root: &str, path: &str, text: &str, expected: Option<u64>) -> Result<u64, String> {

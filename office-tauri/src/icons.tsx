@@ -244,6 +244,14 @@ export const Diff = (p: Props) => (
   </Svg>
 );
 
+/** 편집기 옆에 미리보기 (나란히) */
+export const Columns = (p: Props) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <path d="M12 4v16M6.5 9h2.5M6.5 12.5h2.5M15 9h2.5M15 12.5h2.5" />
+  </Svg>
+);
+
 /** 긴 줄 접기 */
 export const Wrap = (p: Props) => (
   <Svg {...p}>

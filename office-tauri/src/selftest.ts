@@ -4,6 +4,7 @@
 // - drop: Tauri가 파일을 떨어뜨렸을 때 보내는 알림을 흉내 내서 (창 왼쪽 위 구석, 값 file=<경로>) 입력창에 무엇이 들어갔는지
 // - order: 에이전트 목록에서 첫 줄을 끌어 둘째 줄 뒤에 놓아 보고, 원래 순서로 되돌린다
 // - map: 에이전트 지도를 열고 동그라미·이름표·프로젝트 이름끼리 겹치는 곳이 있는지 센다
+// - preview: 연 마크다운을 미리보기로 바꿔 블록·코드 색·그림을 세고, ⇧⌘V와 그림 링크(그림 탭)를 눌러 본다
 // 결과는 dev_log로 임시 파일에 적는다. 이 파일은 selftest 값을 줄 때만 불러온다.
 import type { Terminal } from "@xterm/xterm";
 import { live as hooks, sentHooks, typed } from "./AgentTerminal";
@@ -351,6 +352,38 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
       const echo = Array.from({ length: term.rows }, (_, y) => b!.getLine(b!.baseY + y)?.translateToString(true).trim() ?? "").filter(Boolean);
       await write(`  셸에 친 글 · 화면 끝 ${JSON.stringify(echo.slice(-2))}`);
     }
+    return;
+  }
+  if (kind === "preview") {
+    // 연 마크다운(root=&edit=)을 미리보기로 바꾸고 블록·코드 색·그림을 센다. ⇧⌘V로 글↔미리보기를 오가고,
+    // 미리보기의 첫 그림 링크를 눌러 그림 탭이 뜨는지 본다 (저장소 안 그림을 read_bytes → Blob으로 읽는 길).
+    const until = performance.now() + 15_000;
+    while (!document.querySelector(".ed-bar") && performance.now() < until) await sleep(200);
+    const shift = () => window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyV", key: "v", metaKey: true, shiftKey: true, bubbles: true }));
+    if (!document.querySelector(".ed-preview")) document.querySelector<HTMLElement>('.ed-bar button[aria-label="미리보기"]')?.click();
+    await sleep(2500);
+    const body = document.querySelector(".md-body");
+    const imgs = [...(body?.querySelectorAll("img") ?? [])].map((i) => `${i.naturalWidth}×${i.naturalHeight}${i.src.startsWith("blob:") ? " blob" : ""}`);
+    await write(
+      `  미리보기 · 블록 ${body?.querySelectorAll("[data-line]").length ?? "없음"} · 코드 색 조각 ${body?.querySelectorAll("pre code span").length ?? 0}` +
+        ` · 그림 ${JSON.stringify(imgs)} · 못 읽은 그림 ${body?.querySelectorAll(".md-missing").length ?? 0}` +
+        ` · 스크립트 ${body?.querySelectorAll("script").length ?? 0} · 바탕 ${getComputedStyle(document.body).backgroundColor}`,
+    );
+    shift();
+    await sleep(800);
+    const code = !document.querySelector(".ed-preview") && !document.querySelector<HTMLElement>(".ed-view")?.hidden;
+    shift();
+    await sleep(1500);
+    await write(`  ⇧⌘V · 글로 ${code ? "바뀜" : "안 바뀜"} · 다시 미리보기 ${document.querySelector(".md-body") ? "됨" : "안 됨"}`);
+    const link = [...document.querySelectorAll<HTMLAnchorElement>(".md-body a")].find((a) => /\.(png|jpe?g|gif|webp)$/i.test(a.getAttribute("href") ?? ""));
+    if (!link) return write("  그림 링크 없음");
+    link.click();
+    await sleep(2500);
+    const pic = document.querySelector<HTMLImageElement>(".ed-image img");
+    await write(
+      `  링크 → 탭: ${document.querySelector(".tab.on .tab-name")?.textContent ?? "없음"} · 그림 ${pic ? `${pic.naturalWidth}×${pic.naturalHeight}` : "없음"}` +
+        ` · 상태 줄 ${document.querySelector(".statusbar, .sb")?.textContent?.replace(/\s+/g, " ").slice(-80) ?? ""}`,
+    );
     return;
   }
   if (kind === "switch") {
