@@ -73,7 +73,6 @@ export function Splitter(p: Props) {
       tabIndex={0}
       aria-orientation={p.dir === "x" ? "vertical" : "horizontal"}
       aria-label={p.label}
-      title={`${p.label}: 끌어서 크기 바꾸기 · 두 번 누르면 처음 크기`}
       className={`split split-${p.dir}${on ? " on" : ""} ${p.className ?? ""}`}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
