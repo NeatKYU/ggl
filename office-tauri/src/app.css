@@ -58,36 +58,38 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #111214;
-  --surface: #1b1c20;
-  --surface-2: #222429;
-  --hover: #26282e;
-  --line: #2c2f35;
-  --line-2: #3a3e46;
+  /* 바탕 계열은 2026-12-03에 「너무 어둡다」고 해서 OKLab 밝기를 0.07 올렸다 (색조·채도는 그대로).
+     대화창(AgentTerminal.tsx의 DARK)과 편집기 「ggl 어둡게」(editor/themes.ts)도 같이 맞춘다 */
+  --bg: #212224;
+  --surface: #2c2d31;
+  --surface-2: #33353b;
+  --hover: #373a40;
+  --line: #3e4147;
+  --line-2: #4d5159;
   --text: #edebe7;
   --text-2: #bdb8b0;
-  --muted: #8b877f;
+  --muted: #9c9890;
   --brand: #e48a69;
-  --brand-soft: #3b2922;
+  --brand-soft: #47342d;
   --ask: #f2b55f;
-  --ask-soft: #3a2d1a;
+  --ask-soft: #4d3f2b;
   --report: #8db4ff;
-  --report-soft: #1d2940;
+  --report-soft: #2e3b53;
   --work: #6dd49b;
-  --work-soft: #1b3226;
+  --work-soft: #2d4438;
   /* 에이전트 상태: herdr와 같은 색 (catppuccin mocha) */
   --st-work: #f9e2af;
   --st-work-ink: #f9e2af;
-  --st-work-soft: #3b3423;
+  --st-work-soft: #4e4635;
   --st-ask: #f38ba8;
   --st-ask-ink: #f38ba8;
-  --st-ask-soft: #3d2530;
+  --st-ask-soft: #503742;
   --st-done: #94e2d5;
   --st-done-ink: #94e2d5;
-  --st-done-soft: #1f3834;
+  --st-done-soft: #314b46;
   --st-idle: #7f849c;
   --st-idle-ink: #a6adc8;
-  --st-idle-soft: #2a2c33;
+  --st-idle-soft: #3c3e45;
   --st-unknown: #6c7086;
   --shell: #b4a0ff;
   --web: #5fd0de;
@@ -96,7 +98,7 @@
   --add: #8fdcaa;
   --del: #f3a7a7;
   --tag: #f2d36b;
-  --tag-soft: #3a331a;
+  --tag-soft: #4d452c;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.28);
   --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.4);
   --dots: rgba(255, 255, 255, 0.07);

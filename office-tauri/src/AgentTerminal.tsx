@@ -37,12 +37,12 @@ const LIGHT: ITheme = {
 };
 
 const DARK: ITheme = {
-  background: "#1b1c20",
+  background: "#2c2d31",
   foreground: "#cdd6f4",
   cursor: "#e48a69",
-  cursorAccent: "#1b1c20",
+  cursorAccent: "#2c2d31",
   selectionBackground: "#e48a6940",
-  black: "#45475a",
+  black: "#585a6e",
   red: "#f38ba8",
   green: "#a6e3a1",
   yellow: "#f9e2af",
@@ -50,7 +50,7 @@ const DARK: ITheme = {
   magenta: "#f5c2e7",
   cyan: "#94e2d5",
   white: "#bac2de",
-  brightBlack: "#585b70",
+  brightBlack: "#6c6f85",
   brightRed: "#f38ba8",
   brightGreen: "#a6e3a1",
   brightYellow: "#f9e2af",

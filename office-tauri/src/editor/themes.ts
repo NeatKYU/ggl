@@ -49,9 +49,9 @@ export const PALETTES: Palette[] = [
   },
   {
     id: "ggl-dark", name: "ggl 어둡게", dark: true,
-    bg: "#1a1b1f", chrome: "#16171a", fg: "#e7e4de", gutter: "#5c5852", gutterActive: "#b9b4ab",
-    line: "#222329", selection: "rgba(228, 138, 105, 0.34)", cursor: "#e48a69", match: "rgba(242, 195, 107, 0.18)",
-    keyword: "#f0997b", string: "#a8d08d", number: "#f2c36b", comment: "#7a756d", fn: "#8fb8ff", type: "#d2a8ff",
+    bg: "#2b2c30", chrome: "#26272b", fg: "#e7e4de", gutter: "#6a6660", gutterActive: "#b9b4ab",
+    line: "#33343b", selection: "rgba(228, 138, 105, 0.34)", cursor: "#e48a69", match: "rgba(242, 195, 107, 0.18)",
+    keyword: "#f0997b", string: "#a8d08d", number: "#f2c36b", comment: "#8a857d", fn: "#8fb8ff", type: "#d2a8ff",
     variable: "#e7e4de", property: "#87c7d9", tag: "#f0997b", attribute: "#e6c07b", constant: "#f2c36b",
     operator: "#b9b4ab", meta: "#e6c07b", italicComments: true,
   },
