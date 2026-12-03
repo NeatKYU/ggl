@@ -738,17 +738,6 @@ export default function App() {
               agentRoots={roots}
               onAddProject={() => addProject(setRoot)}
               onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
-              agents={agents}
-              sleepers={office.sleepers}
-              onOpen={(id) => openAgent(id, true)}
-              onFocus={(p) => call("focus", { pane: p }).catch((e) => say(String(e)))}
-              onSleep={sleep}
-              onEnd={end}
-              onWake={wake}
-              onForget={(session) => call("forget_sleeper", { session }).catch((e) => say(String(e)))}
-              leaving={leaving}
-              ending={ending}
-              waking={waking}
             />
           )}
           {activeTab?.kind === "map" && (

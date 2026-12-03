@@ -41,7 +41,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 에이전트 동그라미 (안쪽 = 종류 공식 아이콘, 링 색 = 상태, 일하면 호가 돈다, 나 필요면 빛이 퍼진다) | `office-tauri/src/agentNode.tsx`, 아이콘은 `brandIcons.tsx` (lobe-icons, MIT) |
 | 에이전트 탭 (머리, 그래프 켜고 끄기, 대화창). 그래프는 나 ─ 에이전트 ─ 오른쪽 줄(도우미, 코드·터미널·웹·도구), 주고받는 선은 점선이 흐른다. 에이전트가 끝나 목록에서 빠져도 탭은 그 창의 터미널을 계속 보여 준다 (머리에 "터미널") | `office-tauri/src/AgentGraph.tsx` |
 | 에이전트 지도 (⌃⇧A): 프로젝트마다 테두리 친 칸, 모든 것은 칸 안에서. 칸 왼쪽 아래 저장소 동그라미 → 이름표 아래 가로줄 → 에이전트로 곧게 올라가는 선 (일하면 점선이 흐른다), 동그라미 위 말풍선에 하는 일. 끌어서 움직이기, ⌘+휠·오므리기·단추로 확대. 칸은 여러 너비로 놓아 보고 화면에 가장 크게 들어가는 배치를 고른다 | `office-tauri/src/AgentsMap.tsx` |
-| 설정 탭 (⌘,, 아이콘 줄 톱니): 테마, 움직임(켜기·초당 횟수), 그래프, herdr 봤음 알리기, 목록 순서 초기화, 프로젝트(더하기·빼기), 에이전트 켜기(Claude·Codex 권한 건너뛰기 스위치, 추가 옵션, 칠 명령 미리보기), 에이전트 세션(켜진 에이전트 열기·herdr에서 보기·퇴근·종료, 퇴근 명부 깨우기·지우기), 대화창 글자 크기·휠 줄 수, 편집기 | `office-tauri/src/SettingsView.tsx`, 값은 `settings.ts` (localStorage `ggl.settings`) |
+| 설정 탭 (⌘,, 아이콘 줄 톱니): 테마, 움직임(켜기·초당 횟수), 그래프, herdr 봤음 알리기, 목록 순서 초기화, 프로젝트(더하기·빼기), 에이전트 켜기(Claude·Codex 권한 건너뛰기 스위치, 추가 옵션, 칠 명령 미리보기), 대화창 글자 크기·휠 줄 수, 편집기 | `office-tauri/src/SettingsView.tsx`, 값은 `settings.ts` (localStorage `ggl.settings`) |
 | 탭 줄 + : 새 터미널 (ggl 안에서 그 폴더의 로그인 셸, `term.rs`의 `Target::Shell`), 새 Claude·Codex (herdr `tab.create` + `agent.start`, herdr 화면은 그대로, 설정의 실행 옵션을 붙인다, 못 띄우면 만든 탭을 지운다) | `office-tauri/src/App.tsx`의 `AddMenu`, `herdr.rs`의 `new_tab` |
 | 그래프 공용 부품 (곡선, 곧은 선, 흐르는 점선) | `office-tauri/src/graphParts.tsx` |
 | 움직이는 것 (흐르는 점선, 도는 호, 맥박)을 한꺼번에 옮기는 타이머 하나 | `office-tauri/src/ticker.ts` |

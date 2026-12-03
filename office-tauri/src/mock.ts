@@ -334,7 +334,6 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     dev_query: "",
     term_write: null,
     new_tab: "w1:pN",
-    forget_sleeper: null,
     pick_project: `${HOME}/dev/freezz-farm`,
     seen: null,
     term_resize: null,
