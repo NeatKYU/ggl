@@ -85,10 +85,15 @@ if [[ $DMG == 1 ]]; then
 fi
 
 if [[ $INSTALL == 1 ]]; then
-  mkdir -p ~/Applications ~/.local/bin
-  rm -rf ~/Applications/"$APP"
-  cp -R "dist/$APP" ~/Applications/
+  # Finder의 응용 프로그램·Launchpad에 보이는 /Applications에 둔다 (쓸 수 없으면 ~/Applications). install.sh와 같다.
+  APP_DIR=/Applications
+  [[ -w $APP_DIR ]] || APP_DIR="$HOME/Applications"
+  mkdir -p "$APP_DIR" ~/.local/bin
+  rm -rf "$APP_DIR/$APP"
+  ditto "dist/$APP" "$APP_DIR/$APP"
+  # 예전에 ~/Applications에 깐 것이 있으면 하나만 남긴다
+  [[ $APP_DIR == /Applications && -d ~/Applications/"$APP" ]] && rm -rf ~/Applications/"$APP"
   install -m 755 scripts/ggl-open ~/.local/bin/ggl-open
-  echo "설치: ~/Applications/$APP"
+  echo "설치: $APP_DIR/$APP"
   echo "설치: ~/.local/bin/ggl-open  (터미널에서 'ggl-open .')"
 fi

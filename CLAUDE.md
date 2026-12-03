@@ -125,6 +125,8 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   큰 저장소(Sun-Onboarding)는 한 번에 바뀐 파일 70ms, 깃 그래프 600개 130ms, 파일 목록 40ms가 든다.
   뒤에서 도는 일의 비용: `GGL_COST_REPO=<저장소> cargo test --release measures_background_costs -- --ignored --nocapture`
 - 앱: `cd office-tauri && npx tauri build --bundles app` → `src-tauri/target/release/bundle/macos/ggl office.app`
+- 설치 ("다시 깔아줘"): `cd office-tauri && sh scripts/install-app.sh --open` → 빌드해서 `/Applications/ggl office.app`에 깔고
+  (Finder 응용 프로그램·Launchpad에 보이게), 떠 있던 ggl office를 끄고 새 것을 뒤에서 켠다. 빌드 폴더의 앱은 앱 목록에 안 보인다.
 - 클래스 이름을 상태나 색 이름으로 지을 때는 앞말을 붙인다 (`t-shell`). `.shell` 같은 이름이 다른 규칙과 겹쳐서
   그래프 이름표가 화면 높이만큼 커진 적이 있다 (가짜 데이터에는 안 나오고 실제 앱에서만 나왔다).
 - 움직임은 CSS 애니메이션 말고 `ticker.ts`의 타이머 하나(requestAnimationFrame)로 한꺼번에 옮긴다
@@ -165,7 +167,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 
 - 테스트: `cargo test`
 - 화면 확인: `cargo build --features screenshot` 다음 `GGL_SHOT=out.png ./target/debug/ggl <저장소>`. 옵션은 `src/devshot.rs` 맨 위.
-- 실제 앱: `./bundle.sh --install` (release + LTO, 몇 분 걸림) → `~/Applications/ggl.app`. 떠 있는 ggl은 다시 켜야 새 버전이 된다.
+- 실제 앱: `./bundle.sh --install` (release + LTO, 몇 분 걸림) → `/Applications/ggl.app` (쓸 수 없으면 `~/Applications`). 떠 있는 ggl은 다시 켜야 새 버전이 된다.
 
 ## 성능 기준값
 
