@@ -25,6 +25,23 @@ type Props = {
 
 type Texts = { before: string | null; after: string | null };
 
+/** 바뀐 곳은 밑줄·옆줄 없이 바탕색만 (지운 쪽 빨강, 새 쪽 초록, 바뀐 글자는 진하게). GitHub·VS Code 비교 화면처럼. */
+function diffColors(dark: boolean): Extension {
+  const del = dark ? "rgba(248, 81, 73, 0.16)" : "#ffebe9";
+  const delText = dark ? "rgba(248, 81, 73, 0.42)" : "#ffc2bd";
+  const add = dark ? "rgba(46, 160, 67, 0.16)" : "#e6ffec";
+  const addText = dark ? "rgba(46, 160, 67, 0.45)" : "#acf2bd";
+  const plain = { textDecoration: "none !important" };
+  return EditorView.theme({
+    "&.cm-merge-a .cm-changedLine, .cm-deletedChunk": { backgroundColor: `${del} !important` },
+    "&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine": { backgroundColor: `${add} !important` },
+    "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: `${delText} !important`, borderRadius: "2px" },
+    "&.cm-merge-b .cm-changedText, .cm-inlineChangedLine .cm-changedText": { background: `${addText} !important`, borderRadius: "2px" },
+    ".cm-insertedLine, .cm-deletedLine, .cm-deletedLine del, ins, del": plain,
+    ".cm-collapsedLines": { background: "transparent !important", opacity: 0.75, fontSize: "12px" },
+  });
+}
+
 function load<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
@@ -106,6 +123,7 @@ export default function GitDiff(props: Props) {
         fontTheme(font),
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
+        diffColors(pal.dark),
         // 접힌 부분의 말 (누르면 펼친다)
         EditorState.phrases.of({ "$ unchanged lines": "안 바뀐 $줄 (눌러서 펼치기)", "$ more lines": "$줄 더" }),
       ];
@@ -117,7 +135,7 @@ export default function GitDiff(props: Props) {
           a: { doc: before, extensions: common },
           b: { doc: after, extensions: common },
           parent: el,
-          gutter: true,
+          gutter: false,
           highlightChanges: true,
           collapseUnchanged: collapse,
         });
@@ -130,7 +148,7 @@ export default function GitDiff(props: Props) {
           parent: el,
           state: EditorState.create({
             doc: after,
-            extensions: [common, unifiedMergeView({ original: before, mergeControls: false, gutter: true, collapseUnchanged: collapse })],
+            extensions: [common, unifiedMergeView({ original: before, mergeControls: false, gutter: false, highlightChanges: !oneSided, collapseUnchanged: collapse })],
           }),
         });
         target.current = view;
