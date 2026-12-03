@@ -8,6 +8,7 @@ import { EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { Loading } from "../agents";
+import { FileTypeIcon } from "../fileIcons";
 import { Splitter, useStoredSize } from "../split";
 import { call, listenTo } from "../bridge";
 import { Columns, Diff, Eye, Minus, Palette, Plus, Wrap } from "../icons";
@@ -721,7 +722,10 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
         <div className="ed-bar">
           <div className="ed-crumbs">
             {crumbs.map((c, i) => (
-              <span key={i}>{c}</span>
+              <span key={i}>
+                {i === crumbs.length - 1 && <FileTypeIcon path={t.path} size={14} />}
+                {c}
+              </span>
             ))}
             {t.rev && <em>커밋 {t.rev.slice(0, 7)} · 읽기만</em>}
             {!t.rev && !t.image && t.readonly && <em>읽기만</em>}

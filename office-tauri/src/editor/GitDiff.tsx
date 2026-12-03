@@ -6,6 +6,7 @@ import { EditorView, lineNumbers } from "@codemirror/view";
 import { getChunks, MergeView, unifiedMergeView } from "@codemirror/merge";
 import { Loading } from "../agents";
 import { call } from "../bridge";
+import { FileTypeIcon } from "../fileIcons";
 import { ArrowDown, ArrowUp, Close, Columns, Diff, Eye, FileIcon } from "../icons";
 import type { Changed, Opened } from "../types";
 import { fontTheme } from "./extensions";
@@ -211,6 +212,7 @@ export default function GitDiff(props: Props) {
     >
       <header className="gd-head">
         <span className={`st st-${st}`}>{st}</span>
+        <FileTypeIcon path={file.path} />
         <span className="gd-name" title={file.path}>
           <b>{file.path.slice(slash + 1)}</b>
           <span>{slash >= 0 ? file.path.slice(0, slash) : ""}</span>

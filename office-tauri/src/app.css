@@ -310,7 +310,11 @@ svg { flex: 0 0 auto; }
 }
 
 /* 파일 종류 아이콘 */
-.fti { flex: 0 0 auto; }
+.fti { flex: 0 0 auto; display: block; object-fit: contain; -webkit-user-drag: none; }
+/* 밝은 화면용 그림이 따로 있는 아이콘 (toml 등) */
+.fti-light { display: none; }
+:root[data-theme="light"] .fti-light { display: block; }
+:root[data-theme="light"] .fti-dark { display: none; }
 
 /* 파일 목록 */
 .root-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
@@ -391,6 +395,7 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .ed-bar { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--ed-line); background: var(--ed-chrome); flex: 0 0 auto; }
 .ed-crumbs { flex: 1; display: flex; align-items: center; min-width: 0; font-size: 12px; color: var(--ed-muted); white-space: nowrap; overflow: hidden; }
 .ed-crumbs span + span::before { content: "›"; margin: 0 6px; opacity: 0.6; }
+.ed-crumbs span { display: inline-flex; align-items: center; gap: 5px; }
 .ed-crumbs span:last-of-type { color: var(--ed-fg); font-weight: 600; }
 .ed-crumbs em { margin-left: 10px; padding: 1px 8px; border-radius: 999px; background: var(--ed-line); font-style: normal; }
 .ed-btn {
