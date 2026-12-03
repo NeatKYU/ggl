@@ -31,7 +31,7 @@ import {
 import { openFind } from "./find";
 import { languageFor, mayHaveServer } from "./languages";
 import Preview, { forgetPicture, imageType, picture, previewKind, type PreviewHandle } from "./Preview";
-import { FOLLOW, palette, PALETTES, themeExtension } from "./themes";
+import { palette, palettesFor, PALETTES, savedThemeId, saveThemeId, themeExtension } from "./themes";
 
 type TabData = {
   key: string;
@@ -171,9 +171,12 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   propsRef.current = props;
 
   const [shown, setShown] = useState<string | null>(null);
-  const [themeId, setThemeId] = useState<string>(
-    () => new URLSearchParams(location.search).get("ed") ?? load("ggl.editorTheme", FOLLOW),
-  );
+  /** 밝게·어둡게마다 고른 편집기 테마. 앱 테마를 바꾸면 그 쪽 것으로 바뀐다 (주소의 ed=는 미리보기용이라 남기지 않는다) */
+  const [themeIds, setThemeIds] = useState(() => {
+    const ed = new URLSearchParams(location.search).get("ed");
+    return { light: ed ?? savedThemeId(false), dark: ed ?? savedThemeId(true) };
+  });
+  const themeId = appDark ? themeIds.dark : themeIds.light;
   const [font, setFont] = useState<number>(() => load("ggl.fontSize", 13));
   const [wrap, setWrap] = useState<boolean>(() => load("ggl.wrap", false));
   const [servers, setServers] = useState<LspStatus[]>([]);
@@ -193,6 +196,13 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   const body = useRef<HTMLDivElement>(null);
 
   const pal = palette(themeId, appDark);
+  /** 고른 편집기 테마를 그 테마의 밝기 쪽에 둔다. save: 상태 줄에서 고른 것 (설정 탭은 스스로 남긴다) */
+  const chooseTheme = (id: string, save: boolean) => {
+    const p = PALETTES.find((x) => x.id === id);
+    if (!p) return;
+    setThemeIds((t) => ({ ...t, [p.dark ? "dark" : "light"]: id }));
+    if (save) saveThemeId(p.dark, id);
+  };
 
   const setFlags = (key: string, next: Partial<FileFlags>) => {
     const cur = flags.current.get(key) ?? { dirty: false, conflict: false };
@@ -528,7 +538,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   useImperativeHandle(ref, () => ({
     close: (key) => close(key),
     setEditor: (p) => {
-      if (p.themeId !== undefined) setThemeId(p.themeId);
+      if (p.themeId !== undefined) chooseTheme(p.themeId, false);
       if (p.font !== undefined) setFont(p.font);
       if (p.wrap !== undefined) setWrap(p.wrap);
     },
@@ -565,7 +575,6 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
 
   useEffect(() => {
     applySettings();
-    store("ggl.editorTheme", themeId);
     store("ggl.fontSize", font);
     store("ggl.wrap", wrap);
   }, [themeId, font, wrap, appDark]);
@@ -691,11 +700,10 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
           )}
           {!t.image && <Cursor sink={cursorSink} view={view} />}
           {!t.image && <span>{t.state.lineBreak === "\r\n" ? "CRLF" : "LF"}</span>}
-          <label className="sb-theme" title="편집기 테마">
+          <label className="sb-theme" title={`편집기 테마 (앱이 ${appDark ? "어둡게라 어두운" : "밝게라 밝은"} 테마만)`}>
             <Palette size={13} />
-            <select value={themeId} onChange={(e) => setThemeId(e.target.value)} aria-label="편집기 테마">
-              <option value={FOLLOW}>앱 테마 따라가기</option>
-              {PALETTES.map((p) => (
+            <select value={pal.id} onChange={(e) => chooseTheme(e.target.value, true)} aria-label="편집기 테마">
+              {palettesFor(appDark).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>

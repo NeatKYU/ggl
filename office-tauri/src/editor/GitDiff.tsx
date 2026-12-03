@@ -11,7 +11,7 @@ import { ArrowDown, ArrowUp, Close, Columns, Diff, Eye, FileIcon } from "../icon
 import type { Changed, Opened } from "../types";
 import { fontTheme } from "./extensions";
 import { languageFor } from "./languages";
-import { FOLLOW, palette, themeExtension } from "./themes";
+import { palette, savedThemeId, themeExtension } from "./themes";
 
 type Props = {
   root: string;
@@ -112,7 +112,7 @@ export default function GitDiff(props: Props) {
     if (!el || !texts) return;
     let destroyed = false;
     let destroy = () => {};
-    const pal = palette(load("ggl.editorTheme", FOLLOW), appDark);
+    const pal = palette(savedThemeId(appDark), appDark);
     const font = load("ggl.fontSize", 13);
     const lang = languageFor(file.path, texts.after ?? texts.before ?? "");
     (lang ? lang.load().catch(() => []) : Promise.resolve([] as Extension)).then((language) => {

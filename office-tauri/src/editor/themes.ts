@@ -35,9 +35,6 @@ export type Palette = {
   italicComments?: boolean;
 };
 
-/** 앱 테마(밝게/어둡게)를 따라간다 */
-export const FOLLOW = "follow";
-
 export const PALETTES: Palette[] = [
   {
     id: "ggl-light", name: "ggl 밝게", dark: false,
@@ -105,9 +102,44 @@ export const PALETTES: Palette[] = [
   },
 ];
 
+/** 아무것도 고르지 않았을 때의 편집기 테마 */
+const fallbackId = (dark: boolean) => (dark ? "ggl-dark" : "ggl-light");
+const themeKey = (dark: boolean) => `ggl.editorTheme.${dark ? "dark" : "light"}`;
+
+/** 앱 테마와 밝기가 같은 테마만 쓴다 (앱이 어둡게면 어두운 테마). 맞지 않는 id(예전 값, 주소의 ed=)면 ggl 테마 */
 export function palette(id: string, appDark: boolean): Palette {
-  const wanted = id === FOLLOW ? (appDark ? "ggl-dark" : "ggl-light") : id;
-  return PALETTES.find((p) => p.id === wanted) ?? PALETTES[0];
+  const p = PALETTES.find((x) => x.id === id);
+  return p && p.dark === appDark ? p : PALETTES.find((x) => x.id === fallbackId(appDark))!;
+}
+
+/** 앱 테마에서 고를 수 있는 편집기 테마: 어둡게면 어두운 것만, 밝게면 밝은 것만 */
+export const palettesFor = (dark: boolean) => PALETTES.filter((p) => p.dark === dark);
+
+/**
+ * 밝게·어둡게마다 따로 고른 편집기 테마 (localStorage `ggl.editorTheme.light`·`ggl.editorTheme.dark`).
+ * 예전에는 하나(`ggl.editorTheme`)만 남겼다: 그 값이 이 쪽 테마면 이어서 쓰고, 아니면 ggl 테마.
+ */
+export function savedThemeId(dark: boolean): string {
+  const read = (key: string): unknown => {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? null : JSON.parse(v);
+    } catch {
+      return null;
+    }
+  };
+  for (const v of [read(themeKey(dark)), read("ggl.editorTheme")]) {
+    if (PALETTES.some((p) => p.id === v && p.dark === dark)) return v as string;
+  }
+  return fallbackId(dark);
+}
+
+export function saveThemeId(dark: boolean, id: string) {
+  try {
+    localStorage.setItem(themeKey(dark), JSON.stringify(id));
+  } catch {
+    // 저장할 수 없는 곳
+  }
 }
 
 /**

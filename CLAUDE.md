@@ -62,7 +62,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 마크다운·SVG 미리보기 (marked → DOMPurify로 스크립트·이벤트 속성 걷기, 블록마다 원본 줄을 달아 나란히 볼 때 편집기 스크롤 따라가기, 코드 블록은 편집기 문법 색, 저장소 안 그림, 링크: #제목·저장소 안 파일·웹은 기본 브라우저) | `office-tauri/src/editor/Preview.tsx`, 그림 바이트 `read_bytes`·바깥 링크 `open_url`은 `main.rs` |
 | 편집기 키, 바뀐 줄 표시, 자동완성 | `office-tauri/src/editor/extensions.ts` |
 | 찾기·바꾸기 창 (⌘F, ⌥⌘F): VS Code처럼 오른쪽 위, `3/12` 개수, Aa·ab·.* 토글, 모든 결과 강조 | `office-tauri/src/editor/find.ts` |
-| 편집기 테마, 언어별 색칠 (확장자 → 파일 이름(Dockerfile, .gitignore, Cargo.lock …) → 첫 줄 #! 순서, .bak·.example 같은 꼬리는 떼고 본다) | `office-tauri/src/editor/themes.ts`, `office-tauri/src/editor/languages.ts` |
+| 편집기 테마 (앱 테마와 같은 쪽만 고른다: 어둡게면 어두운 테마만, 밝게면 밝은 테마만. 둘을 따로 기억한다 `ggl.editorTheme.light`·`ggl.editorTheme.dark`, 예전 하나짜리 `ggl.editorTheme`은 맞는 쪽일 때만 이어서 쓴다. 깃 그래프 비교 칸도 같은 테마), 언어별 색칠 (확장자 → 파일 이름(Dockerfile, .gitignore, Cargo.lock …) → 첫 줄 #! 순서, .bak·.example 같은 꼬리는 떼고 본다) | `office-tauri/src/editor/themes.ts`, `office-tauri/src/editor/languages.ts` |
 | 파일 목록·읽기·저장 (저장 전에 디스크가 바뀌었는지 본다), 커밋 때 파일 | `office-tauri/src-tauri/src/files.rs` |
 | 언어 서버 (Dart, 깔려 있으면 rust-analyzer). 파일을 열 때 켜고 10분 쉬면 끈다 | `office-tauri/src-tauri/src/lsp.rs` |
 
@@ -83,7 +83,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   "http://localhost:1420/?pick=w1:p1&theme=dark"`.
   주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `map=1`(에이전트 지도), `view=agents|files`,
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
-  `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`, `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
+  `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`(앱 테마와 밝기가 다르면 ggl 테마), `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
   `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다),
   깃 그래프 가짜 작업 `stalled=1`(멈춘 머지 띠), `fail=1`(푸시가 거절된 것처럼), `slow=<ms>`(읽는 명령을 늦게 돌려줘서 읽는 중 고리·막대를 본다), `gdiff=<줄>:<파일 번호>`(그 커밋의 그 파일 비교 칸을 연다).
   화면 밖 창(snap.swift, 뒤에서 켠 앱)은 WebKit이 그림 차례를 늦춰서 CodeMirror가 줄 높이를 못 재고 줄 번호가 어긋나 보일 수 있다. 편집기 화면은 헤드리스 Chrome으로도 본다.

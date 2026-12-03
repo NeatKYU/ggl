@@ -1,6 +1,6 @@
 // 설정 탭 (⌘,): 모양, 움직임, 에이전트, 프로젝트, 에이전트 켜기, 대화창, 편집기. 바꾸면 바로 적용되고 이 컴퓨터에 남는다.
 import { useState } from "react";
-import { FOLLOW, PALETTES } from "./editor/themes";
+import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
 import { Folder, FolderPlus, Minus, Plus } from "./icons";
 import { BYPASS_FLAG, DEFAULTS, launchArgs, setSettings, useSettings } from "./settings";
 
@@ -82,16 +82,22 @@ function Stepper({ value, min, max, unit, onChange }: { value: number; min: numb
 
 export default function SettingsView(props: Props) {
   const s = useSettings();
-  const [editor, setEditor] = useState<EditorPrefs>(() => ({
-    themeId: readJSON("ggl.editorTheme", FOLLOW),
+  const [editor, setEditor] = useState(() => ({
     font: readJSON("ggl.fontSize", 13),
     wrap: readJSON("ggl.wrap", false),
   }));
+  /** 편집기 테마는 밝게·어둡게마다 따로 고른다. 지금 앱 테마 쪽 것만 보여 준다 */
+  const dark = props.theme === "dark";
+  const [themeIds, setThemeIds] = useState(() => ({ light: savedThemeId(false), dark: savedThemeId(true) }));
+  const pickTheme = (id: string) => {
+    setThemeIds((t) => ({ ...t, [dark ? "dark" : "light"]: id }));
+    saveThemeId(dark, id);
+    props.onEditor({ themeId: id });
+  };
   const [orderReset, setOrderReset] = useState(false);
-  const editorSet = (p: Partial<EditorPrefs>) => {
+  const editorSet = (p: Partial<Omit<EditorPrefs, "themeId">>) => {
     setEditor((e) => ({ ...e, ...p }));
     try {
-      if (p.themeId !== undefined) localStorage.setItem("ggl.editorTheme", JSON.stringify(p.themeId));
       if (p.font !== undefined) localStorage.setItem("ggl.fontSize", JSON.stringify(p.font));
       if (p.wrap !== undefined) localStorage.setItem("ggl.wrap", JSON.stringify(p.wrap));
     } catch {
@@ -193,10 +199,9 @@ export default function SettingsView(props: Props) {
 
         <section className="set-card">
           <h2>편집기</h2>
-          <Row title="편집기 테마">
-            <select className="set-select" value={editor.themeId} onChange={(e) => editorSet({ themeId: e.target.value })}>
-              <option value={FOLLOW}>앱 테마 따라가기</option>
-              {PALETTES.map((p) => (
+          <Row title="편집기 테마" desc={`앱이 ${dark ? "어둡게" : "밝게"}일 때 쓸 테마예요. 밝게·어둡게마다 따로 골라요`}>
+            <select className="set-select" value={themeIds[dark ? "dark" : "light"]} onChange={(e) => pickTheme(e.target.value)}>
+              {palettesFor(dark).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
