@@ -1,6 +1,7 @@
 //! ggl office 시제품: 편집기 옆에 herdr 에이전트와 Claude 도우미를 보여 준다.
 //! 화면은 바뀔 때만 다시 그린다. herdr 구독과 파일 감시가 깨우고, 그 사이에는 아무것도 하지 않는다.
 mod activity;
+mod dock;
 mod files;
 mod git;
 mod graph;
@@ -22,7 +23,7 @@ use std::time::Duration;
 use notify::{EventKind, RecursiveMode, Watcher};
 use serde::Serialize;
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Theme, WindowEvent};
 
 struct Current(Mutex<office::Office>);
 /// 사무실을 다시 만들라고 깨우는 신호
@@ -563,12 +564,16 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("ggl office를 띄우지 못했어요")
-        .run(|app, event| {
+        .run(|app, event| match event {
+            // Dock 아이콘을 macOS 화면 모드에 맞춘다 (다크 모드면 밤 바탕 매듭)
+            RunEvent::Ready => dock::set(dock::dark_now()),
+            RunEvent::WindowEvent { event: WindowEvent::ThemeChanged(theme), .. } => dock::set(theme == Theme::Dark),
             // 언어 서버와 대화창(attach)은 앱과 같이 끈다
-            if let RunEvent::Exit = event {
+            RunEvent::Exit => {
                 app.state::<Arc<lsp::Lsp>>().stop_all();
                 app.state::<term::Terms>().close_all();
             }
+            _ => {}
         });
 }
 

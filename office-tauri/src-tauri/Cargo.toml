@@ -16,8 +16,11 @@ notify = "8.2.0"
 libc = "0.2"
 # 프로젝트 추가: macOS 폴더 고르기 창(NSOpenPanel). Tauri가 이미 쓰는 버전이라 크게 늘지 않는다
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSURL"] }
-objc2-app-kit = { version = "0.3", features = ["NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder"] }
+# Dock 아이콘 바꿔 끼우기(dock.rs)에도 쓴다: NSApplication·NSImage·NSAppearance·NSData
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSData"] }
+objc2-app-kit = { version = "0.3", features = [
+  "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "NSImage", "NSAppearance",
+] }
 
 [profile.release]
 opt-level = 3

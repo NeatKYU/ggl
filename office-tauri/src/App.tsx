@@ -3,6 +3,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import AgentGraph from "./AgentGraph";
 import logoUrl from "./assets/logo.svg";
+import logoDarkUrl from "./assets/logo-dark.svg";
 import AgentsMap from "./AgentsMap";
 import { KindMark } from "./agentNode";
 import { AgentsPanel, agentsOf, allDesks, Loading, mb, resetAgentOrder, StatusIcon, STATUS_TEXT, useShowBusy } from "./agents";
@@ -565,7 +566,7 @@ export default function App() {
   return (
     <div className={`frame${view ? "" : " no-side"}`} style={view ? { gridTemplateColumns: `56px ${side.size}px minmax(0, 1fr)` } : undefined}>
       <nav className="actbar" aria-label="화면 고르기">
-        <img className="logo" src={logoUrl} alt="" aria-hidden="true" />
+        <img className="logo" src={theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />
         <ActButton on={view === "agents"} label="에이전트 (⌘⇧A)" onClick={() => showView("agents")}>
           <Bot size={21} />
           {(waiting.length > 0 || reports.length > 0) && (
