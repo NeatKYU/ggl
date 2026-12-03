@@ -161,6 +161,26 @@ svg { flex: 0 0 auto; }
 .side { display: flex; min-height: 0; padding: 8px 0 0; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 8px 0 8px; }
 
+/* ── 칸 나누기 손잡이 (split.tsx): 칸 사이의 얇은 띠. 올리거나 끄는 동안 선이 보인다 ── */
+.split { position: relative; z-index: 6; flex: 0 0 auto; outline: none; touch-action: none; }
+.split-x { width: 9px; margin: 0 -4px; cursor: col-resize; }
+.split-y { height: 10px; margin: -5px 0; cursor: row-resize; }
+.split::after { content: ""; position: absolute; border-radius: 2px; background: var(--brand); opacity: 0; transition: opacity 0.12s; }
+.split-x::after { top: 0; bottom: 0; left: 3px; width: 3px; }
+.split-y::after { left: 0; right: 0; top: 3.5px; height: 3px; }
+.split:hover::after, .split.on::after, .split:focus-visible::after { opacity: 0.55; }
+.split.on::after { opacity: 0.9; }
+:root.resizing, :root.resizing * { user-select: none !important; -webkit-user-select: none !important; }
+:root.resizing-x, :root.resizing-x * { cursor: col-resize !important; }
+:root.resizing-y, :root.resizing-y * { cursor: row-resize !important; }
+/* 옆 패널: 패널과 가운데 사이 (오른쪽 끝에 붙인다) */
+.side { position: relative; }
+.split.side-split { position: absolute; top: 8px; bottom: 0; right: -8px; width: 8px; margin: 0; }
+.split.side-split::after { left: 2.5px; }
+/* 에이전트 탭: 그래프와 대화창 사이 (.ag의 gap 자리) */
+.ag-map { flex: 0 0 auto; display: flex; flex-direction: column; min-height: 0; }
+.split.ag-split { margin: -10px 0 -10px; height: 10px; }
+
 /* ── 옆 패널 ── */
 .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
 .pane-head { display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 8px 8px 6px 16px; }
@@ -398,7 +418,7 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .ed-image img { max-width: 100%; max-height: 100%; object-fit: contain; }
 /* 마크다운 미리보기 */
 .ed-preview { flex: 1; min-width: 0; overflow: auto; background: var(--ed-bg); color: var(--ed-fg); outline: none; display: flex; flex-direction: column; }
-.ed-body.split .ed-preview { border-left: 1px solid var(--ed-line); }
+.ed-body.split .ed-preview { flex: 0 0 var(--preview-w, 50%); border-left: 1px solid var(--ed-line); }
 .md-body {
   --md-link: #2f72d6; --md-soft: color-mix(in srgb, var(--ed-fg) 7%, transparent); --md-muted: color-mix(in srgb, var(--ed-fg) 62%, transparent);
   width: 100%; max-width: 860px; margin: 0 auto; padding: 26px 40px 80px; box-sizing: border-box;
@@ -717,7 +737,11 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .gg-row.on { background: var(--brand-soft); }
 .gg-row.head .gg-text { font-weight: 700; }
 .gg-row.wip .gg-text { color: var(--muted); font-style: italic; }
-.gg-subject { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gg-subject { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+/* 커밋 내용 칸을 넓혀 목록이 좁아지면 작성자·시각 칸을 차례로 뺀다 */
+.gg-list { container-type: inline-size; }
+@container (max-width: 640px) { .gg-author { display: none; } }
+@container (max-width: 480px) { .gg-time { display: none; } }
 .gg-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-author { width: 100px; flex: 0 0 auto; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-time { width: 64px; flex: 0 0 auto; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }

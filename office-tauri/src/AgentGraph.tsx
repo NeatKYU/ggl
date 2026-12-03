@@ -7,6 +7,7 @@ import { call } from "./bridge";
 import { AgentNode } from "./agentNode";
 import { currentTool, IconButton, KIND_LABEL, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
 import { type Edge, type Flow, Lines, link, linkCircles, type Tone } from "./graphParts";
+import { Splitter, useStoredSize } from "./split";
 import { Bot, Code, Diagram, Files, GitGraph, Globe, OpenOut, Person, Plug, Terminal, Zzz } from "./icons";
 import type { Activity, Agent, HelperActivity, Project, Status, ToolGroup } from "./types";
 
@@ -63,6 +64,9 @@ export default function AgentGraph(props: Props) {
   const { agent, graph } = props;
   const lead = agent?.lead;
   const pane = lead?.pane ?? props.tabPane;
+  /** 그래프 높이: 처음에는 내용에 맞추고, 아래 대화창과의 사이를 끌면 그 높이로 (두 번 누르면 다시 맞춤) */
+  const graphH = useStoredSize("ggl.agentGraphHeight", null, 160, () => Math.max(200, window.innerHeight - 340));
+  const mapBox = useRef<HTMLDivElement>(null);
   return (
     <div className="ag">
       {lead ? (
@@ -126,7 +130,22 @@ export default function AgentGraph(props: Props) {
         </header>
       )}
 
-      {agent && lead && graph && <AgentMap key={lead.id} {...props} agent={agent} />}
+      {agent && lead && graph && (
+        <>
+          <div className="ag-map" ref={mapBox}>
+            <AgentMap key={lead.id} {...props} agent={agent} height={graphH.size} />
+          </div>
+          <Splitter
+            dir="y"
+            label="그래프 높이"
+            className="ag-split"
+            get={() => graphH.size ?? mapBox.current?.offsetHeight ?? 240}
+            onSize={graphH.set}
+            onDone={graphH.commit}
+            onReset={graphH.reset}
+          />
+        </>
+      )}
 
       {pane ? (
         <div className="ag-term">
@@ -144,7 +163,7 @@ export default function AgentGraph(props: Props) {
 }
 
 /** 상태 그래프 */
-function AgentMap(props: Props & { agent: Agent }) {
+function AgentMap(props: Props & { agent: Agent; height: number | null }) {
   const { agent, activity } = props;
   const lead = agent.lead;
   const box = useRef<HTMLDivElement>(null);
@@ -209,13 +228,15 @@ function AgentMap(props: Props & { agent: Agent }) {
   const W = width;
   const n = helpers.length + res.length;
   const top = 14;
-  const areaH = Math.max(n * ROW, 196);
-  const H = top + areaH + 14;
-  const cy = top + Math.max(52, areaH / 2 - 36);
+  // 높이는 내용에 맞추거나, 칸 사이를 끌어서 고른 높이. 좁으면 오른쪽 줄 간격을 줄인다.
+  const H = props.height ?? top + Math.max(n * ROW, 196) + 14;
+  const areaH = H - top - 14;
+  const row = Math.min(ROW, Math.max(34, areaH / Math.max(n, 1)));
+  const cy = top + Math.max(Math.min(52, areaH / 2), areaH / 2 - 36);
   const meX = Math.max(48, W * 0.08);
   const leadX = Math.max(meX + 190, W * 0.3);
   const satX = Math.max(leadX + 190, W * 0.56);
-  const satY = (i: number) => top + (areaH - n * ROW) / 2 + ROW / 2 + i * ROW;
+  const satY = (i: number) => top + (areaH - n * row) / 2 + row / 2 + i * row;
 
   // ── 지금 주고받는 것 ──
   const live = new Map<Res, Set<"in" | "out">>();

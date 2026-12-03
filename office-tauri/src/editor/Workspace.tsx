@@ -8,6 +8,7 @@ import { EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { Loading } from "../agents";
+import { Splitter, useStoredSize } from "../split";
 import { call, listenTo } from "../bridge";
 import { Columns, Diff, Eye, Minus, Palette, Plus, Wrap } from "../icons";
 import type { Diagnostics, FileFlags, LspStatus, Opened, OpenRequest, Problem } from "../types";
@@ -186,6 +187,9 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   const [previewText, setPreviewText] = useState("");
   const previewTimer = useRef<number>();
   const preview = useRef<PreviewHandle>(null);
+  /** 나란히 볼 때 미리보기 칸의 너비 (편집기 영역의 몇 %) */
+  const previewW = useStoredSize("ggl.previewPercent", 50, 20, 80);
+  const body = useRef<HTMLDivElement>(null);
 
   const pal = palette(themeId, appDark);
 
@@ -811,7 +815,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
           <Loading text="파일을 여는 중…" />
         </div>
       )}
-      <div className={`ed-body ${mode}`}>
+      <div className={`ed-body ${mode}`} ref={body} style={{ "--preview-w": `${previewW.size ?? 50}%` } as React.CSSProperties}>
         <div className="ed-view" ref={host} hidden={!t || !!t.image || mode === "preview"} />
         {t?.image && (
           <div className="ed-image">
@@ -827,6 +831,18 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
               }}
             />
           </div>
+        )}
+        {t && kind && mode === "split" && (
+          <Splitter
+            dir="x"
+            reverse
+            label="미리보기 칸 너비"
+            get={() => previewW.size ?? 50}
+            per={() => (body.current?.clientWidth ?? 1000) / 100}
+            onSize={previewW.set}
+            onDone={previewW.commit}
+            onReset={previewW.reset}
+          />
         )}
         {t && kind && mode !== "code" && (
           <Preview

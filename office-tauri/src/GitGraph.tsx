@@ -8,6 +8,7 @@ import { ago, IconButton, Loading, useShowBusy } from "./agents";
 import { ADD_PROJECT, ChangedRow } from "./files";
 import { call } from "./bridge";
 import { ConfirmOp, loadCheckouts, loadMenu, RowMenu, TagDialog, useGitOps } from "./gitOps";
+import { Splitter, useStoredSize } from "./split";
 import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, FolderPlus, GitGraph as GitIcon, Refresh, Spinner, TagIcon } from "./icons";
 import type { CommitInfo, FileRef, GitMenu, Graph, GraphRow, Project } from "./types";
 
@@ -89,6 +90,8 @@ export default function GitGraph(props: Props) {
   const [ctx, setCtx] = useState<{ x: number; y: number; sha: string | null; menu: GitMenu | null } | null>(null);
   const [tagFor, setTagFor] = useState<{ sha: string; subject: string } | null>(null);
   const [pushOpen, setPushOpen] = useState(false);
+  /** 오른쪽 커밋 내용 칸의 너비 (끌어서 바꾼다) */
+  const detailW = useStoredSize("ggl.gitDetailWidth", 360, 260, () => Math.max(300, window.innerWidth - 700));
   const ops = useGitOps(root, props.agentsHere, () => {
     reload();
     props.onChanged();
@@ -429,7 +432,18 @@ export default function GitGraph(props: Props) {
         </div>
 
         {row && (
-          <aside className="gg-detail" aria-label="커밋 내용">
+          <Splitter
+            dir="x"
+            reverse
+            label="커밋 내용 칸 너비"
+            get={() => detailW.size ?? 360}
+            onSize={detailW.set}
+            onDone={detailW.commit}
+            onReset={detailW.reset}
+          />
+        )}
+        {row && (
+          <aside className="gg-detail" aria-label="커밋 내용" style={{ width: detailW.size ?? 360 }}>
             {row.sha ? (
               info ? (
                 <>

@@ -13,6 +13,7 @@ import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
 import { launchArgs, useSettings } from "./settings";
 import SettingsView from "./SettingsView";
+import { Splitter, useStoredSize } from "./split";
 import { alwaysMove, reducedMotion, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
 import {
@@ -148,6 +149,8 @@ export default function App() {
   const [recent, setRecent] = useState<string[]>([]);
   /** 바뀌면 파일 표시와 깃 그래프를 다시 읽는다 */
   const [stamp, setStamp] = useState(0);
+  /** 옆 패널 너비 (끌어서 바꾼다) */
+  const side = useStoredSize("ggl.sideWidth", 300, 220, () => Math.max(260, Math.min(720, window.innerWidth - 520)));
   const [leaving, setLeaving] = useState<string[]>([]);
   /** 종료하는 중인 창들 */
   const [ending, setEnding] = useState<string[]>([]);
@@ -560,7 +563,7 @@ export default function App() {
   };
 
   return (
-    <div className={`frame${view ? "" : " no-side"}`}>
+    <div className={`frame${view ? "" : " no-side"}`} style={view ? { gridTemplateColumns: `56px ${side.size}px minmax(0, 1fr)` } : undefined}>
       <nav className="actbar" aria-label="화면 고르기">
         <img className="logo" src={logoUrl} alt="" aria-hidden="true" />
         <ActButton on={view === "agents"} label="에이전트 (⌘⇧A)" onClick={() => showView("agents")}>
@@ -638,6 +641,15 @@ export default function App() {
               </button>
             </div>
           )}
+          <Splitter
+            dir="x"
+            label="옆 패널 너비"
+            className="side-split"
+            get={() => side.size ?? 300}
+            onSize={side.set}
+            onDone={side.commit}
+            onReset={side.reset}
+          />
         </aside>
       )}
 
