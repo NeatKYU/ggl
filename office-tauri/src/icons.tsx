@@ -252,6 +252,14 @@ export const Spinner = ({ size = 16 }: Props) => (
   </svg>
 );
 
+/** 깃 태그 (가격표 모양) */
+export const TagIcon = (p: Props) => (
+  <Svg {...p}>
+    <path d="M3 4.5V11a1.5 1.5 0 0 0 .44 1.06l8.5 8.5a1.5 1.5 0 0 0 2.12 0l6.5-6.5a1.5 1.5 0 0 0 0-2.12l-8.5-8.5A1.5 1.5 0 0 0 11 3H4.5A1.5 1.5 0 0 0 3 4.5z" />
+    <circle cx="7.75" cy="7.75" r="1.5" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
 /** 리모트 새로고침 (git fetch) */
 export const CloudDown = (p: Props) => (
   <Svg {...p}>

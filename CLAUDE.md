@@ -53,7 +53,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 파일 목록, ⌘P | `office-tauri/src/files.tsx` |
 | 앱 아이콘과 왼쪽 위 로고 (깃 가지 끝에 에이전트 동그라미, 주황). 아이콘 파일은 `cd office-tauri && sh scripts/make-icon.sh`로 다시 만든다 (헤드리스 Chrome으로 macOS 여백·그림자를 더해 찍고 `tauri icon`) | `office-tauri/src/assets/logo.svg` |
 | 읽는 중 표시: `Loading`(0.2초 뒤에 보이는 고리 + 글), `IconButton busy`(아이콘 대신 도는 고리), `useShowBusy`(누른 새로 읽기가 금방 끝나도 0.5초는 돌게). 고리는 CSS transform으로 돌고 움직임을 끄면(`:root.still`) 멈춘다. 뒤에서 저절로 다시 읽을 때는 보이지 않는다 | `office-tauri/src/agents.tsx`, 고리 그림 `icons.tsx`의 `Spinner` |
-| 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 겹친 종이(그대로), 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표 | `office-tauri/src/icons.tsx` |
+| 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 겹친 종이(그대로), 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표, 깃 태그 라벨 = 가격표 (지금 브랜치 라벨 = 가지) | `office-tauri/src/icons.tsx` |
 | 색과 모양 (밝은·어두운 테마 토큰은 맨 위) | `office-tauri/src/app.css` |
 | 브라우저 미리보기용 가짜 데이터 | `office-tauri/src/mock.ts` (개발 빌드에만 들어감) |
 | 편집기 (CodeMirror, 저장, 디스크가 바뀌었을 때, 커밋 보기 탭, 그림 파일 탭, 미리보기 단추·⇧⌘V) | `office-tauri/src/editor/Workspace.tsx` |

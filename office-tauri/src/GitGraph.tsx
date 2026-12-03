@@ -8,7 +8,7 @@ import { ago, IconButton, Loading, useShowBusy } from "./agents";
 import { ADD_PROJECT, ChangedRow } from "./files";
 import { call } from "./bridge";
 import { ConfirmOp, loadCheckouts, loadMenu, RowMenu, TagDialog, useGitOps } from "./gitOps";
-import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, FolderPlus, GitGraph as GitIcon, Refresh, Spinner } from "./icons";
+import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, FolderPlus, GitGraph as GitIcon, Refresh, Spinner, TagIcon } from "./icons";
 import type { CommitInfo, FileRef, GitMenu, Graph, GraphRow, Project } from "./types";
 
 const ROW = 30;
@@ -52,9 +52,16 @@ function Refs({ row, onPick }: { row: GraphRow; onPick?: (name: string) => void 
               onPick(r.name);
             })
           }
-          title={onPick && (r.kind === "branch" || r.kind === "remote") ? "더블클릭하면 이 브랜치로 체크아웃" : undefined}
+          title={
+            r.kind === "tag"
+              ? `태그 ${r.name}`
+              : onPick && (r.kind === "branch" || r.kind === "remote")
+                ? "더블클릭하면 이 브랜치로 체크아웃"
+                : undefined
+          }
         >
           {r.kind === "head" && <Branch size={10} />}
+          {r.kind === "tag" && <TagIcon size={10} />}
           {r.name}
         </span>
       ))}
