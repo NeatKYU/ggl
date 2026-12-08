@@ -5,12 +5,14 @@
 // 걷거나 일하는 직원이 있을 때만 장면을 다시 그리고(일할 때 초당 6번, 걸을 때 14번), 모두 쉬면 타이머도 없다. 움직임을 끄면 걷지 않고 바로 옮긴다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
-import { CW, LH, buildFloor, cell, cellsOf, fit, measure, paint, paintFloor, palette, route, text } from "./officeArt";
+import { CW, LH, buildFloor, cell, cellsOf, fit, floorRows, measure, paint, paintFloor, palette, route, text } from "./officeArt";
 import type { Cell, Desk as Seat, Floor, Pal, Place, Spot } from "./officeArt";
 import { useSettings } from "./settings";
 import { onFrame, reducedMotion } from "./ticker";
 import type { Activity, Agent, Kind, Status, ToolUse } from "./types";
 
+/** 화면에 맞추려고 이보다 더 줄여야 하면 줄이지 않고 스크롤한다 */
+const MIN_ZOOM = 0.55;
 /** 한 칸 걷는 데 드는 초 (초당 14칸: 더 느리면 짧은 도구가 끝나기 전에 도착하지 못했다) */
 const STEP = 0.07;
 /** Claude Code의 로딩 글자처럼 돈다 */
@@ -432,7 +434,10 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
   const instant = !settings.motion || reducedMotion();
   const scroller = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [width, setWidth] = useState(0);
+  /** 사무실을 그릴 자리 (스크롤 칸의 안쪽 크기) */
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  /** 화면에 맞춘 배율 (1 = 글자 13px) */
+  const zoom = useRef(1);
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(busy);
@@ -462,20 +467,20 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
       look.current = { dark, floor: c.floor, P, layer: paintFloor(c.floor, P, c.floor.cols * CW, c.floor.rows * LH) };
     }
     const ctx = el.getContext("2d")!;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(dpr * zoom.current, 0, 0, dpr * zoom.current, 0, 0);
     drawScene(ctx, c, look.current.P, look.current.layer, frame.current, hover.current, selectedRef.current, board.current);
     officeLive.draws++;
     officeLive.instant = c.instant;
     officeLive.busy = busyRef.current;
     officeLive.actors = [...c.actors.values()].map((a) => ({
-      id: a.id, lead: a.lead, x: (a.pos.c + 0.5) * CW, y: (a.pos.r + 0.5) * LH, goal: a.goal, walking: a.path.length > 0,
+      id: a.id, lead: a.lead, x: (a.pos.c + 0.5) * CW * zoom.current, y: (a.pos.r + 0.5) * LH * zoom.current, goal: a.goal, walking: a.path.length > 0,
     }));
   };
 
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
+    const ro = new ResizeObserver(([e]) => setBox({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -491,32 +496,45 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
   // 있던 직원은 걷지 않고 새 바닥의 제자리로 옮긴다. 에이전트가 끝난 부서의 방은 직원이 다 걸어 나간 뒤에 치운다.
   useLayoutEffect(() => {
     const el = canvas.current;
-    if (!el || width === 0) return;
+    if (!el || box.w === 0 || box.h === 0) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    measure(el.getContext("2d")!, dpr);
-    const cols = Math.floor((width - 2) / CW);
+    const ctx = el.getContext("2d")!;
+    measure(ctx, dpr);
     const old = crew.current;
     const staying = new Set(old ? [...old.actors.values()].map((a) => a.project) : []);
     // 에이전트가 다 끝난 부서도 직원이 남아 있으면(나가는 중) 원래 자리에 방을 둔다
     const order = projectOrder(agents);
     old?.floor.depts.forEach((n, i) => !order.includes(n) && staying.has(n) && order.splice(Math.min(i, order.length), 0, n));
     const depts = order.map((name) => {
-      const need = agents.filter((a) => a.lead.project === name).reduce((n, a) => n + 1 + a.helpers.length, 0) + 2;
-      const cap = Math.max(caps.current.get(name) ?? 0, 4, need + (need % 2));
+      // 지금 사람 수만큼 (한 줄에 둘). 도우미가 와서 모자라면 늘린다 (그때 바닥을 다시 깐다)
+      const need = agents.filter((a) => a.lead.project === name).reduce((n, a) => n + 1 + a.helpers.length, 0);
+      const cap = Math.max(caps.current.get(name) ?? 0, 2, need + (need % 2));
       caps.current.set(name, cap);
       return { name, seats: cap };
     });
-    const key = `${cols}|${depts.map((d) => `${d.name}:${d.seats}`).join(",")}`;
+    // 화면에 한눈에: 방을 한 띠에 몇 개 놓을지 여러 폭으로 깔아 보고, 덜 줄여도 다 들어가는 폭을 고른다
+    const base = Math.floor((box.w - 2) / CW);
+    let cols = base;
+    let z = 0;
+    for (const k of [1, 1.2, 1.45, 1.75, 2.1, 2.6, 3.2]) {
+      const c = Math.max(104, Math.floor(base * k));
+      const fitZ = Math.min(1, (box.w - 2) / (c * CW), (box.h - 2) / (floorRows(depts, c) * LH));
+      if (fitZ > z + 0.01) (cols = c), (z = fitZ);
+    }
+    z = Math.max(MIN_ZOOM, Math.round(z * 100) / 100);
+    measure(ctx, dpr * z);
+    const key = `${cols}|${z}|${depts.map((d) => `${d.name}:${d.seats}`).join(",")}`;
     let before: Map<string, Actor> | null = null;
     if (!old || key !== shape.current) {
       shape.current = key;
       const floor = buildFloor(depts, cols);
       crew.current = new Crew(floor, log.current, instant);
       before = old?.actors ?? null;
-      el.width = Math.round(floor.cols * CW * dpr);
-      el.height = Math.round(floor.rows * LH * dpr);
-      el.style.width = `${floor.cols * CW}px`;
-      el.style.height = `${floor.rows * LH}px`;
+      zoom.current = z;
+      el.width = Math.round(floor.cols * CW * dpr * z);
+      el.height = Math.round(floor.rows * LH * dpr * z);
+      el.style.width = `${floor.cols * CW * z}px`;
+      el.style.height = `${floor.rows * LH * z}px`;
     }
     const c = crew.current!;
     c.instant = instant;
@@ -527,7 +545,7 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
     if (before) for (const a of before.values()) if (!c.actors.has(a.id)) c.adopt(a);
     draw();
     setBusy(!instant && c.animating());
-  }, [agents, activities, width, instant, gone]);
+  }, [agents, activities, box, instant, gone]);
 
   useEffect(draw, [dark, selected]);
 
@@ -559,7 +577,8 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
     const c = crew.current;
     if (!el || !c) return null;
     const r = el.getBoundingClientRect();
-    return c.hit(Math.floor((e.clientY - r.top) / LH), Math.floor((e.clientX - r.left) / CW), board.current);
+    const z = zoom.current;
+    return c.hit(Math.floor((e.clientY - r.top) / (LH * z)), Math.floor((e.clientX - r.left) / (CW * z)), board.current);
   };
 
   const people = agents.reduce((n, a) => n + 1 + a.helpers.length, 0);

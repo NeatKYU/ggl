@@ -585,12 +585,12 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .an-badge.done { background: var(--st-done); }
 .brand { flex: 0 0 auto; display: block; }
 
-/* 사무실 (OfficeFloor.tsx, 그림은 officeArt.ts의 캔버스): 넘치면 세로로 스크롤 */
+/* 사무실 (OfficeFloor.tsx, 그림은 officeArt.ts의 캔버스): 한눈에 들어오게 줄여 그리고, 너무 작아질 때만 스크롤 */
 .of { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }
 .of-legend { display: flex; align-items: center; gap: 14px; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .of-legend b { color: var(--text); font: 700 13px "SF Mono", ui-monospace, Menlo, monospace; }
 .of-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; border-radius: 12px; background: var(--bg); }
-.of-scroll canvas { display: block; }
+.of-scroll canvas { display: block; margin: 0 auto; }
 .of-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); pointer-events: none; }
 
 /* 에이전트 탭 그래프: 나 ─ 에이전트 ─ 오른쪽 줄 */

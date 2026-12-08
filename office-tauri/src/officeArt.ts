@@ -143,36 +143,47 @@ export type Floor = {
 };
 
 /** 방 하나에 책상 줄 수 (한 줄에 둘) */
-const deskRows = (seats: number) => Math.max(2, Math.ceil(seats / 2));
+const deskRows = (seats: number) => Math.max(1, Math.ceil(seats / 2));
 const BAND_W = 32;
+/** 위쪽 띠(자료실·휴게실·대표실·서버실)의 아래쪽 벽 줄. 그 아래가 첫 복도 */
+const TOP = 10;
+const CORR = TOP + 1;
+/** 바닥 아래 "최근 일" 자리 */
+const LOG_ROWS = 6;
 
-/** 부서 방이 한 띠에 몇 개, 방 너비 */
-function bandShape(cols: number, n: number) {
-  const per = Math.max(1, Math.min(n, Math.floor((cols - 5) / (BAND_W + 2))));
-  const w = Math.min(44, Math.floor((cols - 5 - 2 * (per - 1)) / per));
-  return { per, w };
-}
+type DeptSize = { name: string; seats: number };
 
-/** 바닥을 만든다. depts = 부서마다 책상 수 */
-export function buildFloor(depts: { name: string; seats: number }[], cols: number): Floor {
+const corridor = (band: number) => (band === 0 ? 3 : 2);
+
+/** 방 배치: 한 띠에 방 몇 개, 방 너비, 띠마다 위치·높이(복도 3줄 + 방), 바깥벽 아래쪽 줄 */
+function plan(depts: DeptSize[], cols: number) {
   const C = Math.max(104, cols);
-  const { per, w: RW } = bandShape(C, depts.length);
-  const bands: { name: string; seats: number; i: number }[][] = [];
+  const per = Math.max(1, Math.min(depts.length, Math.floor((C - 5) / (BAND_W + 2))));
+  const RW = Math.min(44, Math.floor((C - 5 - 2 * (per - 1)) / per));
+  const bands: (DeptSize & { i: number })[][] = [];
   depts.forEach((d, i) => {
     if (i % per === 0) bands.push([]);
     bands[bands.length - 1].push({ ...d, i });
   });
-  // 띠마다: 복도 3줄 + 방 (첫 복도는 위쪽 띠 바로 아래 13~15)
-  let y = 13;
+  // 첫 복도는 입구가 있어서 3줄, 띠 사이 복도는 2줄
+  let y = CORR;
   const bandTops: number[] = [];
   const bandH: number[] = [];
-  for (const b of bands) {
-    bandTops.push(y + 3);
+  bands.forEach((b, i) => {
+    bandTops.push(y + corridor(i));
     const h = 5 * Math.max(...b.map((d) => deskRows(d.seats))) + 3;
     bandH.push(h);
-    y += 3 + h;
-  }
-  const B = bands.length ? y : 16; // 바깥벽 아래쪽 줄
+    y += corridor(i) + h;
+  });
+  return { C, RW, bands, bandTops, bandH, B: bands.length ? y : CORR + 3 };
+}
+
+/** 이 폭으로 깔면 몇 줄인지 (화면에 맞출 폭을 고를 때) */
+export const floorRows = (depts: DeptSize[], cols: number) => plan(depts, cols).B + 1 + LOG_ROWS;
+
+/** 바닥을 만든다. depts = 부서마다 책상 수 */
+export function buildFloor(depts: DeptSize[], cols: number): Floor {
+  const { C, RW, bands, bandTops, bandH, B } = plan(depts, cols);
   const R = B + 1;
   const g: Tile[][] = Array.from({ length: R }, () => Array.from({ length: C }, () => ({ ch: " ", k: "wall" as keyof Pal, walk: false, tint: false })));
   const texts: Floor["texts"] = [];
@@ -210,14 +221,15 @@ export function buildFloor(depts: { name: string; seats: number }[], cols: numbe
   // 바깥벽, 복도들, 왼쪽 세로 복도
   room(0, 0, B, C - 1, true);
   for (let r = 1; r < B; r++) for (let c = 1; c < C - 1; c++) Object.assign(g[r][c], { walk: false, tint: false });
-  let cy = 13;
+  floorOf(CORR, 1, CORR + 2, C - 2);
+  let cy = CORR;
   for (let i = 0; i < bands.length; i++) {
-    floorOf(cy, 1, cy + 2, C - 2);
-    cy += 3 + bandH[i];
+    floorOf(cy, 1, cy + corridor(i) - 1, C - 2);
+    cy += corridor(i) + bandH[i];
   }
-  if (bands.length) floorOf(13, 1, B - 1, 3);
-  for (let r = 13; r <= 15; r++) Object.assign(g[r][0], { ch: " ", walk: true, tint: true });
-  words(15, 2, "입구", "muted", true);
+  if (bands.length) floorOf(CORR, 1, B - 1, 3);
+  for (let r = CORR; r <= CORR + 2; r++) Object.assign(g[r][0], { ch: " ", walk: true, tint: true });
+  words(CORR + 2, 2, "입구", "muted", true);
 
   // 위쪽 띠: 너비를 나눠 갖는다
   const avail = C - 4 - 6;
@@ -234,57 +246,57 @@ export function buildFloor(depts: { name: string; seats: number }[], cols: numbe
   // 자료실
   {
     const [a, b] = xs[0];
-    room(1, a, 12, b);
-    door(12, mid(xs[0]));
+    room(1, a, TOP, b);
+    door(TOP, mid(xs[0]));
     label(1, a + 2, fit("자료실 · 웹 검색", b - a - 5));
-    for (const r of [3, 6, 9]) for (let c = a + 3; c <= b - 3; c++) set(r, c, "▥", "shelf");
-    for (const r of [4, 7, 10]) for (let c = a + 4; c <= b - 4; c += 4) sp("lib", r, c);
+    for (const r of [3, 5, 7]) for (let c = a + 3; c <= b - 3; c++) set(r, c, "▥", "shelf");
+    for (const r of [4, 6, 8]) for (let c = a + 4; c <= b - 4; c += 4) sp("lib", r, c);
   }
   // 휴게실
   {
     const [a, b] = xs[1];
-    room(1, a, 12, b);
-    door(12, mid(xs[1]));
+    room(1, a, TOP, b);
+    door(TOP, mid(xs[1]));
     label(1, a + 2, "휴게실");
     put(3, a + 3, "[≡]", "thing");
     words(3, a + 7, "커피", "muted");
-    for (let c = a + 8; c <= b - 5; c++) (set(5, c, "▄", "sofa"), set(9, c, "▀", "sofa"));
+    for (let c = a + 8; c <= b - 5; c++) (set(4, c, "▄", "sofa"), set(8, c, "▀", "sofa"));
     const m = Math.floor((a + 8 + b - 5) / 2);
-    for (let c = m - 2; c <= m + 2; c++) set(7, c, "▭", "thing");
-    for (const c of [a + 9, a + 12, m + 5, m + 8]) if (c <= b - 5) (sp("lounge", 6, c), sp("lounge", 8, c));
-    for (let c = a + 4; c <= b - 3; c += 4) sp("lounge", 10, c);
+    for (let c = m - 2; c <= m + 2; c++) set(6, c, "▭", "thing");
+    for (const c of [a + 9, a + 12, m + 5, m + 8]) if (c <= b - 5) (sp("lounge", 5, c), sp("lounge", 7, c));
+    for (let c = a + 4; c <= b - 3; c += 4) sp("lounge", 9, c);
     set(2, b - 2, "♣", "plant");
-    set(11, a + 1, "♣", "plant");
+    set(9, a + 1, "♣", "plant");
   }
   // 대표실: 내 책상, 결재함, 알림판(기다리는 일), 그 앞에 줄 서는 자리
   let me: Cell, trayCount: Cell, board: Floor["board"];
   {
     const [a, b] = xs[2];
-    room(1, a, 12, b);
-    door(12, mid(xs[2]));
+    room(1, a, TOP, b);
+    door(TOP, mid(xs[2]));
     label(1, a + 2, "대표실");
     put(3, a + 4, "[▓▓▓▓▓▓▓▓]", "thing");
     for (let c = a + 4; c <= a + 13; c++) set(4, c, "▀", "wood");
     me = { r: 5, c: a + 8 };
     g[5][a + 8].walk = false;
     words(6, a + 5, "대표 (나)", "muted");
-    put(9, a + 2, "[▤]", "thing");
-    words(10, a + 2, "결재함", "muted");
-    trayCount = { r: 8, c: a + 2 };
-    for (const c of [a + 6, a + 8, a + 10]) sp("tray", 9, c);
-    board = { r: 2, c: a + 18, w: b - 2 - (a + 18) + 1, rows: 7 };
-    for (let r = 2; r <= 8; r++) for (let c = board.c; c < board.c + board.w; c++) g[r][c].walk = false;
-    for (let c = a + 20; c <= b - 3; c += 3) sp("queue", 10, c);
+    put(7, a + 2, "[▤]", "thing");
+    words(8, a + 2, "결재함", "muted");
+    trayCount = { r: 6, c: a + 2 };
+    for (const c of [a + 6, a + 8, a + 10]) sp("tray", 7, c);
+    board = { r: 2, c: a + 18, w: b - 2 - (a + 18) + 1, rows: 6 };
+    for (let r = 2; r <= 7; r++) for (let c = board.c; c < board.c + board.w; c++) g[r][c].walk = false;
+    for (let c = a + 20; c <= b - 3; c += 3) sp("queue", 9, c);
   }
   // 서버실
   {
     const [a, b] = xs[3];
-    room(1, a, 12, b);
-    door(12, mid(xs[3]));
+    room(1, a, TOP, b);
+    door(TOP, mid(xs[3]));
     label(1, a + 2, fit("서버실 · 명령", b - a - 5));
     for (let rack = a + 3; rack + 4 <= b - 1; rack += 6) {
-      for (let r = 3; r <= 9; r++) (set(r, rack, "█", "rack"), set(r, rack + 1, "▪", "rack"), leds.push({ r, c: rack + 1 }));
-      for (const r of [4, 6, 8]) sp("srv", r, rack + 3);
+      for (let r = 3; r <= 8; r++) (set(r, rack, "█", "rack"), set(r, rack + 1, "▪", "rack"), leds.push({ r, c: rack + 1 }));
+      for (const r of [3, 5, 7]) sp("srv", r, rack + 3);
     }
   }
 
@@ -311,7 +323,10 @@ export function buildFloor(depts: { name: string; seats: number }[], cols: numbe
     });
   });
 
-  return { depts: depts.map((d) => d.name), cols: C, rows: R + 6, g, texts, desks, spots, leds, me: me!, trayCount: trayCount!, board: board!, entry: { r: 14, c: 0 }, logRow: R + 1 };
+  return {
+    depts: depts.map((d) => d.name), cols: C, rows: R + LOG_ROWS, g, texts, desks, spots, leds,
+    me: me!, trayCount: trayCount!, board: board!, entry: { r: CORR + 1, c: 0 }, logRow: R + 1,
+  };
 }
 
 /** 4방향으로 걷는 가장 짧은 길 (도착 칸은 못 걷는 칸이어도 된다) */
