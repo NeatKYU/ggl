@@ -1,0 +1,612 @@
+// 사무실 탭 (⌃⇧A): 에이전트를 회사 직원처럼 보여 주는 텍스트 아트 평면도 (그림은 officeArt.ts).
+// 프로젝트 = 부서 방, 도우미를 부른 에이전트 = 팀장, 도우미 = 팀원 (입구로 들어와 빈 책상에 앉고, 끝나면 팀장에게 보고하고 나간다).
+// 직원은 실제 상태와 지금 쓰는 도구를 따라 걷는다: 웹 = 자료실, 명령 = 서버실, 허락 기다림 = 대표실 앞 줄(!),
+// 끝남 = 결재함에 보고서(≡)를 넣고 휴게실, 쉼 = 휴게실. 누르면 그 에이전트 탭, 두 번 누르면 고정해서 연다.
+// 걷거나 일하는 직원이 있을 때만 장면을 다시 그리고(일할 때 초당 6번, 걸을 때 14번), 모두 쉬면 타이머도 없다. 움직임을 끄면 걷지 않고 바로 옮긴다.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
+import { CW, LH, buildFloor, cell, cellsOf, fit, measure, paint, paintFloor, palette, route, text } from "./officeArt";
+import type { Cell, Desk as Seat, Floor, Pal, Place, Spot } from "./officeArt";
+import { useSettings } from "./settings";
+import { onFrame, reducedMotion } from "./ticker";
+import type { Activity, Agent, Kind, Status, ToolUse } from "./types";
+
+/** 한 칸 걷는 데 드는 초 (초당 14칸: 더 느리면 짧은 도구가 끝나기 전에 도착하지 못했다) */
+const STEP = 0.07;
+/** Claude Code의 로딩 글자처럼 돈다 */
+const SPIN = ["✢", "✶", "✻", "✽", "✻", "✶"];
+const SCREEN = ["▓▒", "▒▓", "▓▓", "▒░", "░▓", "▓░"];
+
+type Goal = "desk" | Place | "lead" | "exit";
+type Tone = "work" | "ask" | "done" | "idle";
+
+type Actor = {
+  id: string;
+  /** 팀장 id (도우미면) 또는 자기 id: 누르면 이 탭을 연다 */
+  lead: string;
+  kind: Kind;
+  name: string;
+  status: Status;
+  helper: boolean;
+  /** 도우미를 데리고 있다 */
+  team: boolean;
+  dept: number;
+  project: string;
+  act: string;
+  seat: Seat | null;
+  pos: Cell;
+  path: Cell[];
+  goal: Goal;
+  next: Goal[];
+  spot: Spot | null;
+  /** 보고서를 들고 간다 */
+  carry: boolean;
+  leaving: boolean;
+  /** 끝남을 보고했다 (다시 일할 때까지 결재함에 또 가지 않는다) */
+  reported: boolean;
+  /** 허락받은 뒤 ✓를 보여 줄 남은 걸음 */
+  ok: number;
+  seed: number;
+};
+type Info = Pick<Actor, "lead" | "kind" | "name" | "status" | "helper" | "team" | "dept" | "project" | "act"> & { want: Goal | "done" };
+type LogLine = { at: string; glyph: string; tone: Tone; name: string; text: string };
+
+const tone = (s: Status): Tone => (s === "working" || s === "quiet" ? "work" : s === "blocked" ? "ask" : s === "done" ? "done" : "idle");
+const glyph = (a: Pick<Actor, "kind" | "status" | "seed">, k: number) =>
+  a.kind === "codex" ? (a.status === "working" && k % 2 ? "◇" : "◆") : a.status === "working" ? SPIN[(k + a.seed) % SPIN.length] : "✻";
+const placeOf = (t: ToolUse | null): Goal => (t?.group === "web" ? "lib" : t?.group === "shell" ? "srv" : "desk");
+const hhmm = () => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+function wantOf(s: Status, t: ToolUse | null): Goal | "done" {
+  if (s === "blocked") return "queue";
+  if (s === "done") return "done";
+  if (s === "working" || s === "quiet") return placeOf(t);
+  return "lounge";
+}
+function actText(s: Status, t: ToolUse | null, act: Activity | undefined): string {
+  if (s === "blocked") return t ? `허락: ${toolText(t)}` : "허락을 기다려요";
+  if (s === "working" || s === "quiet") return t ? toolText(t) : act?.tools[0] ? toolText(act.tools[0]) : "일하는 중";
+  if (s === "done") return "보고서를 냈어요";
+  return STATUS_TEXT[s];
+}
+
+/** 직원들: 실제 상태에서 갈 곳을 정하고 한 칸씩 걷게 한다 */
+class Crew {
+  actors = new Map<string, Actor>();
+  private seq = 0;
+  constructor(
+    public floor: Floor,
+    public log: LogLine[],
+    public instant: boolean,
+  ) {}
+
+  /**
+   * 데이터에 맞춰 갈 곳을 정한다. `before` = 바닥을 다시 깔기 전의 직원들 (그 직원들은 걷지 않고 새 바닥의 제자리로),
+   * `mount` = 탭을 막 열었다 (모두 제자리에서 시작, 출근 알림 없음). 그 밖의 새 직원은 입구에서 걸어 들어온다.
+   */
+  sync(list: Agent[], acts: Record<string, Activity>, deptOf: Map<string, number>, before: Map<string, Actor> | null, mount: boolean) {
+    const seen = new Set<string>();
+    // 팀장·혼자 일하는 직원이 먼저 책상을 고른다
+    for (const ag of list) {
+      const d = ag.lead;
+      const act = acts[d.id];
+      const t = currentTool(d.status, act);
+      const info: Info = {
+        lead: d.id, kind: d.kind, name: d.title, status: d.status, helper: false, team: ag.helpers.length > 0,
+        dept: deptOf.get(d.project) ?? 0, project: d.project, act: actText(d.status, t, act), want: wantOf(d.status, t),
+      };
+      this.upsert(d.id, info, before?.get(d.id), mount);
+      seen.add(d.id);
+    }
+    for (const ag of list) {
+      const act = acts[ag.lead.id];
+      for (const h of ag.helpers) {
+        const ha = act?.helpers.find((x) => h.id.endsWith(`/${x.id}`));
+        const working = h.status === "working";
+        const t = working && ha?.last && !ha.last.done ? ha.last : null;
+        const info: Info = {
+          lead: ag.lead.id, kind: ag.lead.kind, name: h.title, status: h.status, helper: true, team: false,
+          dept: deptOf.get(ag.lead.project) ?? 0, project: ag.lead.project,
+          act: t ? toolText(t) : ha?.last ? toolText(ha.last) : STATUS_TEXT[h.status], want: working ? placeOf(t) : "desk",
+        };
+        this.upsert(h.id, info, before?.get(h.id), mount);
+        seen.add(h.id);
+      }
+    }
+    for (const a of [...this.actors.values()]) if (!seen.has(a.id) && !a.leaving) this.leave(a);
+    if (this.instant) for (const a of [...this.actors.values()]) this.settle(a);
+  }
+
+  /** 바닥을 다시 깔 때 목록에서 빠진 직원: 자기 부서 방(도우미면 팀장 옆)에서 입구로 걸어 나간다 */
+  adopt(old: Actor) {
+    if (!old.leaving) this.say(old, old.helper ? "팀장에게 보고하고 나가요" : "퇴근했어요");
+    const dept = this.floor.depts.indexOf(old.project);
+    const lead = old.helper ? this.actors.get(old.lead) : undefined;
+    const desk = this.floor.desks.find((d) => d.dept === dept && !d.owner);
+    const pos = lead?.seat ? { r: lead.seat.seat.r, c: lead.seat.seat.c + 2 } : desk ? { ...desk.seat } : { ...this.floor.entry };
+    const a: Actor = { ...old, dept, pos, path: [], next: [], spot: null, seat: null, goal: "desk", leaving: true, carry: old.helper };
+    this.actors.set(a.id, a);
+    this.go(a, "exit");
+  }
+
+  /** 나가서 사라진 직원 수 (빈 방을 치울 때를 안다) */
+  gone = 0;
+
+  /** 한 칸씩 걷는다. 누가 움직였으면 true */
+  step(): boolean {
+    let moved = false;
+    for (const a of [...this.actors.values()]) {
+      if (a.ok > 0) (a.ok--, (moved = true));
+      if (!a.path.length) continue;
+      a.pos = a.path.shift()!;
+      moved = true;
+      if (!a.path.length) this.arrive(a);
+    }
+    return moved;
+  }
+
+  /** 다시 그릴 것이 있다: 걷거나, 일하거나(화면·로딩 글자), 허락을 기다리거나(!) */
+  animating(): boolean {
+    for (const a of this.actors.values()) if (a.path.length || a.ok > 0 || a.status === "working" || a.status === "blocked") return true;
+    return false;
+  }
+
+  /** 그 칸에 있는 직원 (책상·이름표·알림판 줄도) */
+  hit(r: number, c: number, board: Map<number, string>): Actor | null {
+    let best: Actor | null = null;
+    for (const a of this.actors.values()) {
+      if (a.pos.r !== r || Math.abs(a.pos.c - c) > 1) continue;
+      if (!best || Math.abs(a.pos.c - c) < Math.abs(best.pos.c - c)) best = a;
+    }
+    if (best) return best;
+    for (const d of this.floor.desks) {
+      if (!d.owner) continue;
+      const onName = r === d.nameRow && c >= d.nameCol && c < d.nameCol + d.nameW;
+      const onDesk = (r === d.r || r === d.r + 1) && c >= d.c && c <= d.c + 3;
+      if (onName || onDesk) return this.actors.get(d.owner) ?? null;
+    }
+    const b = this.floor.board;
+    const id = board.get(r);
+    return id && c >= b.c && c < b.c + b.w ? this.actors.get(id) ?? null : null;
+  }
+
+  private upsert(id: string, info: Info, before: Actor | undefined, mount: boolean) {
+    const { want, ...rest } = info;
+    let a = this.actors.get(id);
+    const fresh = !a;
+    if (!a) {
+      a = {
+        id, ...rest, status: before?.status ?? info.status, seat: null, pos: { ...this.floor.entry }, path: [], goal: "exit", next: [],
+        spot: null, carry: false, leaving: false, reported: before?.reported ?? false, ok: 0, seed: before?.seed ?? this.seq,
+      };
+      this.seq = Math.max(this.seq, a.seed) + 1;
+      this.actors.set(id, a);
+      const seat = this.floor.desks.find((d) => d.dept === info.dept && !d.owner) ?? null;
+      if (seat) seat.owner = id;
+      a.seat = seat;
+      if (!before && !mount) this.say(a, info.helper ? "도우미로 들어왔어요" : "출근했어요");
+    }
+    if (!mount) this.changed(a, info);
+    Object.assign(a, rest);
+    a.leaving = false;
+    /** 걷지 않고 바로 제자리로 */
+    const now = fresh && (mount || !!before);
+    if (want === "done") {
+      if (a.reported && !fresh) return;
+      const had = a.reported;
+      a.reported = true;
+      if (now || had) this.go(a, "lounge");
+      else {
+        a.carry = true;
+        this.go(a, "tray", ["lounge"]);
+      }
+    } else {
+      a.reported = false;
+      if (fresh || a.goal !== want || a.next.length) {
+        if (!fresh && a.goal !== want && (want === "lib" || want === "srv")) this.say(a, `${want === "lib" ? "자료실" : "서버실"}로 · ${a.act}`);
+        a.carry = false;
+        this.go(a, want);
+      }
+    }
+    if (now) this.settle(a);
+  }
+
+  /** 상태가 바뀌었을 때 남길 말 */
+  private changed(a: Actor, info: Info) {
+    if (a.status === info.status) return;
+    if (info.status === "blocked") this.say(a, `허락이 필요해요 · ${info.act.replace(/^허락: /, "")}`, info.status);
+    else if (a.status === "blocked" && info.status === "working") {
+      a.ok = 12;
+      this.say(a, "허락받았어요", info.status);
+    } else if (info.status === "done" && !info.helper) this.say(a, "일을 끝냈어요 · 결재함으로", info.status);
+    else if (info.status === "working" && (a.status === "idle" || a.status === "done")) this.say(a, "일을 시작했어요", info.status);
+  }
+
+  private leave(a: Actor) {
+    a.leaving = true;
+    if (a.helper) {
+      a.status = "done";
+      a.carry = true;
+      this.say(a, "팀장에게 보고하고 나가요");
+      this.go(a, "lead", ["exit"]);
+    } else {
+      a.status = "idle";
+      this.say(a, "퇴근했어요");
+      this.go(a, "exit");
+    }
+  }
+
+  private remove(a: Actor) {
+    this.gone++;
+    this.release(a);
+    if (a.seat?.owner === a.id) a.seat.owner = null;
+    this.actors.delete(a.id);
+  }
+
+  private release(a: Actor) {
+    if (a.spot?.by === a.id) a.spot.by = null;
+    a.spot = null;
+  }
+
+  private target(a: Actor, g: Goal): Cell {
+    const f = this.floor;
+    if (g === "desk") return a.seat ? { ...a.seat.seat } : this.target(a, "lounge");
+    if (g === "exit") return { ...f.entry };
+    if (g === "lead") {
+      const l = this.actors.get(a.lead);
+      return l?.seat ? { r: l.seat.seat.r, c: l.seat.seat.c + 2 } : { ...f.entry };
+    }
+    const list = f.spots[g];
+    if (!list.length) return { ...f.entry };
+    let s = a.spot && list.includes(a.spot) ? a.spot : undefined;
+    for (let i = 0; !s && i < list.length; i++) {
+      const x = list[(a.seed * 7 + i) % list.length];
+      if (!x.by) s = x;
+    }
+    s ??= list[a.seed % list.length];
+    s.by = a.id;
+    a.spot = s;
+    return { r: s.r, c: s.c };
+  }
+
+  private go(a: Actor, g: Goal, next: Goal[] = []) {
+    if (g !== a.goal) this.release(a);
+    a.goal = g;
+    a.next = next;
+    a.path = route(this.floor, a.pos, this.target(a, g));
+    if (!a.path.length) this.arrive(a);
+  }
+
+  /** 도착: 들고 온 것을 내려놓고 다음 갈 곳으로 (나가는 길이면 사라진다) */
+  private arrive(a: Actor) {
+    if (a.goal === "tray" || a.goal === "lead") a.carry = false;
+    if (a.goal === "exit" && a.leaving) return this.remove(a);
+    const n = a.next.shift();
+    if (n) this.go(a, n, a.next);
+  }
+
+  /** 걷지 않고 바로 도착 (처음 열 때, 움직임을 껐을 때) */
+  private settle(a: Actor) {
+    for (let guard = 0; guard < 8 && this.actors.has(a.id) && a.path.length; guard++) {
+      a.pos = a.path[a.path.length - 1];
+      a.path = [];
+      this.arrive(a);
+    }
+  }
+
+  private say(a: Actor, s: string, status: Status = a.status) {
+    this.log.unshift({ at: hhmm(), glyph: glyph({ ...a, status: "idle" }, 0), tone: tone(status), name: a.name, text: s });
+    this.log.length = Math.min(this.log.length, 4);
+  }
+}
+
+function drawScene(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, layer: HTMLCanvasElement, k: number, hover: string | null, selected: string | null, board: Map<number, string>) {
+  const f = crew.floor;
+  ctx.drawImage(layer, 0, 0, f.cols * CW, f.rows * LH);
+  ctx.textBaseline = "middle";
+  const actors = [...crew.actors.values()];
+  const floorAt = (r: number, c: number) => !!f.g[r]?.[c]?.tint;
+
+  f.desks.forEach((d, i) => {
+    const a = d.owner ? crew.actors.get(d.owner) : null;
+    let s = "  ";
+    let col = P.dim;
+    if (a) {
+      const here = a.pos.r === d.seat.r && a.pos.c === d.seat.c;
+      if (here && a.status === "working") (s = SCREEN[(k + i * 2) % SCREEN.length]), (col = P.screen);
+      else if (here) (s = "▒▒"), (col = P.muted);
+      else s = "░░";
+      const on = a.id === selected || (!a.helper && a.lead === selected);
+      const tag = (a.team ? "팀장 " : a.helper ? "└ " : "") + a.name;
+      text(ctx, d.nameRow, d.nameCol, fit(tag, d.nameW), a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
+    }
+    paint(ctx, f, P, d.r, d.c + 1, s[0], col);
+    paint(ctx, f, P, d.r, d.c + 2, s[1], col);
+  });
+  for (const l of f.leds) {
+    const v = (Math.sin(k * 0.9 + l.r * 2.3 + l.c * 1.1) + 1) / 2;
+    paint(ctx, f, P, l.r, l.c, "▪", v > 0.45 ? P.led1 : v > 0.25 ? P.led2 : P.dim);
+  }
+
+  // 대표실: 나, 결재함, 알림판 (기다리는 일)
+  const asks = actors.filter((a) => a.status === "blocked" && !a.helper);
+  const reports = actors.filter((a) => a.status === "done" && !a.helper && !a.leaving);
+  paint(ctx, f, P, f.me.r, f.me.c, "@", asks.length && k % 4 < 2 ? P.ask : P.me, true);
+  text(ctx, f.trayCount.r, f.trayCount.c, `×${reports.length}`, P.text2, true);
+  const b = f.board;
+  board.clear();
+  let r = b.r;
+  text(ctx, r++, b.c, `기다리는 일 ${asks.length + reports.length}`, P.text, true);
+  const nameW = Math.min(14, Math.floor(b.w * 0.4));
+  for (const a of asks) {
+    if (r >= b.r + b.rows) break;
+    cell(ctx, r, b.c, "!", P.ask, true);
+    text(ctx, r, b.c + 2, fit(a.name, nameW), P.text2);
+    text(ctx, r, b.c + 3 + nameW, fit(a.act.replace(/^허락: /, ""), b.w - nameW - 3), P.ask);
+    board.set(r++, a.id);
+  }
+  for (const a of reports) {
+    if (r >= b.r + b.rows) break;
+    cell(ctx, r, b.c, "▤", P.done, true);
+    text(ctx, r, b.c + 2, fit(a.name, nameW), P.text2);
+    text(ctx, r, b.c + 3 + nameW, "보고서", P.muted);
+    board.set(r++, a.id);
+  }
+  if (r === b.r + 1) text(ctx, r, b.c, "없어요", P.muted);
+
+  for (const a of actors) {
+    const { r: y, c: x } = a.pos;
+    const on = a.id === hover || a.id === selected || (!a.helper && a.lead === selected);
+    paint(ctx, f, P, y, x, glyph(a, k), P[tone(a.status)], true, on ? P.pick : undefined);
+    if (a.status === "blocked" && !a.path.length && k % 2 === 0 && floorAt(y - 1, x)) paint(ctx, f, P, y - 1, x, "!", P.ask, true);
+    else if (a.ok > 0 && floorAt(y - 1, x)) paint(ctx, f, P, y - 1, x, "✓", P.done, true);
+    if (a.carry && floorAt(y, x + 1)) paint(ctx, f, P, y, x + 1, "≡", P.text2, true);
+  }
+
+  // 마우스를 올린 직원: 이름 · 상태 · 하는 일
+  const h = hover ? crew.actors.get(hover) : null;
+  if (h) {
+    const s = fit(`${h.helper ? "도우미 · " : ""}${h.name} · ${STATUS_TEXT[h.status]}${h.act !== STATUS_TEXT[h.status] ? ` · ${h.act}` : ""}`, 72);
+    const w = cellsOf(s) + 2;
+    const tr = h.pos.r >= 2 ? h.pos.r - 2 : h.pos.r + 2;
+    const tc = Math.max(0, Math.min(f.cols - w, h.pos.c - Math.floor(w / 2)));
+    ctx.fillStyle = P.floor;
+    ctx.strokeStyle = P.wall;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(tc * CW + 0.5, tr * LH - 1.5, w * CW, LH + 3, 5);
+    ctx.fill();
+    ctx.stroke();
+    text(ctx, tr, tc + 1, s, P.text);
+  }
+
+  const L = f.logRow;
+  text(ctx, L, 1, "최근 일", P.text, true);
+  if (!crew.log.length) text(ctx, L + 1, 1, "아직 없어요", P.muted);
+  crew.log.forEach((e, i) => {
+    const y = L + 1 + i;
+    text(ctx, y, 1, e.at, P.muted);
+    cell(ctx, y, 7, e.glyph, P[e.tone], true);
+    text(ctx, y, 9, fit(e.name, 18), P.text2);
+    text(ctx, y, 29, fit(e.text, f.cols - 31), P.text);
+  });
+}
+
+/** 자가 시험용: 지금 직원들의 자리 (캔버스 안 좌표)와 장면을 그린 횟수 */
+export const officeLive = {
+  draws: 0,
+  /** 움직임을 꺼서 걷지 않고 바로 옮긴다 */
+  instant: false,
+  /** 장면을 받는 중 */
+  busy: false,
+  actors: [] as { id: string; lead: string; x: number; y: number; goal: string; walking: boolean }[],
+};
+
+type Props = {
+  agents: Agent[];
+  /** 일하거나 나를 기다리는 에이전트의 활동 (지금 쓰는 도구 → 갈 곳) */
+  activities: Record<string, Activity>;
+  onOpen: (id: string, pin: boolean) => void;
+  selected: string | null;
+};
+
+export default function OfficeFloor({ agents, activities, onOpen, selected }: Props) {
+  const settings = useSettings();
+  const instant = !settings.motion || reducedMotion();
+  const scroller = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [width, setWidth] = useState(0);
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  /** 누가 나가서 사라졌다: 빈 방을 치우러 배치를 다시 본다 */
+  const [gone, setGone] = useState(0);
+  const crew = useRef<Crew | null>(null);
+  const log = useRef<LogLine[]>([]);
+  /** 부서마다 한 번 늘린 책상 수 (도우미가 들고 날 때마다 방이 줄었다 늘었다 하지 않게) */
+  const caps = useRef(new Map<string, number>());
+  const shape = useRef("");
+  const look = useRef<{ dark: boolean; floor: Floor; P: Pal; layer: HTMLCanvasElement } | null>(null);
+  const frame = useRef(0);
+  const goneSeen = useRef(0);
+  const hover = useRef<string | null>(null);
+  const board = useRef(new Map<number, string>());
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  const draw = () => {
+    const c = crew.current;
+    const el = canvas.current;
+    if (!c || !el) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (!look.current || look.current.dark !== dark || look.current.floor !== c.floor) {
+      const P = palette(dark);
+      look.current = { dark, floor: c.floor, P, layer: paintFloor(c.floor, P, c.floor.cols * CW, c.floor.rows * LH) };
+    }
+    const ctx = el.getContext("2d")!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawScene(ctx, c, look.current.P, look.current.layer, frame.current, hover.current, selectedRef.current, board.current);
+    officeLive.draws++;
+    officeLive.instant = c.instant;
+    officeLive.busy = busyRef.current;
+    officeLive.actors = [...c.actors.values()].map((a) => ({
+      id: a.id, lead: a.lead, x: (a.pos.c + 0.5) * CW, y: (a.pos.r + 0.5) * LH, goal: a.goal, walking: a.path.length > 0,
+    }));
+  };
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const mo = new MutationObserver(() => setDark(root.dataset.theme === "dark"));
+    mo.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => mo.disconnect();
+  }, []);
+
+  // 데이터가 바뀌면 갈 곳만 바꾼다. 방 배치가 달라지면(부서가 생기거나, 책상이 모자라거나, 폭이 바뀌면) 바닥을 새로 깔고
+  // 있던 직원은 걷지 않고 새 바닥의 제자리로 옮긴다. 에이전트가 끝난 부서의 방은 직원이 다 걸어 나간 뒤에 치운다.
+  useLayoutEffect(() => {
+    const el = canvas.current;
+    if (!el || width === 0) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    measure(el.getContext("2d")!, dpr);
+    const cols = Math.floor((width - 2) / CW);
+    const old = crew.current;
+    const staying = new Set(old ? [...old.actors.values()].map((a) => a.project) : []);
+    // 에이전트가 다 끝난 부서도 직원이 남아 있으면(나가는 중) 원래 자리에 방을 둔다
+    const order = projectOrder(agents);
+    old?.floor.depts.forEach((n, i) => !order.includes(n) && staying.has(n) && order.splice(Math.min(i, order.length), 0, n));
+    const depts = order.map((name) => {
+      const need = agents.filter((a) => a.lead.project === name).reduce((n, a) => n + 1 + a.helpers.length, 0) + 2;
+      const cap = Math.max(caps.current.get(name) ?? 0, 4, need + (need % 2));
+      caps.current.set(name, cap);
+      return { name, seats: cap };
+    });
+    const key = `${cols}|${depts.map((d) => `${d.name}:${d.seats}`).join(",")}`;
+    let before: Map<string, Actor> | null = null;
+    if (!old || key !== shape.current) {
+      shape.current = key;
+      const floor = buildFloor(depts, cols);
+      crew.current = new Crew(floor, log.current, instant);
+      before = old?.actors ?? null;
+      el.width = Math.round(floor.cols * CW * dpr);
+      el.height = Math.round(floor.rows * LH * dpr);
+      el.style.width = `${floor.cols * CW}px`;
+      el.style.height = `${floor.rows * LH}px`;
+    }
+    const c = crew.current!;
+    c.instant = instant;
+    const deptOf = new Map(order.map((n, i) => [n, i]));
+    // 탭을 막 열었으면(아직 아무도 없었으면) 모두 제자리에서 시작한다
+    c.sync(order.flatMap((n) => agentOrder(agents.filter((a) => a.lead.project === n))), activities, deptOf, before, !old || !old.actors.size);
+    // 바닥을 다시 깔 때 목록에서 빠진 직원은 새 바닥에서 입구로 걸어 나간다
+    if (before) for (const a of before.values()) if (!c.actors.has(a.id)) c.adopt(a);
+    draw();
+    setBusy(!instant && c.animating());
+  }, [agents, activities, width, instant, gone]);
+
+  useEffect(draw, [dark, selected]);
+
+  // 움직이는 동안만 장면을 받는다 (타이머 하나, 창이 가려지면 멈춘다)
+  useEffect(() => {
+    if (!busy) return;
+    let last = 0;
+    return onFrame(({ t }) => {
+      const c = crew.current;
+      if (!c) return;
+      let changed = false;
+      if (t - last >= STEP) {
+        last = t;
+        changed = c.step();
+      }
+      const k = Math.floor(t * 6);
+      if (k !== frame.current) (frame.current = k), (changed = true);
+      if (changed) draw();
+      if (c.gone !== goneSeen.current) {
+        goneSeen.current = c.gone;
+        setGone((n) => n + 1);
+      }
+      if (!c.animating()) setBusy(false);
+    });
+  }, [busy]);
+
+  const at = (e: React.MouseEvent) => {
+    const el = canvas.current;
+    const c = crew.current;
+    if (!el || !c) return null;
+    const r = el.getBoundingClientRect();
+    return c.hit(Math.floor((e.clientY - r.top) / LH), Math.floor((e.clientX - r.left) / CW), board.current);
+  };
+
+  const people = agents.reduce((n, a) => n + 1 + a.helpers.length, 0);
+  const asking = agents.filter((a) => a.lead.status === "blocked").length;
+  const reports = agents.filter((a) => a.lead.status === "done").length;
+
+  return (
+    <div className="of">
+      <header className="ag-head">
+        <span className="ag-title">
+          <b>사무실</b>
+          <span>
+            부서 {new Set(agents.map((a) => a.lead.project)).size} · 직원 {people}
+          </span>
+        </span>
+        {asking > 0 && <span className="state blocked">나 필요 {asking}</span>}
+        {reports > 0 && <span className="state done">보고 {reports}</span>}
+        <span className="grow" />
+        <span className="of-legend">
+          <span>
+            <b>✻</b> Claude
+          </span>
+          <span>
+            <b>◆</b> Codex
+          </span>
+          <span>
+            <b>@</b> 나
+          </span>
+          <span>웹 = 자료실 · 명령 = 서버실 · 허락 = 대표실 앞</span>
+        </span>
+      </header>
+      <div className="of-scroll" ref={scroller}>
+        <canvas
+          ref={canvas}
+          role="img"
+          aria-label="사무실: 부서 방마다 직원이 앉아 일하고, 하는 일에 따라 자료실·서버실·대표실·휴게실로 걸어간다"
+          onPointerMove={(e) => {
+            const a = at(e);
+            const id = a?.id ?? null;
+            e.currentTarget.style.cursor = a ? "pointer" : "default";
+            if (id !== hover.current) {
+              hover.current = id;
+              draw();
+            }
+          }}
+          onPointerLeave={() => {
+            if (hover.current === null) return;
+            hover.current = null;
+            draw();
+          }}
+          onClick={(e) => {
+            const a = at(e);
+            if (a) onOpen(a.lead, false);
+          }}
+          onDoubleClick={(e) => {
+            const a = at(e);
+            if (a) onOpen(a.lead, true);
+          }}
+        />
+        {agents.length === 0 && <p className="of-empty">herdr에 에이전트가 없어요</p>}
+      </div>
+    </div>
+  );
+}

@@ -40,7 +40,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 에이전트 목록 (프로젝트 폴더 아래 파일 트리처럼, 끌어서 순서 바꾸기 → localStorage `ggl.agentOrder`), 상태 점, 줄 끝 … 메뉴 | `office-tauri/src/agents.tsx` |
 | 에이전트 동그라미 (안쪽 = 종류 공식 아이콘, 링 색 = 상태, 일하면 호가 돈다, 나 필요면 빛이 퍼진다) | `office-tauri/src/agentNode.tsx`, 아이콘은 `brandIcons.tsx` (lobe-icons, MIT) |
 | 에이전트 탭 (머리, 그래프 켜고 끄기, 대화창). 그래프는 나 ─ 에이전트 ─ 오른쪽 줄(도우미, 코드·터미널·웹·도구), 주고받는 선은 점선이 흐른다. 에이전트가 끝나 목록에서 빠져도 탭은 그 창의 터미널을 계속 보여 준다 (머리에 "터미널") | `office-tauri/src/AgentGraph.tsx` |
-| 에이전트 지도 (⌃⇧A): 프로젝트마다 테두리 친 칸, 모든 것은 칸 안에서. 칸 왼쪽 아래 저장소 동그라미 → 이름표 아래 가로줄 → 에이전트로 곧게 올라가는 선 (일하면 점선이 흐른다), 동그라미 위 말풍선에 하는 일. 끌어서 움직이기, ⌘+휠·오므리기·단추로 확대. 칸은 여러 너비로 놓아 보고 화면에 가장 크게 들어가는 배치를 고른다 | `office-tauri/src/AgentsMap.tsx` |
+| 사무실 (⌃⇧A, 2026-12-08 에이전트 지도를 바꿈): 글자 칸으로 그린 한 층 평면도 (텍스트 아트 시안 A). 위쪽 띠 = 자료실·휴게실·대표실(@ 나, 결재함, 알림판)·서버실, 복도 아래 부서 방 = 프로젝트 (창 폭에 맞춰 한 띠에 몇 개, 넘치면 다음 띠, 왼쪽 세로 복도로 잇는다). 도우미를 부른 에이전트 = 팀장, 도우미 = 팀원(입구로 들어와 빈 책상에 앉고 끝나면 팀장에게 보고하고 나간다). 직원은 실제 상태와 지금 쓰는 도구로 걷는다: 웹 = 자료실, 명령 = 서버실, 허락 기다림 = 대표실 앞 줄(!), 끝남 = 결재함에 보고서(≡) 넣고 휴게실, 쉼 = 휴게실. Claude = ✻ (일하면 Claude Code 로딩 글자처럼 돈다), Codex = ◆, 글자 색 = 상태. 누르면 그 에이전트 탭, 두 번 누르면 고정, 마우스를 올리면 이름·상태·하는 일. 벽은 글꼴 대신 선으로 그리고 한글은 2칸 자리에 통째로 그린다. 걷거나 일하는 직원이 있을 때만 다시 그린다(일할 때 초당 6번, 걸을 때 14번, 모두 쉬면 타이머 없음). 움직임을 끄면 걷지 않고 바로 옮긴다. 부서가 생기거나 책상이 모자라면 바닥을 다시 깔고 있던 직원은 제자리로 옮긴다. 끝난 부서의 방은 직원이 다 걸어 나간 뒤에 치운다 | `office-tauri/src/OfficeFloor.tsx` (직원·걷기), `office-tauri/src/officeArt.ts` (바닥·그리기) |
 | 설정 탭 (⌘,, 아이콘 줄 톱니): 테마, 움직임(켜기·초당 횟수), 그래프, herdr 봤음 알리기, 목록 순서 초기화, 프로젝트(더하기·빼기), 에이전트 켜기(Claude·Codex 권한 건너뛰기 스위치, 추가 옵션, 칠 명령 미리보기), 대화창 글자 크기·휠 줄 수, 편집기 | `office-tauri/src/SettingsView.tsx`, 값은 `settings.ts` (localStorage `ggl.settings`) |
 | 탭 줄 + : 새 터미널 (ggl 안에서 그 폴더의 로그인 셸, `term.rs`의 `Target::Shell`), 새 Claude·Codex (herdr `tab.create` + `agent.start`, herdr 화면은 그대로, 설정의 실행 옵션을 붙인다, 못 띄우면 만든 탭을 지운다) | `office-tauri/src/App.tsx`의 `AddMenu`, `herdr.rs`의 `new_tab` |
 | 그래프 공용 부품 (곡선, 곧은 선, 흐르는 점선) | `office-tauri/src/graphParts.tsx` |
@@ -55,7 +55,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 앱 아이콘과 왼쪽 위 로고 (꼬글꼬글 매듭: 밝게 = 파랑 바탕 흰 매듭 `logo.svg`, 어둡게 = 남색 바탕 빛나는 매듭 `logo-dark.svg`, 그림은 `python3 scripts/make-logo.py`가 수식으로 만든다). 왼쪽 위 로고는 ggl 테마를 따른다. 아이콘 파일은 `cd office-tauri && sh scripts/make-icon.sh`로 다시 만든다 (헤드리스 Chrome으로 macOS 여백·그림자를 더해 찍고 `tauri icon`, 다크 모드 Dock 그림 `icons/dock-dark.png`도). Dock 아이콘은 macOS가 다크 모드면 켜져 있는 동안 `dock-dark.png`로 바꿔 끼운다 (Finder·Launchpad·꺼져 있을 때의 Dock은 밝은 것) | `office-tauri/scripts/make-logo.py`, `office-tauri/src-tauri/src/dock.rs` |
 | 칸 나누기 손잡이 (끌기·두 번 눌러 처음 크기·고른 뒤 ←→/↑↓): 옆 패널 너비 `ggl.sideWidth`, 깃 그래프 커밋 내용 칸 `ggl.gitDetailWidth`, 에이전트 탭 그래프 높이 `ggl.agentGraphHeight`(없으면 내용에 맞춤), 마크다운 나란히 보기의 미리보기 % `ggl.previewPercent`. 깃 그래프 목록이 좁아지면 작성자·시각 칸을 뺀다(container query) | `office-tauri/src/split.tsx` |
 | 읽는 중 표시: `Loading`(0.2초 뒤에 보이는 고리 + 글), `IconButton busy`(아이콘 대신 도는 고리), `useShowBusy`(누른 새로 읽기가 금방 끝나도 0.5초는 돌게). 고리는 CSS transform으로 돌고 움직임을 끄면(`:root.still`) 멈춘다. 뒤에서 저절로 다시 읽을 때는 보이지 않는다 | `office-tauri/src/agents.tsx`, 고리 그림 `icons.tsx`의 `Spinner` |
-| 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 = 겹친 종이(그대로), 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표, 깃 태그 라벨 = 가격표 (지금 브랜치 라벨 = 가지) | `office-tauri/src/icons.tsx` |
+| 아이콘 (글 대신 아이콘, 뜻은 title). 에이전트 = 로봇, 사무실 = 건물, 그래프 = 도표, 파일 = 겹친 종이(그대로), 파일 찾기 = 문서+돋보기, 퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표, 깃 태그 라벨 = 가격표 (지금 브랜치 라벨 = 가지) | `office-tauri/src/icons.tsx` |
 | 색과 모양 (밝은·어두운 테마 토큰은 맨 위) | `office-tauri/src/app.css` |
 | 브라우저 미리보기용 가짜 데이터 | `office-tauri/src/mock.ts` (개발 빌드에만 들어감) |
 | 편집기 (CodeMirror, 저장, 디스크가 바뀌었을 때, 커밋 보기 탭, 그림 파일 탭, 미리보기 단추·⇧⌘V) | `office-tauri/src/editor/Workspace.tsx` |
@@ -81,7 +81,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --user-data-dir=<임시 폴더>
   --window-size=1440,900 --force-device-scale-factor=2 --virtual-time-budget=5000 --screenshot=out.png
   "http://localhost:1420/?pick=w1:p1&theme=dark"`.
-  주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `map=1`(에이전트 지도), `view=agents|files`,
+  주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `map=1`(사무실), `view=agents|files`,
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
   `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`(앱 테마와 밝기가 다르면 ggl 테마. `quick=<검색어>`면 ⌘P 창에 그 글을 넣고 연다), `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
   `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다),
@@ -99,7 +99,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   - `jank`: 지금 화면 20초 동안 그림 간격과 목록 바뀜 알림 수, `switch`: 에이전트를 차례로 누르고 상태 알림을 보낼 때 가장 긴 멈춤
   - `drop`: Tauri가 파일을 떨어뜨렸을 때 보내는 알림을 창 왼쪽 위 구석으로 흉내 내서 (`file=<그림 경로>`, `pick=<버려도 되는 Claude 창>`) 입력창에 `[Image #N]`이 들어가는지
   - `order`: 목록 첫 줄을 끌어 둘째 줄 뒤에 놓고, 순서가 바뀌고 저장되는지 본 뒤 원래 순서로 되돌린다
-  - `map`: 에이전트 지도를 열고 칸끼리·이름표끼리 겹치는 곳, 처음에 가려지거나 밖으로 나간 칸을 센다. 끌기·⌘+휠·맞춤 뒤 화면 이동 값도 적는다
+  - `office`: 사무실 탭을 열고 직원 수, 10초 동안 그린 장면 수, 첫 직원을 눌렀을 때 열린 탭을 적는다
   - `shiftenter`: 대화창에 글자 · Shift+Enter · 숫자를 넣고 그려진 입력칸과 커서 줄을 적는다
   - `wheel`: 트랙패드처럼 작은 휠 이벤트 60번(240px)을 보내고 herdr로 나간 휠 신호 수를 센다
   - `newtab`: 탭 줄 + → 새 터미널을 눌러 셸 화면이 오는지 본다. `which=claude|codex`면 새 Claude·Codex (herdr에 진짜 탭이 생기니 시험 뒤 닫는다).

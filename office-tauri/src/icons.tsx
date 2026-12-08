@@ -379,10 +379,11 @@ export const Bot = (p: Props) => (
   </Svg>
 );
 
-export const MapFold = (p: Props) => (
+/** 사무실 (텍스트 아트 평면도) */
+export const Building = (p: Props) => (
   <Svg {...p}>
-    <path d="M9 4 3.6 6.1a1 1 0 0 0-.6.9v12.2a.7.7 0 0 0 1 .6L9 17.8l6 2.4 5.4-2.1a1 1 0 0 0 .6-.9V5a.7.7 0 0 0-1-.6L15 6.4z" />
-    <path d="M9 4v13.8M15 6.4v13.8" />
+    <rect x="4" y="3" width="16" height="18" rx="2" />
+    <path d="M8 7.5h2M14 7.5h2M8 11.5h2M14 11.5h2M8 15.5h2M14 15.5h2M10.5 21v-2.5h3V21" />
   </Svg>
 );
 

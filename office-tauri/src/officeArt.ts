@@ -1,0 +1,367 @@
+// 사무실 탭(⌃⇧A)의 텍스트 아트: 글자 칸으로 그린 한 층 평면도. 위쪽 띠 = 자료실(웹)·휴게실(쉼)·대표실(나: 허락·보고)·서버실(명령),
+// 그 아래 복도, 복도 아래로 부서 방(프로젝트마다 하나, 넘치면 다음 띠). 왼쪽 세로 복도가 띠들을 잇고 입구는 왼쪽 벽이다.
+// 벽(상자 글자)은 글꼴 대신 선으로 그려서 칸 사이가 끊기지 않는다. 한글은 2칸 자리를 잡고 글은 통째로 그린다.
+// 바닥 칸과 정지된 그림은 한 번 그려 두고(paintFloor), 움직이는 것(직원·화면·불빛·알림판)만 장면마다 위에 그린다.
+
+/** 칸 너비는 글꼴로 잰다 (영문 한 글자 폭). 줄 높이는 고정 */
+export let CW = 7.8;
+export const LH = 16;
+const FACE = '"SF Mono", ui-monospace, Menlo, "Apple SD Gothic Neo", monospace';
+const FONT = `13px ${FACE}`;
+const FONT_B = `700 13px ${FACE}`;
+let DPR = 2;
+
+export function measure(ctx: CanvasRenderingContext2D, dpr: number) {
+  ctx.font = FONT;
+  CW = ctx.measureText("0".repeat(10)).width / 10 || 7.8;
+  DPR = dpr;
+}
+
+export type Pal = Record<
+  | "bg" | "floor" | "wall" | "label" | "muted" | "dim" | "text" | "text2" | "shelf" | "sofa" | "thing" | "wood" | "rack" | "plant"
+  | "work" | "ask" | "done" | "idle" | "me" | "screen" | "led1" | "led2" | "pick",
+  string
+>;
+
+/** 글자·상태 색은 앱 토큰을 따르고, 가구 색만 여기서 정한다 */
+export function palette(dark: boolean): Pal {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+  const base = {
+    bg: v("--bg", dark ? "#212224" : "#eeebe5"),
+    floor: v("--surface", dark ? "#2c2d31" : "#ffffff"),
+    text: v("--text", dark ? "#edebe7" : "#24211d"),
+    text2: v("--text-2", dark ? "#bdb8b0" : "#5c554d"),
+    muted: v("--muted", dark ? "#9c9890" : "#968d82"),
+    label: v("--text-2", dark ? "#bdb8b0" : "#5c554d"),
+    work: v("--st-work", "#df8e1d"),
+    ask: v("--st-ask", "#d20f39"),
+    done: v("--st-done", "#179299"),
+    idle: v("--st-idle", "#9ca0b0"),
+    pick: v("--brand-soft", dark ? "#47342d" : "#fbe8e0"),
+  };
+  return dark
+    ? { ...base, wall: "#686c75", dim: "#4a4d54", shelf: "#9a8466", sofa: "#7d6f93", thing: "#858a94", wood: "#6e5c49", rack: "#43464d", plant: "#7fb77e", me: "#ffffff", screen: "#89b4fa", led1: "#a6e3a1", led2: "#f9e2af" }
+    : { ...base, work: "#c27a12", wall: "#a39a8d", dim: "#d3ccc0", shelf: "#a0805c", sofa: "#8f7fae", thing: "#8b8f98", wood: "#c4a98a", rack: "#a7acb4", plant: "#40a02b", me: "#24211d", screen: "#1e66f5", led1: "#40a02b", led2: "#df8e1d" };
+}
+
+const isWide = (ch: string) => {
+  const c = ch.codePointAt(0) ?? 0;
+  return (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xff00 && c <= 0xff60);
+};
+export const cellsOf = (s: string) => {
+  let n = 0;
+  for (const ch of s) n += isWide(ch) ? 2 : 1;
+  return n;
+};
+/** n칸에 맞게 자르고 넘치면 … */
+export function fit(s: string, n: number): string {
+  if (cellsOf(s) <= n) return s;
+  let out = "";
+  let w = 0;
+  for (const ch of s) {
+    const d = isWide(ch) ? 2 : 1;
+    if (w + d > n - 1) break;
+    out += ch;
+    w += d;
+  }
+  return out + "…";
+}
+
+// ── 그리기 ──
+
+/** 대문자 = 굵은 선 */
+const BOX: Record<string, string> = {
+  "─": "lr", "│": "ud", "┌": "rd", "┐": "ld", "└": "ru", "┘": "lu",
+  "━": "LR", "┃": "UD", "┏": "RD", "┓": "LD", "┗": "RU", "┛": "LU",
+};
+function snapLine(v: number, lw: number) {
+  const d = lw * DPR;
+  const half = (d % 2) / 2;
+  return (Math.round(v * DPR - half) + half) / DPR;
+}
+export function cell(ctx: CanvasRenderingContext2D, r: number, c: number, ch: string, color: string, bold = false) {
+  if (!ch || ch === " ") return;
+  const spec = BOX[ch];
+  if (spec) {
+    const x0 = c * CW;
+    const y0 = r * LH;
+    ctx.strokeStyle = color;
+    ctx.lineCap = "square";
+    for (const k of spec) {
+      const lw = k === k.toUpperCase() ? 2 : 1;
+      const d = k.toLowerCase();
+      const cx = snapLine(x0 + CW / 2, lw);
+      const cy = snapLine(y0 + LH / 2, lw);
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      if (d === "l") ctx.moveTo(x0, cy), ctx.lineTo(cx, cy);
+      if (d === "r") ctx.moveTo(cx, cy), ctx.lineTo(x0 + CW, cy);
+      if (d === "u") ctx.moveTo(cx, y0), ctx.lineTo(cx, cy);
+      if (d === "d") ctx.moveTo(cx, cy), ctx.lineTo(cx, y0 + LH);
+      ctx.stroke();
+    }
+    return;
+  }
+  ctx.fillStyle = color;
+  ctx.font = bold ? FONT_B : FONT;
+  ctx.textAlign = "center";
+  ctx.fillText(ch, c * CW + ((isWide(ch) ? 2 : 1) * CW) / 2, r * LH + LH / 2 + 1);
+}
+/** 글은 통째로: 영문은 글꼴 폭이 칸과 같아서 줄이 맞고, 한글은 제 폭으로 붙는다 */
+export function text(ctx: CanvasRenderingContext2D, r: number, c: number, s: string, color: string, bold = false) {
+  ctx.fillStyle = color;
+  ctx.font = bold ? FONT_B : FONT;
+  ctx.textAlign = "left";
+  ctx.fillText(s, c * CW, r * LH + LH / 2 + 1);
+}
+
+// ── 바닥 ──
+
+export type Cell = { r: number; c: number };
+type Tile = { ch: string; k: keyof Pal; walk: boolean; tint: boolean };
+export type Spot = Cell & { by: string | null };
+export type Desk = { r: number; c: number; seat: Cell; nameRow: number; nameCol: number; nameW: number; dept: number; owner: string | null };
+export type Place = "lib" | "lounge" | "srv" | "queue" | "tray";
+export type Floor = {
+  /** 부서 이름 (방 순서) */
+  depts: string[];
+  cols: number;
+  rows: number;
+  g: Tile[][];
+  texts: { r: number; c: number; s: string; k: keyof Pal }[];
+  desks: Desk[];
+  spots: Record<Place, Spot[]>;
+  leds: Cell[];
+  me: Cell;
+  trayCount: Cell;
+  board: { r: number; c: number; w: number; rows: number };
+  entry: Cell;
+  logRow: number;
+};
+
+/** 방 하나에 책상 줄 수 (한 줄에 둘) */
+const deskRows = (seats: number) => Math.max(2, Math.ceil(seats / 2));
+const BAND_W = 32;
+
+/** 부서 방이 한 띠에 몇 개, 방 너비 */
+function bandShape(cols: number, n: number) {
+  const per = Math.max(1, Math.min(n, Math.floor((cols - 5) / (BAND_W + 2))));
+  const w = Math.min(44, Math.floor((cols - 5 - 2 * (per - 1)) / per));
+  return { per, w };
+}
+
+/** 바닥을 만든다. depts = 부서마다 책상 수 */
+export function buildFloor(depts: { name: string; seats: number }[], cols: number): Floor {
+  const C = Math.max(104, cols);
+  const { per, w: RW } = bandShape(C, depts.length);
+  const bands: { name: string; seats: number; i: number }[][] = [];
+  depts.forEach((d, i) => {
+    if (i % per === 0) bands.push([]);
+    bands[bands.length - 1].push({ ...d, i });
+  });
+  // 띠마다: 복도 3줄 + 방 (첫 복도는 위쪽 띠 바로 아래 13~15)
+  let y = 13;
+  const bandTops: number[] = [];
+  const bandH: number[] = [];
+  for (const b of bands) {
+    bandTops.push(y + 3);
+    const h = 5 * Math.max(...b.map((d) => deskRows(d.seats))) + 3;
+    bandH.push(h);
+    y += 3 + h;
+  }
+  const B = bands.length ? y : 16; // 바깥벽 아래쪽 줄
+  const R = B + 1;
+  const g: Tile[][] = Array.from({ length: R }, () => Array.from({ length: C }, () => ({ ch: " ", k: "wall" as keyof Pal, walk: false, tint: false })));
+  const texts: Floor["texts"] = [];
+  const set = (r: number, c: number, ch: string, k: keyof Pal = "wall", walk = false) => {
+    const t = g[r]?.[c];
+    if (!t) return;
+    t.ch = ch;
+    t.k = k;
+    t.walk = walk;
+  };
+  const put = (r: number, c: number, s: string, k: keyof Pal) => [...s].forEach((ch, i) => set(r, c + i, ch, k));
+  const words = (r: number, c: number, s: string, k: keyof Pal, walk = false) => {
+    for (let i = 0; i < cellsOf(s); i++) set(r, c + i, "", k, walk);
+    texts.push({ r, c, s, k });
+  };
+  const label = (r: number, c: number, s: string) => words(r, c, ` ${s} `, "label");
+  const floorOf = (r0: number, c0: number, r1: number, c1: number) => {
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) Object.assign(g[r][c], { ch: " ", k: "wall", walk: true, tint: true });
+  };
+  const room = (r0: number, c0: number, r1: number, c1: number, heavy = false) => {
+    const [h, v, tl, tr, bl, br] = heavy ? ["━", "┃", "┏", "┓", "┗", "┛"] : ["─", "│", "┌", "┐", "└", "┘"];
+    floorOf(r0 + 1, c0 + 1, r1 - 1, c1 - 1);
+    for (let c = c0; c <= c1; c++) (set(r0, c, h), set(r1, c, h));
+    for (let r = r0; r <= r1; r++) (set(r, c0, v), set(r, c1, v));
+    set(r0, c0, tl), set(r0, c1, tr), set(r1, c0, bl), set(r1, c1, br);
+  };
+  const door = (r: number, c: number) => {
+    for (const x of [c, c + 1]) Object.assign(g[r][x], { ch: " ", k: "wall", walk: true, tint: true });
+  };
+
+  const spots: Floor["spots"] = { lib: [], lounge: [], srv: [], queue: [], tray: [] };
+  const sp = (k: Place, r: number, c: number) => spots[k].push({ r, c, by: null });
+  const leds: Cell[] = [];
+
+  // 바깥벽, 복도들, 왼쪽 세로 복도
+  room(0, 0, B, C - 1, true);
+  for (let r = 1; r < B; r++) for (let c = 1; c < C - 1; c++) Object.assign(g[r][c], { walk: false, tint: false });
+  let cy = 13;
+  for (let i = 0; i < bands.length; i++) {
+    floorOf(cy, 1, cy + 2, C - 2);
+    cy += 3 + bandH[i];
+  }
+  if (bands.length) floorOf(13, 1, B - 1, 3);
+  for (let r = 13; r <= 15; r++) Object.assign(g[r][0], { ch: " ", walk: true, tint: true });
+  words(15, 2, "입구", "muted", true);
+
+  // 위쪽 띠: 너비를 나눠 갖는다
+  const avail = C - 4 - 6;
+  const ws = [Math.round(avail * 0.2), Math.round(avail * 0.22), Math.round(avail * 0.36)];
+  ws.push(avail - ws[0] - ws[1] - ws[2]);
+  const xs: [number, number][] = [];
+  let x = 2;
+  for (const w of ws) {
+    xs.push([x, x + w - 1]);
+    x += w + 2;
+  }
+  const mid = ([a, b]: [number, number]) => Math.floor((a + b) / 2);
+
+  // 자료실
+  {
+    const [a, b] = xs[0];
+    room(1, a, 12, b);
+    door(12, mid(xs[0]));
+    label(1, a + 2, fit("자료실 · 웹 검색", b - a - 5));
+    for (const r of [3, 6, 9]) for (let c = a + 3; c <= b - 3; c++) set(r, c, "▥", "shelf");
+    for (const r of [4, 7, 10]) for (let c = a + 4; c <= b - 4; c += 4) sp("lib", r, c);
+  }
+  // 휴게실
+  {
+    const [a, b] = xs[1];
+    room(1, a, 12, b);
+    door(12, mid(xs[1]));
+    label(1, a + 2, "휴게실");
+    put(3, a + 3, "[≡]", "thing");
+    words(3, a + 7, "커피", "muted");
+    for (let c = a + 8; c <= b - 5; c++) (set(5, c, "▄", "sofa"), set(9, c, "▀", "sofa"));
+    const m = Math.floor((a + 8 + b - 5) / 2);
+    for (let c = m - 2; c <= m + 2; c++) set(7, c, "▭", "thing");
+    for (const c of [a + 9, a + 12, m + 5, m + 8]) if (c <= b - 5) (sp("lounge", 6, c), sp("lounge", 8, c));
+    for (let c = a + 4; c <= b - 3; c += 4) sp("lounge", 10, c);
+    set(2, b - 2, "♣", "plant");
+    set(11, a + 1, "♣", "plant");
+  }
+  // 대표실: 내 책상, 결재함, 알림판(기다리는 일), 그 앞에 줄 서는 자리
+  let me: Cell, trayCount: Cell, board: Floor["board"];
+  {
+    const [a, b] = xs[2];
+    room(1, a, 12, b);
+    door(12, mid(xs[2]));
+    label(1, a + 2, "대표실");
+    put(3, a + 4, "[▓▓▓▓▓▓▓▓]", "thing");
+    for (let c = a + 4; c <= a + 13; c++) set(4, c, "▀", "wood");
+    me = { r: 5, c: a + 8 };
+    g[5][a + 8].walk = false;
+    words(6, a + 5, "대표 (나)", "muted");
+    put(9, a + 2, "[▤]", "thing");
+    words(10, a + 2, "결재함", "muted");
+    trayCount = { r: 8, c: a + 2 };
+    for (const c of [a + 6, a + 8, a + 10]) sp("tray", 9, c);
+    board = { r: 2, c: a + 18, w: b - 2 - (a + 18) + 1, rows: 7 };
+    for (let r = 2; r <= 8; r++) for (let c = board.c; c < board.c + board.w; c++) g[r][c].walk = false;
+    for (let c = a + 20; c <= b - 3; c += 3) sp("queue", 10, c);
+  }
+  // 서버실
+  {
+    const [a, b] = xs[3];
+    room(1, a, 12, b);
+    door(12, mid(xs[3]));
+    label(1, a + 2, fit("서버실 · 명령", b - a - 5));
+    for (let rack = a + 3; rack + 4 <= b - 1; rack += 6) {
+      for (let r = 3; r <= 9; r++) (set(r, rack, "█", "rack"), set(r, rack + 1, "▪", "rack"), leds.push({ r, c: rack + 1 }));
+      for (const r of [4, 6, 8]) sp("srv", r, rack + 3);
+    }
+  }
+
+  // 부서 방: 책상은 두 줄씩, 이름표는 책상 아래
+  const desks: Desk[] = [];
+  const nameW = Math.floor(RW / 2) - 6;
+  bands.forEach((band, bi) => {
+    const top = bandTops[bi];
+    band.forEach((d, j) => {
+      const x0 = 4 + j * (RW + 2);
+      const bottom = top + bandH[bi] - 1;
+      room(top, x0, bottom, x0 + RW - 1);
+      door(top, x0 + RW - 8);
+      label(top, x0 + 2, fit(d.name, RW - 13));
+      for (let k = 0; k < deskRows(d.seats); k++) {
+        const r = top + 2 + 5 * k;
+        for (const sx of [x0 + 5, x0 + Math.floor(RW / 2) + 4]) {
+          put(r, sx - 1, "[  ]", "thing");
+          for (let c = sx - 1; c <= sx + 2; c++) set(r + 1, c, "▀", "wood");
+          for (let c = sx - 1; c < sx - 1 + nameW; c++) g[r + 3][c].walk = false;
+          desks.push({ r, c: sx - 1, seat: { r: r + 2, c: sx }, nameRow: r + 3, nameCol: sx - 1, nameW, dept: d.i, owner: null });
+        }
+      }
+    });
+  });
+
+  return { depts: depts.map((d) => d.name), cols: C, rows: R + 6, g, texts, desks, spots, leds, me: me!, trayCount: trayCount!, board: board!, entry: { r: 14, c: 0 }, logRow: R + 1 };
+}
+
+/** 4방향으로 걷는 가장 짧은 길 (도착 칸은 못 걷는 칸이어도 된다) */
+export function route(f: Floor, from: Cell, to: Cell): Cell[] {
+  const R = f.g.length;
+  const C = f.cols;
+  if (from.r === to.r && from.c === to.c) return [];
+  const prev = new Int32Array(R * C).fill(-1);
+  const start = from.r * C + from.c;
+  const goal = to.r * C + to.c;
+  const q = [start];
+  prev[start] = start;
+  for (let i = 0; i < q.length && prev[goal] === -1; i++) {
+    const cur = q[i];
+    const r = (cur / C) | 0;
+    const c = cur % C;
+    for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nc < 0 || nr >= R || nc >= C) continue;
+      const n = nr * C + nc;
+      if (prev[n] !== -1 || !(f.g[nr][nc].walk || n === goal)) continue;
+      prev[n] = cur;
+      q.push(n);
+    }
+  }
+  if (prev[goal] === -1) return [{ ...to }];
+  const path: Cell[] = [];
+  for (let cur = goal; cur !== start; cur = prev[cur]) path.push({ r: (cur / C) | 0, c: cur % C });
+  return path.reverse();
+}
+
+/** 움직이지 않는 것을 한 번 그려 둔다 (장면마다 이 그림 위에 그린다) */
+export function paintFloor(f: Floor, P: Pal, w: number, h: number): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(w * DPR);
+  cv.height = Math.round(h * DPR);
+  const x = cv.getContext("2d")!;
+  x.setTransform(DPR, 0, 0, DPR, 0, 0);
+  x.textBaseline = "middle";
+  x.fillStyle = P.bg;
+  x.fillRect(0, 0, w, h);
+  x.fillStyle = P.floor;
+  f.g.forEach((row, r) => row.forEach((t, c) => t.tint && x.fillRect(c * CW, r * LH, CW + 0.5, LH + 0.5)));
+  f.g.forEach((row, r) => row.forEach((t, c) => t.ch && t.ch !== " " && cell(x, r, c, t.ch, P[t.k], t.k === "label")));
+  for (const t of f.texts) text(x, t.r, t.c, t.s, P[t.k], t.k === "label");
+  return cv;
+}
+
+/** 한 칸을 바탕색으로 지우고 그린다 */
+export function paint(ctx: CanvasRenderingContext2D, f: Floor, P: Pal, r: number, c: number, ch: string, color: string, bold = false, bg?: string) {
+  ctx.fillStyle = bg ?? (f.g[r]?.[c]?.tint ? P.floor : P.bg);
+  ctx.fillRect(c * CW, r * LH, CW, LH);
+  cell(ctx, r, c, ch, color, bold);
+}

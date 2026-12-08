@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import AgentGraph from "./AgentGraph";
 import logoUrl from "./assets/logo.svg";
 import logoDarkUrl from "./assets/logo-dark.svg";
-import AgentsMap from "./AgentsMap";
+import OfficeFloor from "./OfficeFloor";
 import { KindMark } from "./agentNode";
 import { AgentsPanel, agentsOf, allDesks, Loading, mb, resetAgentOrder, StatusIcon, STATUS_TEXT, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
@@ -20,6 +20,7 @@ import { Tips } from "./tips";
 import {
   Bot,
   Branch,
+  Building,
   Chip,
   Close,
   Files,
@@ -29,7 +30,6 @@ import {
   GitGraph as GitIcon,
   Hand,
   Inbox,
-  MapFold,
   Moon,
   PanelLeft,
   Plus,
@@ -92,7 +92,7 @@ const fileKey = (f: FileRef) => `${f.root}/${f.path}${f.rev ? `@${f.rev}` : ""}`
 function tabTitle(t: Tab): string {
   if (t.kind === "file") return base(t.file.path) + (t.file.rev ? ` @${t.file.rev.slice(0, 7)}` : "");
   if (t.kind === "agent") return t.title;
-  if (t.kind === "map") return "에이전트 지도";
+  if (t.kind === "map") return "사무실";
   if (t.kind === "term") return t.title;
   if (t.kind === "settings") return "설정";
   return `깃 그래프 · ${base(t.root)}`;
@@ -218,13 +218,19 @@ export default function App() {
     document.documentElement.classList.toggle("still", !settings.motion || reducedMotion());
   }, [settings.fps, settings.motion]);
 
-  // 에이전트 탭은 그 에이전트의 활동을, 지도는 일하거나 나를 기다리는 에이전트들의 활동을 읽는다 (말풍선)
+  // 에이전트 탭은 그 에이전트의 활동을, 사무실은 일하거나 나를 기다리거나 도우미가 일하는 에이전트들의 활동을 읽는다 (갈 곳)
   const activities = useActivities(
     activeTab?.kind === "agent" && graphOn
       ? [activeTab.id]
       : activeTab?.kind === "map"
         ? agents
-            .filter((a) => a.lead.status === "blocked" || a.lead.status === "working" || a.lead.status === "quiet")
+            .filter(
+              (a) =>
+                a.lead.status === "blocked" ||
+                a.lead.status === "working" ||
+                a.lead.status === "quiet" ||
+                a.helpers.some((h) => h.status === "working"),
+            )
             .map((a) => a.lead.id)
         : [],
     agents,
@@ -575,8 +581,8 @@ export default function App() {
             <i className={`badge ${waiting.length ? "ask" : "report"}`}>{waiting.length || reports.length}</i>
           )}
         </ActButton>
-        <ActButton on={activeTab?.kind === "map"} label="에이전트 지도 (⌃⇧A)" onClick={toggleMap}>
-          <MapFold size={20} />
+        <ActButton on={activeTab?.kind === "map"} label="사무실 (⌃⇧A)" onClick={toggleMap}>
+          <Building size={20} />
         </ActButton>
         <ActButton on={view === "files"} label="파일 (⌘⇧E)" onClick={() => showView("files")}>
           <Files size={20} />
@@ -667,7 +673,7 @@ export default function App() {
               ) : t.kind === "agent" ? (
                 <Bot size={13} />
               ) : t.kind === "map" ? (
-                <MapFold size={13} />
+                <Building size={13} />
               ) : t.kind === "term" ? (
                 <Terminal size={13} />
               ) : t.kind === "settings" ? (
@@ -789,7 +795,7 @@ export default function App() {
             />
           )}
           {activeTab?.kind === "map" && (
-            <AgentsMap agents={agents} activities={activities} onOpen={openAgent} selected={selected} />
+            <OfficeFloor agents={agents} activities={activities} onOpen={openAgent} selected={selected} />
           )}
           {/* 깃 그래프 탭은 다른 탭을 보는 동안에도 그대로 두어서 돌아오면 고른 커밋·스크롤·비교 칸이 그대로다 */}
           {tabs.map(

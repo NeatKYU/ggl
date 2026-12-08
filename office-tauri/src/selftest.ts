@@ -3,7 +3,7 @@
 // - jank: 지금 화면에서 그림 사이 간격(끊김)과 할 일 줄이 밀린 시간
 // - drop: Tauri가 파일을 떨어뜨렸을 때 보내는 알림을 흉내 내서 (창 왼쪽 위 구석, 값 file=<경로>) 입력창에 무엇이 들어갔는지
 // - order: 에이전트 목록에서 첫 줄을 끌어 둘째 줄 뒤에 놓아 보고, 원래 순서로 되돌린다
-// - map: 에이전트 지도를 열고 동그라미·이름표·프로젝트 이름끼리 겹치는 곳이 있는지 센다
+// - office: 사무실 탭을 열고 직원 수, 10초 동안 그린 장면 수, 첫 직원을 눌렀을 때 열린 탭을 적는다
 // - gitops: 깃 그래프에서 더블클릭 체크아웃, 오른쪽 클릭 메뉴 체크아웃, 태그 만들기 창 (임시 저장소에서만)
 // - preview: 연 마크다운을 미리보기로 바꿔 블록·코드 색·그림을 세고, ⇧⌘V와 그림 링크(그림 탭)를 눌러 본다
 // 결과는 dev_log로 임시 파일에 적는다. 이 파일은 selftest 값을 줄 때만 불러온다.
@@ -222,53 +222,30 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     else localStorage.setItem("ggl.agentOrder", before);
     return;
   }
-  if (kind === "map") {
+  if (kind === "office") {
     await sleep(2500);
-    if (!document.querySelector(".am")) document.querySelector<HTMLElement>('[aria-label^="에이전트 지도"]')?.click();
-    await sleep(2500);
-    const rect = (el: Element) => el.getBoundingClientRect();
-    const overlaps = (sel: string, name: (el: Element) => string) => {
-      const els = [...document.querySelectorAll(sel)];
-      const out: string[] = [];
-      for (let i = 0; i < els.length; i++)
-        for (let j = i + 1; j < els.length; j++) {
-          const a = rect(els[i]);
-          const b = rect(els[j]);
-          if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2)
-            out.push(`${name(els[i])} ↔ ${name(els[j])}`);
-        }
-      return out;
-    };
-    const label = (el: Element) => (el.querySelector(".am-region-head, .am-card b")?.textContent ?? el.textContent ?? "").slice(0, 14);
-    const regions = overlaps(".am-region", label);
-    const nodes = overlaps(".am-node", label);
-    const canvas = rect(document.querySelector(".am-canvas")!);
-    const hidden = [...document.querySelectorAll(".am-region")].filter((el) => {
-      const r = rect(el);
-      return r.left < canvas.left || r.right > canvas.right || r.top < canvas.top || r.bottom > canvas.bottom;
-    });
-    const world = document.querySelector<HTMLElement>(".am-world")!;
-    const before = world.style.transform;
-    // 끌기: 바탕을 누르고 120px 옮긴다
-    const c = document.querySelector(".am-canvas")!;
-    const at = (x: number, y: number) => ({ bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
-    c.dispatchEvent(new PointerEvent("pointerdown", at(canvas.right - 30, canvas.top + 20)));
-    for (let i = 1; i <= 6; i++) window.dispatchEvent(new PointerEvent("pointermove", at(canvas.right - 30 - i * 20, canvas.top + 20 + i * 10)));
-    window.dispatchEvent(new PointerEvent("pointerup", at(canvas.right - 150, canvas.top + 80)));
-    await sleep(200);
-    const panned = world.style.transform;
-    // 확대: ⌘ + 휠
-    c.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -60, metaKey: true, clientX: canvas.left + 600, clientY: canvas.top + 300 }));
-    await sleep(200);
-    const zoomed = world.style.transform;
-    const pct = document.querySelector(".am-fit")?.textContent;
-    document.querySelector<HTMLElement>(".am-fit")?.click();
-    await sleep(200);
+    if (!document.querySelector(".of")) document.querySelector<HTMLElement>('[aria-label^="사무실"]')?.click();
+    await sleep(3000);
+    const { officeLive } = await import("./OfficeFloor");
+    const cv = document.querySelector<HTMLCanvasElement>(".of-scroll canvas");
+    if (!cv) return write("  사무실이 안 열렸어요");
+    // 10초 동안 그린 장면 수 (일하는 직원이 있으면 초당 6번쯤, 모두 쉬면 0)
+    const d0 = officeLive.draws;
+    await sleep(10_000);
+    const drawn = officeLive.draws - d0;
+    const r = cv.getBoundingClientRect();
+    const a = officeLive.actors[0];
+    let opened = "없음";
+    if (a) {
+      const at = { bubbles: true, clientX: r.left + a.x, clientY: r.top + a.y };
+      cv.dispatchEvent(new PointerEvent("pointermove", at));
+      cv.dispatchEvent(new MouseEvent("click", at));
+      await sleep(800);
+      opened = [...document.querySelectorAll(".tab")].map((t) => t.textContent?.trim()).join(" | ");
+    }
     await write(
-      `  에이전트 ${document.querySelectorAll(".am-node").length} · 칸 겹침 ${regions.length} ${JSON.stringify(regions)} · 이름표 겹침 ${nodes.length} ${JSON.stringify(nodes.slice(0, 5))}` +
-        ` · 처음에 가려지거나 밖으로 나간 칸 ${hidden.length}\n  처음 ${before}\n  끈 뒤 ${panned}\n  확대 뒤 ${zoomed} (${pct})\n  맞춤 뒤 ${world.style.transform}` +
-        `\n  말풍선 ${document.querySelectorAll(".am-bubble").length} · 선 ${document.querySelectorAll(".am-world .ge").length} · 프로젝트 동그라미 ${document.querySelectorAll(".am-hub").length}` +
-        ` · 말풍선끼리 겹침 ${overlaps(".am-bubble", (el) => el.textContent?.slice(0, 12) ?? "").length}`,
+      `  직원 ${officeLive.actors.length} · 걷는 중 ${officeLive.actors.filter((x) => x.walking).length} · 캔버스 ${Math.round(r.width)}×${Math.round(r.height)}` +
+        ` · 10초에 그린 장면 ${drawn} (움직임 ${officeLive.instant ? "끔" : officeLive.busy ? "도는 중" : "쉼"})\n  첫 직원 ${a?.id ?? "없음"}을 누른 뒤 탭: ${opened}`,
     );
     return;
   }
