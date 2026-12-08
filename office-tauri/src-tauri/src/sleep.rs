@@ -249,7 +249,7 @@ pub fn wake(s: &Sleeper) -> Result<(), String> {
     if agents.iter().any(|a| a.agent_session.as_ref().is_some_and(|x| x.value == s.session)) {
         return Err("이 대화는 이미 다른 창에서 열려 있어요".into());
     }
-    let name = format!("ggl-{}", s.session.chars().take(8).collect::<String>());
+    let name = format!("skein-{}", s.session.chars().take(8).collect::<String>());
     let mut args = vec!["--resume", s.session.as_str()];
     args.extend(s.options.iter().map(String::as_str));
     herdr::start_agent(&s.pane, "claude", &name, &args)?;

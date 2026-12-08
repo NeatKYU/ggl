@@ -37,7 +37,7 @@ export type Palette = {
 
 export const PALETTES: Palette[] = [
   {
-    id: "ggl-light", name: "ggl 밝게", dark: false,
+    id: "ggl-light", name: "Skein 밝게", dark: false,
     bg: "#fffdf9", chrome: "#f7f3ed", fg: "#2b2620", gutter: "#b9afa3", gutterActive: "#5c554d",
     line: "#f7f1e8", selection: "rgba(217, 119, 87, 0.32)", cursor: "#d97757", match: "rgba(217, 160, 60, 0.22)",
     keyword: "#b4533a", string: "#3d7a37", number: "#a15c00", comment: "#a0968a", fn: "#2f62c2", type: "#8a4fbf",
@@ -45,7 +45,7 @@ export const PALETTES: Palette[] = [
     operator: "#6d655c", meta: "#8a6a00", italicComments: true,
   },
   {
-    id: "ggl-dark", name: "ggl 어둡게", dark: true,
+    id: "ggl-dark", name: "Skein 어둡게", dark: true,
     bg: "#2b2c30", chrome: "#26272b", fg: "#e7e4de", gutter: "#6a6660", gutterActive: "#b9b4ab",
     line: "#33343b", selection: "rgba(228, 138, 105, 0.34)", cursor: "#e48a69", match: "rgba(242, 195, 107, 0.18)",
     keyword: "#f0997b", string: "#a8d08d", number: "#f2c36b", comment: "#8a857d", fn: "#8fb8ff", type: "#d2a8ff",
@@ -106,7 +106,7 @@ export const PALETTES: Palette[] = [
 const fallbackId = (dark: boolean) => (dark ? "ggl-dark" : "ggl-light");
 const themeKey = (dark: boolean) => `ggl.editorTheme.${dark ? "dark" : "light"}`;
 
-/** 앱 테마와 밝기가 같은 테마만 쓴다 (앱이 어둡게면 어두운 테마). 맞지 않는 id(예전 값, 주소의 ed=)면 ggl 테마 */
+/** 앱 테마와 밝기가 같은 테마만 쓴다 (앱이 어둡게면 어두운 테마). 맞지 않는 id(예전 값, 주소의 ed=)면 Skein 테마 */
 export function palette(id: string, appDark: boolean): Palette {
   const p = PALETTES.find((x) => x.id === id);
   return p && p.dark === appDark ? p : PALETTES.find((x) => x.id === fallbackId(appDark))!;
@@ -117,7 +117,7 @@ export const palettesFor = (dark: boolean) => PALETTES.filter((p) => p.dark === 
 
 /**
  * 밝게·어둡게마다 따로 고른 편집기 테마 (localStorage `ggl.editorTheme.light`·`ggl.editorTheme.dark`).
- * 예전에는 하나(`ggl.editorTheme`)만 남겼다: 그 값이 이 쪽 테마면 이어서 쓰고, 아니면 ggl 테마.
+ * 예전에는 하나(`ggl.editorTheme`)만 남겼다: 그 값이 이 쪽 테마면 이어서 쓰고, 아니면 Skein 테마.
  */
 export function savedThemeId(dark: boolean): string {
   const read = (key: string): unknown => {

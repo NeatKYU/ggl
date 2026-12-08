@@ -22,10 +22,13 @@ macOS용 가벼운 git 앱 (Rust, eframe/egui 0.36). 커밋 그래프, 파일 �
 | herdr에서 열기 | `herdr/herdr-plugin.toml` | `herdr/scripts/open-files.sh` |
 | 빌드, 설치, 배포 | `bundle.sh` | `install.sh` |
 
-## office-tauri (편집기 + 에이전트 모니터, Tauri + React)
+## office-tauri = Skein (편집기 + 에이전트 모니터, Tauri + React)
 
 egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 herdr 에이전트 목록, 가운데 탭에 파일 · 에이전트(상태 그래프 + 대화창) · 깃 그래프.
 에이전트는 herdr 소켓에서, 하는 일은 Claude 대화 기록(`~/.claude/projects/<프로젝트>/<세션>.jsonl`, 도우미는 `<세션>/subagents/`)에서 읽는다.
+앱 이름은 Skein이다 (2026-12-08 ggl office에서 바꿈: 번들 식별자 `com.neatkyu.skein`, 실행 파일 `skein`, 아이콘은 그대로).
+처음 켤 때 예전 식별자(`com.neatkyu.ggl.office`)의 웹뷰 저장소와 퇴근 명부를 새 자리로 복사해 온다 (`main.rs`의 `carry_over_old_name`).
+저장 키(localStorage `ggl.*`), 환경 변수(`GGL_*`), 폴더 이름(`office-tauri`)은 예전 이름 그대로 둔다.
 
 | 바꾸려는 것 | 먼저 읽을 파일 |
 |---|---|
@@ -33,7 +36,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 | 에이전트 대화창: `herdr terminal attach <창의 터미널 id>`를 가짜 터미널(PTY)에서 돌려 화면으로 보낸다. 에이전트가 끝나도 끊기지 않고 그 창의 셸이 보인다. 탭을 닫으면 attach만 끝난다. 대화창이 열려 있으면 창 어디에 파일을 끌어 놓아도 경로를 괄호 붙여넣기로 보낸다 (Claude가 그림을 [Image #N]으로) | `office-tauri/src-tauri/src/term.rs`, `office-tauri/src/AgentTerminal.tsx` (xterm.js + WebGL, 처음 열 때만 불러옴) |
 | 에이전트 목록 (도우미를 띄운 팀장, 혼자 일하는 에이전트, 퇴근 명부). Rust 이름은 아직 Office·Room·Desk | `office-tauri/src-tauri/src/office.rs` |
 | 에이전트 메모리 | `office-tauri/src-tauri/src/payroll.rs` |
-| 퇴근·깨우기·종료 (`~/Library/Application Support/com.neatkyu.ggl.office/sleepers.json`) | `office-tauri/src-tauri/src/sleep.rs` |
+| 퇴근·깨우기·종료 (`~/Library/Application Support/com.neatkyu.skein/sleepers.json`) | `office-tauri/src-tauri/src/sleep.rs` |
 | 에이전트가 하는 일 (시킨 일, 답, 도구 사용, 도우미). 대화 기록을 따라 읽는다: 처음엔 끝 4MB, 그 뒤로는 새 줄만 | `office-tauri/src-tauri/src/activity.rs` |
 | 바뀐 파일, 깃 그래프, 커밋 내용 (레인 배치는 egui 앱 `src/graph.rs`를 그대로 복사) | `office-tauri/src-tauri/src/git.rs`, `graph.rs` |
 | 화면 뼈대 (아이콘 줄, 옆 패널, 탭, 상태 줄, 단축키, 미리보기 주소 값) | `office-tauri/src/App.tsx` |
@@ -83,16 +86,16 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   "http://localhost:1420/?pick=w1:p1&theme=dark"`.
   주소 값: `pick=<에이전트 id>`(목록에서 누른 것처럼 에이전트 탭을 연다), `graph=<id>`, `git=1`, `map=1`(사무실), `view=agents|files`,
   `agentGraph=on|off`, `motion=off|always`(always는 창이 뒤에 있어도 움직인다: CPU를 잴 때), (실제 앱에서도 `view=agents|files`),
-  `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`(앱 테마와 밝기가 다르면 ggl 테마. `quick=<검색어>`면 ⌘P 창에 그 글을 넣고 연다), `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
+  `root=<저장소>&edit=<파일>&diff=1&quick=1&ed=<편집기 테마 id>`(앱 테마와 밝기가 다르면 Skein 테마. `quick=<검색어>`면 ⌘P 창에 그 글을 넣고 연다), `find=<글>`(찾기 창, `<글>|<바꿀 글>`이면 바꾸기 줄까지), `md=preview|split|code`(마크다운·SVG를 처음 열 때의 보기), `theme=light|dark`,
   `vanish=<에이전트 id>`(미리보기만: 2.5초 뒤 그 에이전트를 목록에서 빼서 끝난 뒤 터미널 보기를 본다),
   깃 그래프 가짜 작업 `stalled=1`(멈춘 머지 띠), `fail=1`(푸시가 거절된 것처럼), `slow=<ms>`(읽는 명령을 늦게 돌려줘서 읽는 중 고리·막대를 본다), `gdiff=<줄>:<파일 번호>`(그 커밋의 그 파일 비교 칸을 연다).
   화면 밖 창(snap.swift, 뒤에서 켠 앱)은 WebKit이 그림 차례를 늦춰서 CodeMirror가 줄 높이를 못 재고 줄 번호가 어긋나 보일 수 있다. 편집기 화면은 헤드리스 Chrome으로도 본다.
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
-  실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/ggl office.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
+  실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/Skein.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
   화면이 잠겨 있거나 창이 가려져 있으면 WebKit이 그리지 않아서 하얗게 찍힌다.
 - 사용자 화면을 가리지 않는다: 시험용으로 앱을 켤 때는 `open -g`(뒤에서 켜기)로, 창을 앞으로 가져오는(`activate`) 시험이나 측정은 하지 않는다.
   창이 앞에 있어야만 되는 측정(창 앞에서 CPU 재기, 진짜 키 보내기)은 사용자에게 먼저 묻는다.
-- 자가 시험 (사용자 화면을 누르지 않고 실제 앱 안에서 잰다): `open -g --env "GGL_OFFICE_OPEN=<값>&selftest=<종류>&log=<임시 폴더의 파일>" "…/ggl office.app"`
+- 자가 시험 (사용자 화면을 누르지 않고 실제 앱 안에서 잰다): `open -g --env "GGL_OFFICE_OPEN=<값>&selftest=<종류>&log=<임시 폴더의 파일>" "…/Skein.app"`
   - `type`: 열린 대화창에 글자를 넣고 화면에 나오기까지 (`pick=<버려도 되는 에이전트 창>&agentGraph=off`와 함께)
   - `keys`: 밖에서 진짜 키를 보낼 때 입력기 이벤트 순서와 보낸 글자를 적는다. 키는 ggl 프로세스에만 보낸다
     (`CGEvent.postToPid`, 다른 앱으로 안 감). 이때 ggl이 앞에 있어야 해서 잠깐 앞으로 가져왔다가 iTerm을 돌려 놓는다
@@ -132,9 +135,9 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
 - git을 다시 읽는 것(바뀐 파일, 파일 목록, 깃 그래프)은 그 저장소에서 일하는 에이전트의 상태가 바뀔 때만, 1.5초에 한 번으로 모아서 한다.
   큰 저장소(Sun-Onboarding)는 한 번에 바뀐 파일 70ms, 깃 그래프 600개 130ms, 파일 목록 40ms가 든다.
   뒤에서 도는 일의 비용: `GGL_COST_REPO=<저장소> cargo test --release measures_background_costs -- --ignored --nocapture`
-- 앱: `cd office-tauri && npx tauri build --bundles app` → `src-tauri/target/release/bundle/macos/ggl office.app`
-- 설치 ("다시 깔아줘"): `cd office-tauri && sh scripts/install-app.sh --open` → 빌드해서 `/Applications/ggl office.app`에 깔고
-  (Finder 응용 프로그램·Launchpad에 보이게), 떠 있던 ggl office를 끄고 새 것을 뒤에서 켠다. 빌드 폴더의 앱은 앱 목록에 안 보인다.
+- 앱: `cd office-tauri && npx tauri build --bundles app` → `src-tauri/target/release/bundle/macos/Skein.app`
+- 설치 ("다시 깔아줘"): `cd office-tauri && sh scripts/install-app.sh --open` → 빌드해서 `/Applications/Skein.app`에 깔고
+  (Finder 응용 프로그램·Launchpad에 보이게), 떠 있던 Skein을 끄고 새 것을 뒤에서 켠다. 빌드 폴더의 앱은 앱 목록에 안 보인다.
 - 클래스 이름을 상태나 색 이름으로 지을 때는 앞말을 붙인다 (`t-shell`). `.shell` 같은 이름이 다른 규칙과 겹쳐서
   그래프 이름표가 화면 높이만큼 커진 적이 있다 (가짜 데이터에는 안 나오고 실제 앱에서만 나왔다).
 - 움직임은 CSS 애니메이션 말고 `ticker.ts`의 타이머 하나(requestAnimationFrame)로 한꺼번에 옮긴다
@@ -146,7 +149,7 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 her
   밝은 테마는 catppuccin latte, 어두운 테마는 mocha 값 (`app.css`의 `--st-*`).
 - 어두운 테마 바탕은 2026-12-03에 「너무 어둡다, 좀 라이트다크로」 해서 한 단계 밝혔다. 바탕 계열(`--bg`·`--surface`·`--line`·`--*-soft`)만
   OKLab 밝기 +0.07 (바탕 #111214 → #212224, 카드 #1b1c20 → #2c2d31), 글자·강조색은 그대로. `--muted`는 글자 대비 4.5를 지키게 조금 올렸다.
-  대화창 바탕(`AgentTerminal.tsx`의 `DARK`)과 편집기 「ggl 어둡게」(`editor/themes.ts`)도 같이 맞춘다.
+  대화창 바탕(`AgentTerminal.tsx`의 `DARK`)과 편집기 「Skein 어둡게」(`editor/themes.ts`)도 같이 맞춘다.
 - 2026-12-01 기준 (밝은 테마, 한 화면): 앱 4.3MB, 메모리 약 105MB (앱 26 + 웹뷰 79), 60초 평균 CPU 0.3%
 - 편집기를 넣은 뒤: 앱 4.7MB. 사무실만 볼 때 약 103MB (편집기 코드는 처음 열 때만 읽는다).
   Sun-Onboarding의 Dart 파일을 열면 웹뷰 +39MB, Dart 언어 서버 0.7~1.0GB (처음 분석 약 15초, 그 뒤 자동완성 0.1~0.9초).

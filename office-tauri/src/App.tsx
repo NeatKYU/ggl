@@ -926,7 +926,7 @@ function AddMenu(props: {
   return (
     <div className="menu add-menu" role="menu" ref={box} style={{ top: props.at.bottom + 4, left: Math.max(8, props.at.right - 240) }}>
       <span className="menu-note">{where}에서 열어요</span>
-      <button type="button" role="menuitem" onClick={() => props.onPick(null)} title="ggl 안에서 셸을 띄워요. 탭을 닫으면 셸도 끝나요">
+      <button type="button" role="menuitem" onClick={() => props.onPick(null)} title="Skein 안에서 셸을 띄워요. 탭을 닫으면 셸도 끝나요">
         <Terminal size={14} /> 새 터미널
       </button>
       <button type="button" role="menuitem" onClick={() => props.onPick("claude")} title="herdr에 새 탭을 만들어 띄워요 (herdr 화면은 그대로)">
