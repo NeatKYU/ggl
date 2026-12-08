@@ -19,7 +19,7 @@ export function measure(ctx: CanvasRenderingContext2D, dpr: number) {
 
 export type Pal = Record<
   | "bg" | "floor" | "wall" | "label" | "muted" | "dim" | "text" | "text2" | "shelf" | "sofa" | "thing" | "wood" | "rack" | "plant"
-  | "work" | "ask" | "done" | "idle" | "me" | "screen" | "led1" | "led2" | "pick",
+  | "work" | "ask" | "done" | "idle" | "me" | "screen" | "led1" | "led2" | "pick" | "hl",
   string
 >;
 
@@ -39,6 +39,8 @@ export function palette(dark: boolean): Pal {
     done: v("--st-done", "#179299"),
     idle: v("--st-idle", "#9ca0b0"),
     pick: v("--brand-soft", dark ? "#47342d" : "#fbe8e0"),
+    /** 마우스를 올린 작업대 */
+    hl: v("--brand", dark ? "#e48a69" : "#d97757"),
   };
   return dark
     ? { ...base, wall: "#686c75", dim: "#4a4d54", shelf: "#9a8466", sofa: "#7d6f93", thing: "#858a94", wood: "#6e5c49", rack: "#43464d", plant: "#7fb77e", me: "#ffffff", screen: "#89b4fa", led1: "#a6e3a1", led2: "#f9e2af" }

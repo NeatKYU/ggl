@@ -312,6 +312,17 @@ function drawScene(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, layer: HTM
 
   f.desks.forEach((d, i) => {
     const a = d.owner ? crew.actors.get(d.owner) : null;
+    // 마우스를 올린 직원의 작업대: 바탕을 칠하고 책상·화면 틀을 강조색으로
+    const lit = !!a && a.id === hover;
+    if (lit) {
+      ctx.fillStyle = P.pick;
+      ctx.beginPath();
+      ctx.roundRect((d.c - 1) * CW, d.r * LH - 2, (Math.max(6, d.nameW) + 2) * CW, (d.nameRow - d.r + 1) * LH + 4, 6);
+      ctx.fill();
+      cell(ctx, d.r, d.c, "[", P.hl, true);
+      cell(ctx, d.r, d.c + 3, "]", P.hl, true);
+      for (let c = d.c; c <= d.c + 3; c++) cell(ctx, d.r + 1, c, "▀", P.hl);
+    }
     let s = "  ";
     let col = P.dim;
     if (a) {
@@ -319,12 +330,13 @@ function drawScene(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, layer: HTM
       if (here && a.status === "working") (s = SCREEN[(k + i * 2) % SCREEN.length]), (col = P.screen);
       else if (here) (s = "▒▒"), (col = P.muted);
       else s = "░░";
-      const on = a.id === selected || (!a.helper && a.lead === selected);
+      const on = lit || a.id === selected || (!a.helper && a.lead === selected);
       const tag = (a.team ? "팀장 " : a.helper ? "└ " : "") + a.name;
-      text(ctx, d.nameRow, d.nameCol, fit(tag, d.nameW), a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
+      text(ctx, d.nameRow, d.nameCol, fit(tag, d.nameW), lit ? P.text : a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
     }
-    paint(ctx, f, P, d.r, d.c + 1, s[0], col);
-    paint(ctx, f, P, d.r, d.c + 2, s[1], col);
+    const bg = lit ? P.pick : undefined;
+    paint(ctx, f, P, d.r, d.c + 1, s[0], col, false, bg);
+    paint(ctx, f, P, d.r, d.c + 2, s[1], col, false, bg);
   });
   for (const l of f.leds) {
     const v = (Math.sin(k * 0.9 + l.r * 2.3 + l.c * 1.1) + 1) / 2;
@@ -371,7 +383,9 @@ function drawScene(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, layer: HTM
   if (h) {
     const s = fit(`${h.helper ? "도우미 · " : ""}${h.name} · ${STATUS_TEXT[h.status]}${h.act !== STATUS_TEXT[h.status] ? ` · ${h.act}` : ""}`, 72);
     const w = cellsOf(s) + 2;
-    const tr = h.pos.r >= 2 ? h.pos.r - 2 : h.pos.r + 2;
+    // 자리에 앉아 있으면 칠한 작업대 위에, 아니면 머리 위 두 줄에
+    const seated = h.seat && h.pos.r === h.seat.seat.r && h.pos.c === h.seat.seat.c;
+    const tr = seated ? h.seat!.r - 1 : h.pos.r >= 2 ? h.pos.r - 2 : h.pos.r + 2;
     const tc = Math.max(0, Math.min(f.cols - w, h.pos.c - Math.floor(w / 2)));
     ctx.fillStyle = P.floor;
     ctx.strokeStyle = P.wall;
