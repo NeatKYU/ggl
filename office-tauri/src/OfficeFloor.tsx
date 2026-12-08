@@ -164,11 +164,10 @@ class Crew {
       if (!best || Math.abs(a.pos.c - c) < Math.abs(best.pos.c - c)) best = a;
     }
     if (best) return best;
+    // 작업대 칸(모니터부터 이름표까지, 칠하는 사각형과 같은 범위) 안 어디든
     for (const d of this.floor.desks) {
       if (!d.owner) continue;
-      const onName = r === d.nameRow && c >= d.nameCol && c < d.nameCol + d.nameW;
-      const onDesk = (r === d.r || r === d.r + 1) && c >= d.c && c <= d.c + 3;
-      if (onName || onDesk) return this.actors.get(d.owner) ?? null;
+      if (r >= d.r && r <= d.nameRow && c >= d.nameCol && c < d.nameCol + d.nameW) return this.actors.get(d.owner) ?? null;
     }
     const b = this.floor.board;
     const id = board.get(r);
