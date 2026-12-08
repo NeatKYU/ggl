@@ -1,31 +1,14 @@
 // 왼쪽 파일 목록(바뀐 파일 표시)과 ⌘P 빠른 열기. 편집기(CodeMirror)를 불러오기 전에도 쓸 수 있게 따로 둔다.
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { IconButton, Loading } from "./agents";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
+import { fuzzy } from "./fuzzy";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, Refresh, Search } from "./icons";
 import type { Changed, Project } from "./types";
 
 export const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 /** 저장소 고르기 목록 끝의 "프로젝트 추가" 항목 값 */
 export const ADD_PROJECT = "\u0000add";
-
-/** 빠른 열기 점수: 글자가 차례로 들어 있어야 하고, 이어지거나 파일 이름·단어 앞에서 맞으면 더 높다 */
-function score(path: string, q: string): number {
-  const p = path.toLowerCase();
-  const name = path.lastIndexOf("/") + 1;
-  let at = 0;
-  let run = 0;
-  let s = 0;
-  for (const ch of q) {
-    const i = p.indexOf(ch, at);
-    if (i < 0) return -1;
-    run = i === at ? run + 1 : 0;
-    const wordStart = i === 0 || "/_.-".includes(p[i - 1]);
-    s += 1 + run * 2 + (i >= name ? 2 : 0) + (wordStart ? 3 : 0);
-    at = i + 1;
-  }
-  return s - path.length * 0.01;
-}
 
 type Node = { dirs: Map<string, Node>; files: string[] };
 
@@ -209,25 +192,51 @@ export function FilesPanel(props: TreeProps) {
   );
 }
 
-export function QuickOpen(props: { files: string[]; recent: string[]; onPick: (p: string) => void; onClose: () => void }) {
+/** 검색어에 맞은 글자를 칠한다 (`from` = `text`가 경로에서 시작하는 자리) */
+function Marked({ text, from, hits }: { text: string; from: number; hits: Set<number> }) {
+  if (hits.size === 0) return <>{text}</>;
+  const parts: ReactNode[] = [];
+  for (let i = 0; i < text.length; ) {
+    const on = hits.has(from + i);
+    let j = i + 1;
+    while (j < text.length && hits.has(from + j) === on) j++;
+    parts.push(on ? <mark key={i}>{text.slice(i, j)}</mark> : text.slice(i, j));
+    i = j;
+  }
+  return <>{parts}</>;
+}
+
+export function QuickOpen(props: {
+  files: string[];
+  recent: string[];
+  initial?: string;
+  onPick: (p: string) => void;
+  onClose: () => void;
+}) {
   const { files, recent, onPick, onClose } = props;
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(props.initial ?? "");
   const [sel, setSel] = useState(0);
   const results = useMemo(() => {
     const query = q.toLowerCase().replace(/\s+/g, "");
-    if (!query) return [...recent.filter((f) => files.includes(f)), ...files.filter((f) => !recent.includes(f))].slice(0, 50);
-    return files
-      .map((f) => [f, score(f, query)] as const)
-      .filter(([, s]) => s >= 0)
-      .sort((a, b) => b[1] - a[1])
+    if (!query)
+      return [...recent.filter((f) => files.includes(f)), ...files.filter((f) => !recent.includes(f))]
+        .slice(0, 50)
+        .map((path) => ({ path, hits: new Set<number>() }));
+    const found: { path: string; score: number; hits: number[] }[] = [];
+    for (const path of files) {
+      const m = fuzzy(path, query);
+      if (m) found.push({ path, ...m });
+    }
+    return found
+      .sort((a, b) => b.score - a.score)
       .slice(0, 50)
-      .map(([f]) => f);
+      .map((r) => ({ path: r.path, hits: new Set(r.hits) }));
   }, [q, files, recent]);
   useEffect(() => setSel(0), [q]);
   const key = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") setSel((s) => Math.min(s + 1, results.length - 1));
     else if (e.key === "ArrowUp") setSel((s) => Math.max(s - 1, 0));
-    else if (e.key === "Enter" && results[sel]) onPick(results[sel]);
+    else if (e.key === "Enter" && results[sel]) onPick(results[sel].path);
     else if (e.key === "Escape") onClose();
     else return;
     e.preventDefault();
@@ -247,15 +256,22 @@ export function QuickOpen(props: { files: string[]; recent: string[]; onPick: (p
           />
         </label>
         <ul className="qo-list" role="listbox">
-          {results.map((f, i) => (
-            <li key={f} role="option" aria-selected={i === sel}>
-              <button type="button" className={i === sel ? "on" : ""} onMouseEnter={() => setSel(i)} onClick={() => onPick(f)}>
-                <FileTypeIcon path={f} />
-                <b>{base(f)}</b>
-                <span>{f.slice(0, f.length - base(f).length).replace(/\/$/, "")}</span>
-              </button>
-            </li>
-          ))}
+          {results.map(({ path: f, hits }, i) => {
+            const name = f.lastIndexOf("/") + 1;
+            return (
+              <li key={f} role="option" aria-selected={i === sel}>
+                <button type="button" className={i === sel ? "on" : ""} onMouseEnter={() => setSel(i)} onClick={() => onPick(f)}>
+                  <FileTypeIcon path={f} />
+                  <b>
+                    <Marked text={f.slice(name)} from={name} hits={hits} />
+                  </b>
+                  <span>
+                    <Marked text={f.slice(0, Math.max(0, name - 1))} from={0} hits={hits} />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
           {results.length === 0 && <li className="qo-none">{files.length ? "맞는 파일이 없어요" : <Loading text="파일 목록을 읽는 중…" />}</li>}
         </ul>
       </div>

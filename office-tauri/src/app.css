@@ -13,6 +13,8 @@
   --muted: #968d82;
   --brand: #d97757;
   --brand-soft: #fbe8e0;
+  /* 바탕이 brand-soft여도 읽히는 진한 주황 (⌘P에서 맞은 글자) */
+  --brand-ink: #b5532f;
   --ask: #c26a00;
   --ask-soft: #fdf0da;
   --report: #2f6bd6;
@@ -71,6 +73,7 @@
   --muted: #9c9890;
   --brand: #e48a69;
   --brand-soft: #47342d;
+  --brand-ink: #e48a69;
   --ask: #f2b55f;
   --ask-soft: #4d3f2b;
   --report: #8db4ff;
@@ -490,6 +493,8 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .qo-list b { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
 .qo-list span { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .qo-none { padding: 14px; color: var(--muted); font-size: 13px; }
+/* 검색어에 맞은 글자: VS Code처럼 색 + 굵게 */
+.qo-list mark { background: none; color: var(--brand-ink); font-weight: 700; }
 
 /* ── 첫 화면 (열린 탭이 없을 때) ── */
 .welcome { position: absolute; inset: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 16px; align-content: start; padding: 28px; }

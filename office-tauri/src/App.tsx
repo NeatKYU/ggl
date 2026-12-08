@@ -146,7 +146,8 @@ export default function App() {
   const allRoots = [...new Set([...roots, ...projects])];
   const [files, setFiles] = useState<string[] | null>(null);
   const [project, setProject] = useState<Project | null>(null);
-  const [quick, setQuick] = useState(false);
+  /** ⌘P 창: null이면 닫힘, 글이면 처음 검색어 (보통 "") */
+  const [quick, setQuick] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   /** 바뀌면 파일 표시와 깃 그래프를 다시 읽는다 */
   const [stamp, setStamp] = useState(0);
@@ -328,7 +329,7 @@ export default function App() {
   };
   const openQuick = () => {
     if (!root) return say("저장소를 먼저 골라 주세요");
-    setQuick(true);
+    setQuick("");
   };
 
   // 켠 뒤 잠깐 쉬었다가 대화창 코드(xterm.js)를 미리 읽어 둔다. 처음 에이전트를 누를 때 멈칫하지 않게.
@@ -394,7 +395,7 @@ export default function App() {
   }, [root]);
 
   // 그 저장소의 파일 목록 (파일 패널이나 ⌘P를 쓸 때만)과 바뀐 파일
-  const needFiles = view === "files" || quick;
+  const needFiles = view === "files" || quick !== null;
   /** 파일 패널의 새로 읽기를 눌렀다: 다 읽을 때까지 그 단추에 도는 고리 (뒤에서 다시 읽을 때는 조용히) */
   const [filesLoading, setFilesLoading] = useState(0);
   const refreshAsked = useRef(false);
@@ -422,7 +423,7 @@ export default function App() {
       .catch(() => setProject(null));
   }, [root, stamp]);
 
-  // ── 화면 확인용: 주소 뒤 ?pick=&graph=&git=1&root=&edit=&diff=1&quick=1 (앱은 GGL_OFFICE_OPEN) ──
+  // ── 화면 확인용: 주소 뒤 ?pick=&graph=&git=1&root=&edit=&diff=1&quick=1|<검색어> (앱은 GGL_OFFICE_OPEN) ──
   useEffect(() => {
     if (!office) return;
     (async () => {
@@ -437,7 +438,8 @@ export default function App() {
       if (q.get("map") === "1") addTab({ key: "map", kind: "map" });
       if (q.get("settings") === "1") openSettings();
       if (q.get("pick")) select(q.get("pick")!, false);
-      if (q.get("quick") === "1") setQuick(true);
+      const qo = q.get("quick");
+      if (qo) setQuick(qo === "1" ? "" : qo);
       if (q.get("agentGraph")) setGraphOn(q.get("agentGraph") === "on");
       const v = q.get("view");
       if (v === "agents" || v === "files") setView(v);
@@ -862,13 +864,14 @@ export default function App() {
 
       <Tips />
 
-      {quick && root && (
+      {quick !== null && root && (
         <QuickOpen
+          initial={quick}
           files={files ?? []}
           recent={recent}
-          onClose={() => setQuick(false)}
+          onClose={() => setQuick(null)}
           onPick={(p) => {
-            setQuick(false);
+            setQuick(null);
             openFile({ root, path: p });
           }}
         />
