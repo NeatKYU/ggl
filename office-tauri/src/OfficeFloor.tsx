@@ -5,7 +5,7 @@
 // 걷거나 일하는 직원이 있을 때만 장면을 다시 그리고(일할 때 초당 6번, 걸을 때 14번), 모두 쉬면 타이머도 없다. 움직임을 끄면 걷지 않고 바로 옮긴다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
-import { CW, LH, buildFloor, cell, cellsOf, fit, floorRows, measure, paint, paintFloor, palette, route, text, textMid } from "./officeArt";
+import { CW, LH, buildFloor, cell, cellsOf, fit, floorRows, measure, overflow, paint, paintFloor, palette, route, text, textMid } from "./officeArt";
 import type { Cell, Desk as Seat, Floor, Pal, Place, Spot } from "./officeArt";
 import { useSettings } from "./settings";
 import { onFrame, reducedMotion } from "./ticker";
@@ -262,13 +262,13 @@ class Crew {
       return l?.seat ? { r: l.seat.seat.r, c: l.seat.seat.c + 2 } : { ...f.entry };
     }
     const list = f.spots[g];
-    if (!list.length) return { ...f.entry };
-    let s = a.spot && list.includes(a.spot) ? a.spot : undefined;
+    let s = a.spot && (list.includes(a.spot) || f.extra[g].includes(a.spot)) ? a.spot : undefined;
     for (let i = 0; !s && i < list.length; i++) {
       const x = list[(a.seed * 7 + i) % list.length];
       if (!x.by) s = x;
     }
-    s ??= list[a.seed % list.length];
+    // 자리가 다 찼으면 그 방 문 앞 복도에 줄 선다
+    s ??= f.extra[g].find((x) => !x.by) ?? overflow(f, g);
     s.by = a.id;
     a.spot = s;
     return { r: s.r, c: s.c };
