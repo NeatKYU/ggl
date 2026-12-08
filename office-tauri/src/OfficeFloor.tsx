@@ -5,7 +5,7 @@
 // 걷거나 일하는 직원이 있을 때만 장면을 다시 그리고(일할 때 초당 6번, 걸을 때 14번), 모두 쉬면 타이머도 없다. 움직임을 끄면 걷지 않고 바로 옮긴다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
-import { CW, LH, buildFloor, cell, cellsOf, fit, floorRows, measure, paint, paintFloor, palette, route, text } from "./officeArt";
+import { CW, LH, buildFloor, cell, cellsOf, fit, floorRows, measure, paint, paintFloor, palette, route, text, textMid } from "./officeArt";
 import type { Cell, Desk as Seat, Floor, Pal, Place, Spot } from "./officeArt";
 import { useSettings } from "./settings";
 import { onFrame, reducedMotion } from "./ticker";
@@ -319,7 +319,7 @@ function drawScene(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, layer: HTM
     if (lit) {
       ctx.fillStyle = P.pick;
       ctx.beginPath();
-      ctx.roundRect((d.c - 1) * CW, d.r * LH - 2, (Math.max(6, d.nameW) + 2) * CW, (d.nameRow - d.r + 1) * LH + 4, 6);
+      ctx.roundRect(d.nameCol * CW - 2, d.r * LH - 2, d.nameW * CW + 4, (d.nameRow - d.r + 1) * LH + 4, 6);
       ctx.fill();
       cell(ctx, d.r, d.c, "[", P.hl, true);
       cell(ctx, d.r, d.c + 3, "]", P.hl, true);
@@ -334,7 +334,7 @@ function drawScene(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, layer: HTM
       else s = "░░";
       const on = lit || a.id === selected || (!a.helper && a.lead === selected);
       const tag = (a.team ? "팀장 " : a.helper ? "└ " : "") + a.name;
-      text(ctx, d.nameRow, d.nameCol, fit(tag, d.nameW), lit ? P.text : a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
+      textMid(ctx, d.nameRow, d.nameCol + d.nameW / 2, fit(tag, d.nameW), lit ? P.text : a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
     }
     const bg = lit ? P.pick : undefined;
     paint(ctx, f, P, d.r, d.c + 1, s[0], col, false, bg);

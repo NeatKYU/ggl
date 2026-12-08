@@ -110,6 +110,13 @@ export function cell(ctx: CanvasRenderingContext2D, r: number, c: number, ch: st
   ctx.textAlign = "center";
   ctx.fillText(ch, c * CW + ((isWide(ch) ? 2 : 1) * CW) / 2, r * LH + LH / 2 + 1);
 }
+/** 글을 가운데 맞춤 (mid = 가운데 칸 좌표, 소수도 된다) */
+export function textMid(ctx: CanvasRenderingContext2D, r: number, mid: number, s: string, color: string, bold = false) {
+  ctx.fillStyle = color;
+  ctx.font = bold ? FONT_B : FONT;
+  ctx.textAlign = "center";
+  ctx.fillText(s, mid * CW, r * LH + LH / 2 + 1);
+}
 /** 글은 통째로: 영문은 글꼴 폭이 칸과 같아서 줄이 맞고, 한글은 제 폭으로 붙는다 */
 export function text(ctx: CanvasRenderingContext2D, r: number, c: number, s: string, color: string, bold = false) {
   ctx.fillStyle = color;
@@ -302,7 +309,10 @@ export function buildFloor(depts: DeptSize[], cols: number): Floor {
 
   // 부서 방: 책상은 두 줄씩, 이름표는 책상 아래
   const desks: Desk[] = [];
-  const nameW = Math.floor(RW / 2) - 6;
+  // 방 안을 좌우 두 칸으로 똑같이 나누고 가운데에 통로. 책상과 이름표는 칸 가운데에
+  const AISLE = 4;
+  const slotW = Math.floor((RW - 2 - AISLE) / 2);
+  const pad = Math.floor((RW - 2 - (2 * slotW + AISLE)) / 2);
   bands.forEach((band, bi) => {
     const top = bandTops[bi];
     band.forEach((d, j) => {
@@ -313,11 +323,12 @@ export function buildFloor(depts: DeptSize[], cols: number): Floor {
       label(top, x0 + 2, fit(d.name, RW - 13));
       for (let k = 0; k < deskRows(d.seats); k++) {
         const r = top + 2 + 5 * k;
-        for (const sx of [x0 + 5, x0 + Math.floor(RW / 2) + 4]) {
-          put(r, sx - 1, "[  ]", "thing");
-          for (let c = sx - 1; c <= sx + 2; c++) set(r + 1, c, "▀", "wood");
-          for (let c = sx - 1; c < sx - 1 + nameW; c++) g[r + 3][c].walk = false;
-          desks.push({ r, c: sx - 1, seat: { r: r + 2, c: sx }, nameRow: r + 3, nameCol: sx - 1, nameW, dept: d.i, owner: null });
+        for (const s0 of [x0 + 1 + pad, x0 + 1 + pad + slotW + AISLE]) {
+          const dc = s0 + Math.floor((slotW - 4) / 2);
+          put(r, dc, "[  ]", "thing");
+          for (let c = dc; c <= dc + 3; c++) set(r + 1, c, "▀", "wood");
+          for (let c = s0; c < s0 + slotW; c++) g[r + 3][c].walk = false;
+          desks.push({ r, c: dc, seat: { r: r + 2, c: dc + 1 }, nameRow: r + 3, nameCol: s0, nameW: slotW, dept: d.i, owner: null });
         }
       }
     });
