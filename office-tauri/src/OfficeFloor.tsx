@@ -18,8 +18,14 @@ import type { Activity, Agent, Kind, Status, ToolUse } from "./types";
 
 /** 화면에 맞추려고 이보다 더 줄여야 하면 줄이지 않고 스크롤한다 */
 const MIN_ZOOM = 0.55;
-/** 한 칸 걷는 데 드는 초 (설정의 걷는 속도). 보통 = 초당 14칸: 더 느리면 짧은 도구가 끝나기 전에 도착하지 못했다 */
-const STEP = { slow: 0.11, normal: 0.07, fast: 0.045 };
+/**
+ * 한 걸음에 드는 초 (설정의 걷는 속도). 보통 = 초당 30걸음 (2026-12-09 「이동할때는 빠르게」, 전에는 14칸).
+ * 한 걸음은 보통 한 칸이고, 길이 MAX_STEPS걸음보다 길면 한 걸음에 여러 칸을 가서 먼 길도 보통 0.8초 안에 닿는다
+ */
+const STEP = { slow: 0.06, normal: 0.033, fast: 0.022 };
+const MAX_STEPS = 24;
+/** 허락받은 뒤 ✓를 보여 주는 걸음 수 (보통 0.8초) */
+const OK_STEPS = 24;
 /** Claude Code의 로딩 글자처럼 돈다 */
 const SPIN = ["✢", "✶", "✻", "✽", "✻", "✶"];
 const SCREEN = ["▓▒", "▒▓", "▓▓", "▒░", "░▓", "▓░"];
@@ -54,6 +60,8 @@ type Actor = {
   seat: Seat | null;
   pos: Cell;
   path: Cell[];
+  /** 한 걸음에 가는 칸 수 (먼 길은 여러 칸) */
+  stride: number;
   goal: Goal;
   next: Goal[];
   spot: Spot | null;
@@ -256,7 +264,7 @@ class Crew {
     for (const a of [...this.actors.values()]) {
       if (a.ok > 0) (a.ok--, (moved = true));
       if (!a.path.length) continue;
-      a.pos = a.path.shift()!;
+      a.pos = a.path.splice(0, a.stride).pop()!;
       moved = true;
       if (!a.path.length) this.arrive(a);
     }
@@ -305,7 +313,7 @@ class Crew {
     const fresh = !a;
     if (!a) {
       a = {
-        id, ...rest, status: before?.status ?? info.status, seat: null, pos: { ...this.floor.entry }, path: [], goal: "exit", next: [],
+        id, ...rest, status: before?.status ?? info.status, seat: null, pos: { ...this.floor.entry }, path: [], stride: 1, goal: "exit", next: [],
         spot: null, carry: false, leaving: false, reported: before?.reported ?? false, ok: 0, seed: before?.seed ?? this.seq,
       };
       this.seq = Math.max(this.seq, a.seed) + 1;
@@ -325,22 +333,33 @@ class Crew {
     a.leaving = false;
     /** 걷지 않고 바로 제자리로 */
     const now = fresh && (mount || !!before);
+    /**
+     * 걷는 도중에 갈 곳이 바뀌면 돌아서지 않고 가던 곳에 닿은 뒤에 간다 (2026-12-09 「이동하다가 다시 돌아가고 이러는데 별로다」:
+     * 명령 → 읽기 → 명령처럼 도구가 금방 바뀌면 서버실로 가다 책상으로 돌아오기를 되풀이했다). 나가는 길은 바로 바꾼다
+     */
+    const onTheWay = (g: Goal) => !fresh && a.path.length > 0 && a.goal !== g && a.goal !== "exit" && a.goal !== "lead";
     if (want === "done") {
       // 끝냈으면 결재함에 보고서를 넣고 대표실에서 기다린다 (내가 볼 때까지. 보고 나면 쉼이라 휴게실로)
       if (a.reported && !fresh) return;
       const had = a.reported;
       a.reported = true;
-      if (now || had) this.go(a, "wait");
-      else {
-        a.carry = true;
-        this.go(a, "tray", ["wait"]);
-      }
+      const plan: Goal[] = now || had ? ["wait"] : ["tray", "wait"];
+      if (plan[0] === "tray") a.carry = true;
+      if (onTheWay(plan[0])) a.next = plan;
+      else this.go(a, plan[0], plan.slice(1));
     } else {
       a.reported = false;
       if (fresh || a.goal !== want || a.next.length || (moved && want === "desk")) {
-        if (!fresh && a.goal !== want && (want === "lib" || want === "srv")) this.say(a, `${want === "lib" ? "자료실" : "서버실"}로 · ${a.act}`);
-        a.carry = false;
-        this.go(a, want);
+        // 갈 곳이 새로 바뀐 때만 남긴다 (가던 곳에 닿기를 기다리는 동안 또 남기지 않게)
+        if (!fresh && a.goal !== want && a.next[0] !== want && (want === "lib" || want === "srv")) this.say(a, `${want === "lib" ? "자료실" : "서버실"}로 · ${a.act}`);
+        if (onTheWay(want)) {
+          a.next = [want];
+          // 결재함에 가는 길이 아니면 들고 있던 보고서는 내려놓는다 (결재함에 안 들르니 계속 들고 다니게 된다)
+          if (a.goal !== "tray") a.carry = false;
+        } else {
+          a.carry = false;
+          this.go(a, want);
+        }
       }
     }
     if (now) this.settle(a);
@@ -351,7 +370,7 @@ class Crew {
     if (a.status === info.status) return;
     if (info.status === "blocked") this.say(a, `허락이 필요해요 · ${info.act.replace(/^허락: /, "")}`, info.status);
     else if (a.status === "blocked" && info.status === "working") {
-      a.ok = 12;
+      a.ok = OK_STEPS;
       this.say(a, "허락받았어요", info.status);
     } else if (info.status === "done" && !info.helper) this.say(a, "일을 끝냈어요 · 결재함으로", info.status);
     else if (info.status === "working" && (a.status === "idle" || a.status === "done")) this.say(a, "일을 시작했어요", info.status);
@@ -409,6 +428,7 @@ class Crew {
     a.goal = g;
     a.next = next;
     a.path = route(this.floor, a.pos, this.target(a, g));
+    a.stride = Math.max(1, Math.ceil(a.path.length / MAX_STEPS));
     if (!a.path.length) this.arrive(a);
   }
 
@@ -753,9 +773,12 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
       const c = crew.current;
       if (!c) return;
       let changed = false;
-      if (t - last >= step) {
-        last = t;
-        changed = c.step();
+      // 장면이 늦게 와도(창이 뒤면 초당 10번) 지난 시간만큼 걷는다
+      if (!last) last = t;
+      const n = Math.floor((t - last) / step);
+      if (n > 0) {
+        last = n > 8 ? t : last + n * step;
+        for (let i = 0; i < Math.min(n, 8); i++) changed = c.step() || changed;
       }
       const k = Math.floor(t * 6);
       if (k !== frame.current) (frame.current = k), (changed = true);
