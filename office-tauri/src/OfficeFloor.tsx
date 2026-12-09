@@ -34,6 +34,10 @@ type Actor = {
   lead: string;
   kind: Kind;
   name: string;
+  /** 사무실에 그리는 번호표: 팀장·혼자 일하는 에이전트는 `3`, 도우미·하청은 팀장 번호를 붙여 `3-1` (제목은 마우스를 올리면) */
+  no: string;
+  /** 번호표의 내 몫 (`3-1`이면 1). 있는 동안 그대로 둔다 */
+  n: number;
   status: Status;
   helper: boolean;
   /** 하청: 에이전트가 뒤에 돌려 둔 일 (helper도 참이라 도우미처럼 앉고 나간다) */
@@ -60,7 +64,7 @@ type Actor = {
   ok: number;
   seed: number;
 };
-type Info = Pick<Actor, "lead" | "kind" | "name" | "status" | "helper" | "sub" | "since" | "team" | "dept" | "project" | "act"> & {
+type Info = Pick<Actor, "lead" | "kind" | "name" | "no" | "n" | "status" | "helper" | "sub" | "since" | "team" | "dept" | "project" | "act"> & {
   want: Goal | "done";
 };
 /** 색: 상태, 하청은 화면 색 */
@@ -96,6 +100,27 @@ function actText(s: Status, t: ToolUse | null, act: Activity | undefined): strin
   return STATUS_TEXT[s];
 }
 
+/**
+ * 번호 매기기: 있던 직원은 그 번호 그대로 (다른 직원이 나가도 당겨지지 않게), 새 직원은 비어 있는 가장 작은 번호.
+ * 탭을 막 열었으면 모두 새 직원이라 바닥 차례(방 차례, 그 안에서는 목록 순서)대로 1, 2, 3…
+ */
+function numbers(ids: string[], prev: (id: string) => number | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  const used = new Set<number>();
+  for (const id of ids) {
+    const p = prev(id);
+    if (p && !used.has(p)) (out.set(id, p), used.add(p));
+  }
+  let n = 1;
+  for (const id of ids) {
+    if (out.has(id)) continue;
+    while (used.has(n)) n++;
+    out.set(id, n);
+    used.add(n);
+  }
+  return out;
+}
+
 /** 직원들: 실제 상태에서 갈 곳을 정하고 한 칸씩 걷게 한다 */
 class Crew {
   actors = new Map<string, Actor>();
@@ -112,13 +137,23 @@ class Crew {
    */
   sync(list: Agent[], acts: Record<string, Activity>, deptOf: Map<string, number>, before: Map<string, Actor> | null, mount: boolean) {
     const seen = new Set<string>();
+    const prev = (id: string) => (this.actors.get(id) ?? before?.get(id))?.n;
+    const leadNo = numbers(list.map((ag) => ag.lead.id), prev);
+    // 도우미·하청은 팀장마다 따로 1, 2… (하청 id = `<팀장>#<작업 번호>`)
+    const crewNo = new Map<string, string>();
+    for (const ag of list) {
+      const ids = [...ag.helpers.map((h) => h.id), ...(acts[ag.lead.id]?.background ?? []).map((b) => `${ag.lead.id}#${b.id}`)];
+      for (const [id, k] of numbers(ids, prev)) crewNo.set(id, `${leadNo.get(ag.lead.id)}-${k}`);
+    }
+    const mine = (no: string) => Number(no.split("-").pop());
     // 팀장·혼자 일하는 직원이 먼저 책상을 고른다
     for (const ag of list) {
       const d = ag.lead;
       const act = acts[d.id];
       const t = currentTool(d.status, act);
+      const no = String(leadNo.get(d.id));
       const info: Info = {
-        lead: d.id, kind: d.kind, name: d.title, status: d.status, helper: false, sub: false, since: 0, team: ag.helpers.length > 0,
+        lead: d.id, kind: d.kind, name: d.title, no, n: mine(no), status: d.status, helper: false, sub: false, since: 0, team: ag.helpers.length > 0,
         dept: deptOf.get(d.project) ?? 0, project: d.project, act: actText(d.status, t, act), want: wantOf(d.status, t),
       };
       this.upsert(d.id, info, before?.get(d.id), mount);
@@ -130,8 +165,9 @@ class Crew {
         const ha = act?.helpers.find((x) => h.id.endsWith(`/${x.id}`));
         const working = h.status === "working";
         const t = working && ha?.last && !ha.last.done ? ha.last : null;
+        const no = crewNo.get(h.id) ?? "";
         const info: Info = {
-          lead: ag.lead.id, kind: ag.lead.kind, name: h.title, status: h.status, helper: true, sub: false, since: 0, team: false,
+          lead: ag.lead.id, kind: ag.lead.kind, name: h.title, no, n: mine(no), status: h.status, helper: true, sub: false, since: 0, team: false,
           dept: deptOf.get(ag.lead.project) ?? 0, project: ag.lead.project,
           act: t ? toolText(t) : ha?.last ? toolText(ha.last) : STATUS_TEXT[h.status], want: working ? placeOf(t) : "desk",
         };
@@ -143,8 +179,9 @@ class Crew {
     for (const ag of list) {
       for (const b of acts[ag.lead.id]?.background ?? []) {
         const id = `${ag.lead.id}#${b.id}`;
+        const no = crewNo.get(id) ?? "";
         const info: Info = {
-          lead: ag.lead.id, kind: ag.lead.kind, name: b.label || (b.kind === "watch" ? "지켜보기" : "명령"), status: "idle",
+          lead: ag.lead.id, kind: ag.lead.kind, name: b.label || (b.kind === "watch" ? "지켜보기" : "명령"), no, n: mine(no), status: "idle",
           helper: true, sub: true, since: b.time, team: false, dept: deptOf.get(ag.lead.project) ?? 0, project: ag.lead.project,
           act: b.kind === "watch" ? "지켜보는 중 (Monitor)" : "뒤에서 명령을 돌리는 중", want: "desk",
         };
@@ -392,8 +429,8 @@ function drawScene(
       else if (here) (s = "▒▒"), (col = P.muted);
       else s = "░░";
       const on = lit || a.id === selected || (!a.helper && a.lead === selected);
-      const tag = (a.team ? "팀장 " : a.sub ? "하청 " : a.helper ? "└ " : "") + a.name;
-      textMid(ctx, d.nameRow, d.nameCol + d.nameW / 2, fit(tag, d.nameW), lit ? P.text : a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
+      // 제목은 다 들어가지도 않아서 번호만 (2026-12-09). 제목·상태·하는 일은 마우스를 올리면 말풍선에
+      textMid(ctx, d.nameRow, d.nameCol + d.nameW / 2, a.no, lit ? P.text : a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
     }
     const bg = lit ? P.pick : undefined;
     paint(ctx, f, P, d.r, d.c + 1, s[0], col, false, bg);
@@ -413,18 +450,19 @@ function drawScene(
   board.clear();
   let r = b.r;
   text(ctx, r++, b.c, `기다리는 일 ${asks.length + reports.length}`, P.text, true);
-  const nameW = Math.min(14, Math.floor(b.w * 0.4));
+  // 이름 대신 책상 번호 (남는 자리는 하는 일에)
+  const nameW = Math.max(2, ...[...asks, ...reports].map((a) => a.no.length));
   for (const a of asks) {
     if (r >= b.r + b.rows) break;
     cell(ctx, r, b.c, "!", P.ask, true);
-    text(ctx, r, b.c + 2, fit(a.name, nameW), P.text2);
+    text(ctx, r, b.c + 2, a.no, P.text2, true);
     text(ctx, r, b.c + 3 + nameW, fit(a.act.replace(/^허락: /, ""), b.w - nameW - 3), P.ask);
     board.set(r++, a.id);
   }
   for (const a of reports) {
     if (r >= b.r + b.rows) break;
     cell(ctx, r, b.c, "▤", P.done, true);
-    text(ctx, r, b.c + 2, fit(a.name, nameW), P.text2);
+    text(ctx, r, b.c + 2, a.no, P.text2, true);
     text(ctx, r, b.c + 3 + nameW, "보고서", P.muted);
     board.set(r++, a.id);
   }
@@ -439,14 +477,14 @@ function drawScene(
     if (a.carry && floorAt(y, x + 1)) paint(ctx, f, P, y, x + 1, "≡", P.text2, true);
   }
 
-  // 마우스를 올린 직원: 이름 · 상태 · 하는 일 (하청은 하는 일 · 맡긴 에이전트 · 돈 시간)
+  // 마우스를 올린 직원: 번호 · 이름 · 상태 · 하는 일 (하청은 맡긴 에이전트 · 하는 일 · 돈 시간)
   const h = hover ? crew.actors.get(hover) : null;
   if (h) {
     const boss = crew.actors.get(h.lead)?.name;
     const s = fit(
       h.sub
-        ? `하청 · ${h.name} · ${h.leaving ? "끝남" : `${h.act} · ${ran(h.since)}`}${boss ? ` · ${boss}의 일` : ""}`
-        : `${h.helper ? "도우미 · " : ""}${h.name} · ${STATUS_TEXT[h.status]}${h.act !== STATUS_TEXT[h.status] ? ` · ${h.act}` : ""}`,
+        ? `${h.no} 하청 · ${h.name}${boss ? ` · ${boss}의 일` : ""} · ${h.leaving ? "끝남" : `${h.act} · ${ran(h.since)}`}`
+        : `${h.no} ${h.helper ? "도우미 · " : ""}${h.name} · ${STATUS_TEXT[h.status]}${h.act !== STATUS_TEXT[h.status] ? ` · ${h.act}` : ""}`,
       72,
     );
     // 자리에 앉아 있으면 칠한 작업대 위에, 아니면 머리 위 두 줄에
