@@ -6,6 +6,7 @@ import logoUrl from "./assets/logo.svg";
 import logoDarkUrl from "./assets/logo-dark.svg";
 import OfficeFloor from "./OfficeFloor";
 import { KindMark } from "./agentNode";
+import { AccountButton } from "./accounts";
 import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, StatusIcon, STATUS_TEXT, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
@@ -879,6 +880,7 @@ export default function App() {
             {project.behind ? ` ↓${project.behind}` : ""}
           </button>
         )}
+        <AccountButton say={say} />
         <span className="grow" />
         <span className="sb-editor" ref={setStatusSlot} />
       </footer>

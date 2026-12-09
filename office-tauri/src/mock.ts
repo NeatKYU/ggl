@@ -7,6 +7,18 @@ const HOME = "/Users/sun";
 const now = Math.floor(Date.now() / 1000);
 const ms = Date.now();
 
+const inDays = (d: number) => new Date(Date.now() + d * 86400000).toISOString();
+const ACCOUNTS = [
+  { n: 1, email: "work@example.com", plan: "Max 20x", current: false,
+    usage: { fetched_at: Math.floor(Date.now() / 1000) - 7200, error: null,
+      limits: [{ name: "주간", percent: 3, resets_at: inDays(6.5) }, { name: "Fable 주간", percent: 2, resets_at: inDays(6.5) }] } },
+  { n: 2, email: "side@example.com", plan: "Max 5x", current: false, usage: { fetched_at: 1, error: "expired", limits: [] } },
+  { n: 3, email: "me@example.com", plan: "Max 20x", current: true,
+    usage: { fetched_at: Math.floor(Date.now() / 1000), error: null,
+      limits: [{ name: "5시간", percent: 41, resets_at: inDays(0.1) }, { name: "주간", percent: 17, resets_at: inDays(5.3) },
+        { name: "Fable 주간", percent: 92, resets_at: inDays(5.3) }] } },
+];
+
 function desk(id: string, title: string, project: string, status: Desk["status"], mem: number, extra: Partial<Desk> = {}): Desk {
   return {
     id,
@@ -484,6 +496,9 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     focus: null,
     wake: null,
     sleep_agents: [],
+    accounts: ACCOUNTS,
+    account_usage: ACCOUNTS,
+    account_use: "work@example.com 계정으로 바꿨어요",
     list_files: FILES,
     git_bar: cmd === "git_bar" ? gitBar() : null,
     git_menu: cmd === "git_menu" ? gitMenu((args?.sha as string | null) ?? null) : null,

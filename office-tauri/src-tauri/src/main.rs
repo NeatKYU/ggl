@@ -1,5 +1,6 @@
 //! Skein (예전 이름 ggl office): 편집기 옆에 herdr 에이전트와 Claude 도우미를 보여 준다.
 //! 화면은 바뀔 때만 다시 그린다. herdr 구독과 파일 감시가 깨우고, 그 사이에는 아무것도 하지 않는다.
+mod account;
 mod activity;
 mod dock;
 mod files;
@@ -404,6 +405,24 @@ async fn end_agent(app: AppHandle, pane: String) -> Result<(), String> {
     job.await.map_err(|e| e.to_string())?
 }
 
+/// 저장된 Claude 계정 (ccsw). ccsw가 없으면 None (화면에 계정 단추를 띄우지 않는다).
+#[tauri::command]
+async fn accounts() -> Result<Option<Vec<account::Account>>, String> {
+    blocking(|| Ok(account::available().then(account::list))).await
+}
+
+/// 계정마다 사용량을 새로 확인하고 목록을 돌려준다 (몇 초 걸린다)
+#[tauri::command]
+async fn account_usage() -> Result<Vec<account::Account>, String> {
+    blocking(account::refresh_usage).await
+}
+
+/// 이 계정으로 바꾼다. 떠 있는 Claude는 다음 요청부터 새 계정을 쓴다.
+#[tauri::command]
+async fn account_use(n: usize) -> Result<String, String> {
+    blocking(move || account::switch(n)).await
+}
+
 /// 퇴근 명부에서 깨운다.
 #[tauri::command]
 async fn wake(app: AppHandle, pane: String) -> Result<(), String> {
@@ -584,6 +603,9 @@ fn main() {
             pick_project,
             sleep_agents,
             end_agent,
+            accounts,
+            account_usage,
+            account_use,
             wake,
             project,
             git_graph,

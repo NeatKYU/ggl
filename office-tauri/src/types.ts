@@ -66,6 +66,18 @@ export type Office = {
 /** 화면에서 쓰는 모양: 에이전트 하나와 그 도우미 */
 export type Agent = { lead: Desk; helpers: Desk[]; doneHelpers: number };
 
+/** Claude 계정 한도 하나 (5시간, 주간, 모델별 주간). `resets_at`은 ISO 8601 */
+export type Limit = { name: string; percent: number; resets_at: string | null };
+
+/** 저장된 Claude 계정 (ccsw). `n`은 ccsw 번호, 사용량 `error`: dead · expired · failed */
+export type Account = {
+  n: number;
+  email: string;
+  plan: string;
+  current: boolean;
+  usage: { fetched_at: number; limits: Limit[]; error: string | null } | null;
+};
+
 /** 퇴근시키기 결과 하나 */
 export type Outcome = {
   pane: string;

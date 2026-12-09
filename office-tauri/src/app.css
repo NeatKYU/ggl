@@ -867,6 +867,34 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 }
 .set-tag { color: var(--muted); font-size: 11.5px; margin-right: 6px; }
 
+/* Claude 계정 (accounts.tsx): 상태 줄 단추 위에 뜨는 창 */
+.sb-item.acct-full { color: var(--danger); font-weight: 700; }
+.acct {
+  position: fixed; z-index: 60; width: 380px; white-space: normal; text-align: left; max-height: calc(100vh - 80px); overflow: auto; padding: 12px 12px 10px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-lift); font-size: 12.5px;
+}
+.acct-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.acct-head b { font-size: 13px; }
+.acct-check { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; }
+.acct-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.acct-list li { padding: 8px 8px 7px; border-radius: 9px; }
+.acct-list li.on { background: var(--brand-soft); }
+.acct-row { display: flex; align-items: center; gap: 6px; }
+.acct-mark { width: 10px; color: var(--brand); font-size: 10px; }
+.acct-name { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.acct-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.acct-name small { color: var(--muted); font-size: 11px; }
+.acct-now { color: var(--brand-ink); font-size: 11.5px; font-weight: 700; }
+.acct-bar { display: grid; grid-template-columns: 70px 1fr 34px 96px; align-items: center; gap: 6px; margin: 5px 0 0 16px; font-size: 11.5px; }
+.acct-label { color: var(--text-2); }
+.acct-track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.acct-track i { display: block; height: 100%; border-radius: 3px; background: var(--brand); }
+.acct-track i.full { background: var(--danger); }
+.acct-pct { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.acct-reset { color: var(--muted); white-space: nowrap; }
+.acct-bad { margin: 5px 0 0 16px; color: var(--danger); font-size: 11.5px; }
+.acct-foot { margin: 10px 4px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+
 /* 터미널 묶음 (키퍼의 셸 창): 아이콘은 프로그램이 돌면 초록 */
 .row.t-shell { cursor: pointer; padding-top: 5px; padding-bottom: 5px; }
 .t-shell-mark { display: grid; place-items: center; width: 17px; height: 17px; margin: 0 1px; color: var(--muted); }
