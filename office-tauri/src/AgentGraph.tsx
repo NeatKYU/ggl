@@ -1,4 +1,4 @@
-// 에이전트 탭: 위에 상태 그래프(켜고 끌 수 있다), 아래에 herdr에서 보는 그 Claude Code 대화창.
+// 에이전트 탭: 위에 상태 그래프(켜고 끌 수 있다), 아래에 키퍼 창에 붙은 대화창.
 // 그래프는 hide처럼 동그라미: 나 ─ 에이전트(종류 아이콘, 링 색이 상태) ─ 오른쪽에 도우미들과 코드·터미널·웹·도구.
 // 선의 색과 모양은 상태를 따르고, 지금 주고받는 선은 점선 무늬가 천천히 흐른다: 최근 8초 안에 쓴 도구의 선, 일하는 도우미의 선,
 // 허락 요청과 보고는 상태가 바뀐 뒤 6초 동안만. 점선 무늬와 도는 호는 공용 타이머(ticker.ts)가 옮긴다.
@@ -8,7 +8,7 @@ import { AgentNode } from "./agentNode";
 import { currentTool, IconButton, isKeep, kindLabel, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
 import { type Edge, type Flow, Lines, link, linkCircles, type Tone } from "./graphParts";
 import { Splitter, useStoredSize } from "./split";
-import { Bot, Code, Diagram, Files, GitGraph, Globe, OpenOut, Person, Plug, Terminal, Zzz } from "./icons";
+import { Bot, Code, Diagram, Files, GitGraph, Globe, Person, Plug, Terminal, Zzz } from "./icons";
 import type { Activity, Agent, HelperActivity, Project, Status, ToolGroup } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
@@ -43,14 +43,13 @@ type Props = {
   agent: Agent | null;
   /** 탭을 열 때의 제목. 에이전트가 끝나도 남는다. */
   title: string;
-  /** 탭이 붙은 herdr 창. 에이전트가 끝나 목록에서 빠져도 그 창의 셸을 계속 보여 준다. */
+  /** 탭이 붙은 키퍼 창. 에이전트가 끝나 목록에서 빠져도 그 창의 셸을 계속 보여 준다. */
   tabPane: string | null;
   activity: Activity | null;
   /** 그래프를 보여 준다 (끄면 대화창만) */
   graph: boolean;
   onGraph: () => void;
   dark: boolean;
-  onFocus: (pane: string) => void;
   onSleep: (panes: string[]) => void;
   onGit: (cwd: string) => void;
   onFiles: (cwd: string) => void;
@@ -91,11 +90,6 @@ export default function AgentGraph(props: Props) {
           >
             <Diagram size={16} />
           </button>
-          {pane && !isKeep(pane) && (
-            <IconButton label="herdr에서 보기 (터미널 앱을 앞으로 가져와요)" onClick={() => props.onFocus(pane)}>
-              <OpenOut size={16} />
-            </IconButton>
-          )}
           <IconButton label="이 저장소의 파일 목록" onClick={() => props.onFiles(lead.cwd)}>
             <Files size={16} />
           </IconButton>
@@ -121,12 +115,6 @@ export default function AgentGraph(props: Props) {
             </span>
           </span>
           <span className="state shell">터미널</span>
-          <span className="grow" />
-          {pane && !isKeep(pane) && (
-            <IconButton label="herdr에서 보기 (터미널 앱을 앞으로 가져와요)" onClick={() => props.onFocus(pane)}>
-              <OpenOut size={16} />
-            </IconButton>
-          )}
         </header>
       )}
 

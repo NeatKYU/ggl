@@ -1,5 +1,5 @@
-//! Skein (예전 이름 ggl office): 편집기 옆에 herdr 에이전트와 Claude 도우미를 보여 준다.
-//! 화면은 바뀔 때만 다시 그린다. herdr 구독과 파일 감시가 깨우고, 그 사이에는 아무것도 하지 않는다.
+//! Skein (예전 이름 ggl office): 편집기 옆에 키퍼(keep.rs)가 띄운 에이전트와 Claude 도우미를 보여 준다.
+//! 화면은 바뀔 때만 다시 그린다. 키퍼 지켜보기와 파일 감시가 깨우고, 그 사이에는 아무것도 하지 않는다.
 mod account;
 mod activity;
 mod agents;
@@ -8,7 +8,6 @@ mod files;
 mod git;
 mod graph;
 mod detect;
-mod herdr;
 mod keep;
 mod lsp;
 mod office;
@@ -64,14 +63,6 @@ struct Outcome {
 #[tauri::command]
 fn office(current: tauri::State<Current>) -> office::Office {
     current.0.lock().unwrap().clone()
-}
-
-#[tauri::command]
-async fn focus(pane: String) -> Result<(), String> {
-    if keep::is_keep(&pane) {
-        return Err("Skein에서 띄운 에이전트라 herdr에는 없어요".into());
-    }
-    blocking(move || herdr::focus(&pane)).await
 }
 
 /// 탭 줄의 + 단추: 키퍼(keep.rs)에 새 창을 만들어 에이전트(Claude·Codex)나 셸(`agent`가 없을 때)을 띄우고 그 창 id를 돌려준다.
@@ -133,17 +124,17 @@ async fn pick_project(app: AppHandle, start: Option<String>) -> Result<Option<St
     .await
 }
 
-/// ggl에서 끝난 에이전트를 열었다: herdr에도 봤다고 알려서 끝남(안 읽음)을 지운다
+/// Skein에서 끝난 에이전트를 열었다: 키퍼에 봤다고 알려서 끝남(안 읽음)을 지운다
 #[tauri::command]
 async fn seen(pane: String) -> Result<(), String> {
-    if keep::is_keep(&pane) {
-        return blocking(move || keep::seen(&pane)).await;
+    if !keep::is_keep(&pane) {
+        return Ok(());
     }
-    blocking(move || herdr::mark_seen(&pane)).await
+    blocking(move || keep::seen(&pane)).await
 }
 
-/// 에이전트 대화창을 연다 (`herdr agent attach`). 글자는 "term-output", 끝나면 "term-exit"로 알린다.
-/// `cwd`를 주면 herdr에 붙는 대신 그 폴더에서 셸을 띄운다 (탭 줄 + → 새 터미널). 없는 폴더면 홈.
+/// 에이전트 대화창을 연다 (키퍼 창에 붙는다). 글자는 "term-output", 끝나면 "term-exit"로 알린다.
+/// `cwd`를 주면 키퍼 대신 Skein 안에서 그 폴더의 셸을 띄운다 (키퍼를 못 쓸 때의 새 터미널). 없는 폴더면 홈.
 #[tauri::command]
 fn term_open(
     app: AppHandle,
@@ -161,7 +152,7 @@ fn term_open(
     let target = match &dir {
         Some(d) => term::Target::Shell(d),
         None if keep::is_keep(&pane) => term::Target::Keep(&pane, dark.unwrap_or(true)),
-        None => term::Target::Attach(&pane),
+        None => return Err(format!("에이전트 창을 찾지 못했어요: {pane}")),
     };
     terms.open(
         id,
@@ -419,8 +410,8 @@ async fn sleep_agents(app: AppHandle, panes: Vec<String>) -> Vec<Outcome> {
 #[tauri::command]
 async fn end_agent(app: AppHandle, pane: String) -> Result<(), String> {
     let job = tauri::async_runtime::spawn_blocking(move || {
-        // 키퍼 창은 창째 닫는다 (셸과 에이전트에 SIGHUP)
-        let result = if keep::is_keep(&pane) { keep::kill(&pane) } else { sleep::end_one(&pane) };
+        // 창째 닫는다 (셸과 에이전트에 SIGHUP)
+        let result = keep::kill(&pane);
         app.state::<Kick>().send();
         result
     });
@@ -466,36 +457,6 @@ async fn wake(app: AppHandle, pane: String) -> Result<(), String> {
 /// 바뀐 신호를 모아서 사무실을 다시 만들고, 달라졌을 때만 화면에 알린다.
 /// "조용함"과 메모리는 시간이 지나며 바뀌므로 1분에 한 번은 다시 본다.
 fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
-    // herdr: 떠 있으면 창·상태가 바뀔 때 알림을 받는다. 없으면 (지웠거나 서버가 꺼져 있으면) 5초에서 1분까지 점점 드물게 다시 보고,
-    // 사무실은 herdr가 켜지거나 꺼질 때만 다시 만든다 (예전에는 herdr가 없어도 5초마다 다시 만들었다)
-    let herdr_tx = tx.clone();
-    std::thread::spawn(move || {
-        let mut wait = Duration::from_secs(5);
-        let mut was_on = false;
-        loop {
-            let on = herdr::reachable();
-            if on {
-                wait = Duration::from_secs(5);
-                let panes: Vec<String> = herdr::agents().unwrap_or_default().into_iter().map(|a| a.pane_id).collect();
-                let changed = || {
-                    let _ = herdr_tx.send(());
-                };
-                let broke = herdr::subscribe(&panes, &changed).is_err();
-                let _ = herdr_tx.send(());
-                if broke {
-                    std::thread::sleep(wait);
-                }
-            } else {
-                if was_on {
-                    let _ = herdr_tx.send(());
-                }
-                std::thread::sleep(wait);
-                wait = (wait * 2).min(Duration::from_secs(60));
-            }
-            was_on = on;
-        }
-    });
-
     // 키퍼 창이 생기거나 끝나거나 제목이 바뀔 때. 키퍼가 아직 없으면 (에이전트를 띄운 적이 없으면) 가끔 다시 본다.
     // 켤 때 키퍼가 없는데 지난 키퍼의 에이전트 기록이 남아 있으면 (맥을 다시 켰다) 키퍼를 띄워서 되살린다.
     let keep_tx = tx.clone();
@@ -637,7 +598,6 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             office,
-            focus,
             seen,
             new_tab,
             agent_catalog,
@@ -716,9 +676,7 @@ mod costs {
         println!("  에이전트 {agents}명");
         let projects = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".claude/projects");
         println!("  Claude 프로젝트 폴더 {}개", std::fs::read_dir(&projects).map(|d| d.count()).unwrap_or(0));
-        let _ = time("  herdr 에이전트 목록 한 번", 5, || crate::herdr::agents().map(|a| a.len()));
-        let pane = office.shared.first().map(|d| d.id.clone()).unwrap_or_default();
-        time("  에이전트 하나의 메모리 (payroll)", 5, || crate::payroll::agent_mb(&pane));
+        let _ = time("  키퍼 창 목록 한 번", 5, || crate::keep::list().map(|l| l.len()));
         for repo in [std::env::var("GGL_COST_REPO").unwrap_or_default(), env!("CARGO_MANIFEST_DIR").to_string()] {
             if repo.is_empty() {
                 continue;

@@ -1,4 +1,4 @@
-//! herdr 에이전트, 키퍼(keep.rs)가 띄운 에이전트, Claude 도우미 기록으로 에이전트 목록을 만든다.
+//! 키퍼(keep.rs)가 띄운 에이전트와 Claude 도우미 기록으로 에이전트 목록을 만든다.
 //! - 일하는 도우미가 있는 에이전트는 `Room`(팀)이 되고, 도우미가 그 아래에 하나씩 붙는다.
 //! - 마지막 도우미가 끝나도 결과를 볼 수 있게 팀을 `ROOM_GRACE` 동안 남긴다.
 //! - 나머지는 혼자 일하는 에이전트(`shared`)다. 퇴근한 에이전트는 퇴근 명부에 있다.
@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::sleep::{self, Sleeper};
-use crate::{herdr, keep, payroll};
+use crate::{keep, payroll};
 
 /// 마지막 도우미가 끝난 뒤 방을 남겨 두는 시간
 const ROOM_GRACE: Duration = Duration::from_secs(30 * 60);
@@ -26,10 +26,6 @@ pub struct Office {
     pub shells: Vec<Shell>,
     /// 깨어 있는 에이전트가 쓰는 메모리 합 (MB)
     pub payroll_mb: u32,
-    /// herdr가 떠 있는데 말이 안 통한다 (꺼져 있는 것은 오류가 아니다)
-    pub error: Option<String>,
-    /// herdr가 떠 있다 (상태 줄·설정의 herdr 표시)
-    pub herdr: bool,
 }
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -58,13 +54,13 @@ pub struct Room {
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct Desk {
     pub id: String,
-    /// claude | codex | other
+    /// claude | codex | 목록(agents.rs)의 다른 에이전트 id | 직접 추가한 에이전트 id
     pub kind: String,
     pub title: String,
     pub project: String,
     /// working | idle | blocked | done | quiet | unknown
     pub status: String,
-    /// herdr 창 (도우미는 창이 없다)
+    /// 키퍼 창 (도우미는 창이 없다)
     pub pane: Option<String>,
     /// 일하는 폴더 (코드와 커밋을 보여 줄 저장소)
     pub cwd: String,
@@ -72,8 +68,6 @@ pub struct Desk {
     pub mem_mb: Option<u32>,
     /// 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 도우미 없음)
     pub can_sleep: bool,
-    /// herdr에서 지금 보고 있는 창이라 "모두 퇴근"에서 뺀다
-    pub focused: bool,
     /// Claude 대화 번호 (활동 기록을 읽을 때 쓴다). 도우미는 없다.
     pub session: Option<String>,
 }
@@ -96,10 +90,10 @@ pub(crate) struct Helper {
     pub log: PathBuf,
 }
 
-/// 목록에 앉힐 에이전트 하나 (herdr 창이든 키퍼 창이든)
+/// 목록에 앉힐 에이전트 하나 (키퍼 창)
 struct Seat {
     pane: String,
-    /// claude | codex | 목록의 다른 에이전트 id | 직접 추가한 에이전트 id | other (herdr가 모르는 것)
+    /// claude | codex | 목록의 다른 에이전트 id | 직접 추가한 에이전트 id
     kind: String,
     /// 화면 이름 (목록의 이름이나 직접 추가할 때 정한 이름)
     name: Option<String>,
@@ -108,21 +102,10 @@ struct Seat {
     title: Option<String>,
     status: String,
     session: Option<String>,
-    focused: bool,
     mem_mb: Option<u32>,
-    /// 퇴근·깨우기를 할 수 있다
-    sleepable: bool,
 }
 
-/// herdr가 알려 준 에이전트 이름 → 종류 (Skein 목록에 없으면 other)
-fn kind_of(name: Option<&str>) -> String {
-    match name {
-        Some(n) if crate::agents::find(n).is_some() => n.to_string(),
-        _ => "other".to_string(),
-    }
-}
-
-/// 키퍼 창의 터미널 제목에서 앞의 상태 글자(Claude의 ✳·돌아가는 점)를 뗀다 (herdr의 terminal_title_stripped처럼).
+/// 키퍼 창의 터미널 제목에서 앞의 상태 글자(Claude의 ✳·돌아가는 점)를 뗀다.
 /// Codex 제목은 `⠋ 할 일 | 폴더`, 허락을 기다리면 `[ ! ] Action Required | 할 일 | 폴더`라서 할 일만 남긴다
 /// (폴더만 있으면 빈 제목: 목록이 "폴더 · Codex"로 부른다).
 fn strip_title(kind: &str, title: &str) -> String {
@@ -136,53 +119,29 @@ fn strip_title(kind: &str, title: &str) -> String {
 }
 
 pub fn build(sleepers_file: &Path) -> Office {
-    let (agents, error, herdr_on) = match herdr::agents() {
-        Ok(agents) => (agents, None, true),
-        // herdr가 꺼져 있으면 (지웠거나 켜지 않았으면) 알릴 일이 아니다: 에이전트는 Skein 키퍼에서 돈다
-        Err(e) => {
-            let on = herdr::reachable();
-            (Vec::new(), on.then_some(e), on)
-        }
-    };
     let kept = keep::list().unwrap_or_default();
-    if error.is_some() && kept.is_empty() {
-        return Office { error, herdr: herdr_on, ..Default::default() };
-    }
-    let mut seats: Vec<Seat> = agents
+    // 키퍼 창은 에이전트가 앞에 떠 있는 동안만 에이전트다 (끝나면 셸만 남는다). 상태는 키퍼가 화면으로 매긴다.
+    let seats: Vec<Seat> = kept
         .iter()
-        .map(|a| Seat {
-            pane: a.pane_id.clone(),
-            kind: kind_of(a.agent.as_deref()),
-            name: a.agent.as_deref().and_then(crate::agents::name_of).map(str::to_string),
-            cwd: a.foreground_cwd.clone().or(a.cwd.clone()).unwrap_or_default(),
-            title: a.terminal_title_stripped.clone(),
-            status: a.agent_status.clone(),
-            session: a.agent_session.as_ref().map(|s| s.value.clone()),
-            focused: a.focused,
-            mem_mb: payroll::agent_mb(&a.pane_id),
-            sleepable: true,
+        .filter(|p| p.busy && p.kind != "shell")
+        .map(|p| Seat {
+            pane: p.id.clone(),
+            kind: p.kind.clone(),
+            name: p.name.clone(),
+            cwd: p.cwd.clone(),
+            title: Some(strip_title(&p.kind, &p.title)),
+            status: p.status.clone(),
+            session: p.session.clone(),
+            mem_mb: Some(payroll::round_mb(p.procs.iter().map(|&pid| payroll::footprint(pid)).sum())),
         })
         .collect();
-    // 키퍼 창은 에이전트가 앞에 떠 있는 동안만 에이전트다 (끝나면 셸만 남는다). 상태는 키퍼가 화면으로 매긴다.
-    seats.extend(kept.iter().filter(|p| p.busy && p.kind != "shell").map(|p| Seat {
-        pane: p.id.clone(),
-        kind: p.kind.clone(),
-        name: p.name.clone(),
-        cwd: p.cwd.clone(),
-        title: Some(strip_title(&p.kind, &p.title)),
-        status: p.status.clone(),
-        session: p.session.clone(),
-        focused: false,
-        mem_mb: Some(payroll::round_mb(p.procs.iter().map(|&pid| payroll::footprint(pid)).sum())),
-        sleepable: true,
-    }));
     let projects = claude_projects();
     let now = SystemTime::now();
-    let mut office = Office { error, herdr: herdr_on, shells: office_shells(&kept), ..Default::default() };
+    let mut office = Office { shells: office_shells(&kept), ..Default::default() };
     for a in &seats {
         let (kind, cwd) = (a.kind.as_str(), &a.cwd);
         // 대화에 제목이 생기기 전 (막 띄웠을 때)은 터미널 제목이 비었거나 "Claude Code", 셸이 띄운 명령 그대로다.
-        // 그동안은 herdr 탭처럼 "폴더 · 종류"로 부른다.
+        // 그동안은 "폴더 · 종류"로 부른다.
         let title = a
             .title
             .clone()
@@ -211,12 +170,10 @@ pub fn build(sleepers_file: &Path) -> Office {
             pane: Some(a.pane.clone()),
             cwd: cwd.clone(),
             mem_mb: a.mem_mb,
-            can_sleep: a.sleepable
-                && kind == "claude"
+            can_sleep: kind == "claude"
                 && matches!(a.status.as_str(), "idle" | "done")
                 && a.session.is_some()
                 && live.is_empty(),
-            focused: a.focused,
             session: a.session.clone(),
         };
         let recent_done =
@@ -237,22 +194,17 @@ pub fn build(sleepers_file: &Path) -> Office {
                 cwd: lead.cwd.clone(),
                 mem_mb: None,
                 can_sleep: false,
-                focused: false,
                 session: None,
             })
             .collect();
         office.rooms.push(Room { id: a.pane.clone(), done_helpers: recent_done, lead, desks });
     }
-    // 터미널에서 직접 다시 연 대화와, 창이 닫혀서 깨울 수 없는 직원은 명부에 보이지 않는다.
-    // 키퍼 창이었거나 일하던 폴더를 아는 직원은 키퍼에서 깨운다 (herdr 창이 닫혔어도).
-    // 파일에서는 지우지 않는다: herdr가 다시 켜지는 동안 창 목록이 잠깐 비어도 잃지 않게.
+    // 터미널에서 직접 다시 연 대화와, 일하던 폴더를 몰라서 깨울 수 없는 직원(예전 herdr 창에서 퇴근한 것)은
+    // 명부에 보이지 않는다. 파일에서는 지우지 않는다.
     let live_sessions: Vec<&str> = seats.iter().filter_map(|a| a.session.as_deref()).collect();
-    let panes = herdr::panes().unwrap_or_default();
     office.sleepers = sleep::load(sleepers_file)
         .into_iter()
-        .filter(|s| {
-            !live_sessions.contains(&s.session.as_str()) && (panes.contains(&s.pane) || keep::is_keep(&s.pane) || !s.cwd.is_empty())
-        })
+        .filter(|s| !live_sessions.contains(&s.session.as_str()) && !s.cwd.is_empty())
         .collect();
     office
 }
@@ -313,7 +265,7 @@ fn project_name(cwd: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    /// 사무실을 한 번 만드는 시간 (앱은 바뀐 신호마다, herdr가 없으면 5초마다 만든다). 떠 있는 키퍼에 목록만 묻는다:
+    /// 사무실을 한 번 만드는 시간 (앱은 바뀐 신호마다, 그리고 1분에 한 번 만든다). 떠 있는 키퍼에 목록만 묻는다:
     /// `cargo test --release office_measure -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -328,13 +280,6 @@ mod tests {
             desks = o.shared.len() + o.rooms.len();
         }
         println!("사무실 만들기 {:.1}ms (에이전트 {desks})", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
-        let t = std::time::Instant::now();
-        for _ in 0..n {
-            let _ = crate::herdr::agents();
-            let _ = crate::herdr::reachable();
-            let _ = crate::herdr::panes();
-        }
-        println!("  그 가운데 herdr 묻기 {:.2}ms", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
     }
 
     use super::*;

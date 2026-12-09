@@ -1,5 +1,5 @@
 // Rust 쪽 office.rs, sleep.rs, git.rs, activity.rs의 구조와 같다.
-/** 에이전트 종류: claude, codex, 목록(agents.rs)의 다른 에이전트 id, 직접 추가한 에이전트 id(custom-…), other (herdr가 모르는 것) */
+/** 에이전트 종류: claude, codex, 목록(agents.rs)의 다른 에이전트 id, 직접 추가한 에이전트 id(custom-…), other (모르는 것) */
 export type Kind = string;
 
 /** 띄울 수 있는 에이전트 하나 (agents.rs `Entry`) */
@@ -40,8 +40,6 @@ export type Desk = {
   mem_mb: number | null;
   /** 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 도우미 없음) */
   can_sleep: boolean;
-  /** herdr에서 지금 보고 있는 창이라 "모두 퇴근"에서 뺀다 */
-  focused: boolean;
   session: string | null;
 };
 
@@ -84,10 +82,6 @@ export type Office = {
   shells: Shell[];
   /** 깨어 있는 에이전트가 쓰는 메모리 합 (MB) */
   payroll_mb: number;
-  /** herdr가 떠 있는데 말이 안 통한다 (꺼져 있는 것은 오류가 아니다) */
-  error: string | null;
-  /** herdr가 떠 있다 */
-  herdr: boolean;
 };
 
 /** 화면에서 쓰는 모양: 에이전트 하나와 그 도우미 */

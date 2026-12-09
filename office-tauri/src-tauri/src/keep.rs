@@ -75,7 +75,7 @@ fn sock() -> PathBuf {
     dir().join("keep.sock")
 }
 
-/// 키퍼가 맡은 창 id인가 (`k3`). herdr 창은 `w1:p3`처럼 생겼다.
+/// 키퍼가 맡은 창 id인가 (`k3`). Skein 안의 셸 탭(`term:…`)이나 예전 herdr 창(`w1:p3`)이 아니다.
 pub fn is_keep(id: &str) -> bool {
     id.strip_prefix('k').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -1581,7 +1581,7 @@ pub fn spawn_agent(kind: &str, cwd: &str, args: &[String], command: Option<&str>
 }
 
 /// 같은 대화·같은 창 번호로 띄울 수 있는 키퍼(판 2부터)가 떠 있게 한다. 예전 판에 에이전트가 돌고 있으면 에러:
-/// 예전 판은 대화 번호를 몰라서 새 대화로 열어 버린다. herdr에서 옮기기는 herdr 쪽을 내리기 전에 이것부터 본다.
+/// 예전 판은 대화 번호를 몰라서 새 대화로 열어 버린다.
 pub fn ensure_resumable() -> Result<(), String> {
     ensure()?;
     match running() {
@@ -1590,7 +1590,7 @@ pub fn ensure_resumable() -> Result<(), String> {
     }
 }
 
-/// `session`이면 그 대화를 이어서, `id`면 그 창 번호로 (깨우기, herdr에서 옮기기)
+/// `session`이면 그 대화를 이어서, `id`면 그 창 번호로 (깨우기)
 pub fn spawn_with(kind: &str, cwd: &str, args: &[String], session: Option<&str>, id: Option<&str>) -> Result<String, String> {
     if session.is_some() || id.is_some() {
         ensure_resumable()?;

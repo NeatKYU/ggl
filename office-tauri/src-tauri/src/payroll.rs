@@ -1,5 +1,4 @@
 //! 인건비: 에이전트가 쓰는 메모리. Activity Monitor의 "메모리"와 같은 값(phys_footprint)을 macOS에 직접 묻는다.
-use crate::herdr;
 
 /// 한 프로세스의 메모리 (바이트). 이미 끝난 프로세스면 0.
 pub fn footprint(pid: i32) -> u64 {
@@ -9,16 +8,7 @@ pub fn footprint(pid: i32) -> u64 {
     if rc == 0 { info.ri_phys_footprint } else { 0 }
 }
 
-/// 창에서 돌고 있는 에이전트 프로세스들의 메모리 합 (MB, 10MB 단위로 반올림해서 숫자가 덜 흔들리게)
-pub fn agent_mb(pane: &str) -> Option<u32> {
-    let info = herdr::process_info(pane).ok()?;
-    if info.shell_in_front() {
-        return None;
-    }
-    let bytes: u64 = info.foreground_processes.iter().map(|p| footprint(p.pid)).sum();
-    Some(round_mb(bytes))
-}
-
+/// 바이트 → MB, 10MB 단위로 반올림해서 숫자가 덜 흔들리게
 pub fn round_mb(bytes: u64) -> u32 {
     let mb = bytes as f64 / 1024.0 / 1024.0;
     ((mb / 10.0).round() * 10.0) as u32

@@ -1,5 +1,5 @@
-// 에이전트 대화창: herdr에서 보는 그 Claude Code 화면을 그대로 띄운다 (`herdr agent attach`를 Rust가 돌린다).
-// 눌러서 고르면 키가 에이전트로 간다. 탭을 닫거나 다른 탭으로 가면 attach만 끝나고 에이전트는 그대로다.
+// 에이전트 대화창: 키퍼 창의 화면을 그대로 띄운다 (Rust가 키퍼 소켓에 붙는다, term.rs).
+// 눌러서 고르면 키가 에이전트로 간다. 탭을 닫거나 다른 탭으로 가면 붙은 것만 끊고 에이전트는 그대로다.
 // 파일을 창 어디에 끌어다 놓아도 iTerm처럼 경로를 붙여 넣는다 (Claude Code가 그림 경로를 [Image #1]로 바꾼다).
 // xterm.js는 이 화면을 처음 열 때만 불러온다.
 import { useEffect, useRef, useState } from "react";
@@ -12,7 +12,7 @@ import { call, listenTo } from "./bridge";
 import { getSettings, useSettings } from "./settings";
 import { linkClicks } from "./termLinks";
 
-// herdr와 같은 catppuccin 색 (밝게: latte, 어둡게: mocha). 바탕은 앱 바탕과 맞춘다.
+// catppuccin 색 (밝게: latte, 어둡게: mocha). 바탕은 앱 바탕과 맞춘다.
 const LIGHT: ITheme = {
   background: "#ffffff",
   foreground: "#4c4f69",
@@ -164,7 +164,7 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
     if (e.type === "keypress") return false;
     if (e.type !== "keydown") return true;
     // Shift+Enter는 줄바꿈: xterm은 그냥 Enter(\r)로 보내서 Claude가 바로 보내 버렸다.
-    // kitty 키보드 규약의 Shift+Enter를 보낸다 (herdr가 attach할 때 이 규약을 켜 달라고 하고, Claude까지 줄바꿈으로 간다).
+    // kitty 키보드 규약의 Shift+Enter를 보낸다 (Claude가 줄바꿈으로 받는다).
     if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       send("\x1b[13;2u");
@@ -199,8 +199,8 @@ export function shellQuote(path: string): string {
 }
 
 /**
- * 휠·트랙패드 스크롤을 herdr에 보낸다. xterm은 휠 이벤트 하나에 (얼마나 굴렸든) 휠 한 칸 신호를 하나만 보내고,
- * herdr는 한 칸에 3줄을 넘겨서, 트랙패드로 조금만 쓸어도 3줄씩 튀고 세게 쓸면 오히려 덜 움직였다.
+ * 휠·트랙패드 스크롤을 에이전트에 보낸다. xterm은 휠 이벤트 하나에 (얼마나 굴렸든) 휠 한 칸 신호를 하나만 보내고,
+ * 에이전트는 한 칸에 몇 줄씩 넘겨서, 트랙패드로 조금만 쓸어도 3줄씩 튀고 세게 쓸면 오히려 덜 움직였다.
  * 쓸어 넘긴 거리를 모아서 3줄 높이가 될 때마다 한 칸씩 보낸다 (손가락과 화면이 같은 거리만큼 움직인다).
  * 프로그램이 마우스를 받지 않을 때(셸 등)는 xterm에 맡긴다.
  */
@@ -214,7 +214,7 @@ function smoothWheel(t: Terminal, el: HTMLElement, send: (d: string) => void): (
     // 방향이 바뀌면 모아 둔 것을 버린다
     if (Math.sign(px) !== Math.sign(acc)) acc = 0;
     acc += px;
-    // herdr가 휠 한 칸에 넘기는 줄 수 (설정, 기본 3 = herdr 기본값)
+    // 휠 한 칸에 넘기는 줄 수 (설정, 기본 3)
     const step = cell * getSettings().wheelLines;
     let n = Math.trunc(acc / step);
     if (n === 0) return false;
@@ -223,7 +223,7 @@ function smoothWheel(t: Terminal, el: HTMLElement, send: (d: string) => void): (
     const r = el.getBoundingClientRect();
     const col = Math.max(1, Math.min(t.cols, Math.floor(((ev.clientX - r.left) / r.width) * t.cols) + 1));
     const row = Math.max(1, Math.min(t.rows, Math.floor(((ev.clientY - r.top) / r.height) * t.rows) + 1));
-    // SGR 마우스 형식 (herdr가 켠 1006): 64 = 위로, 65 = 아래로
+    // SGR 마우스 형식 (에이전트가 켠 1006): 64 = 위로, 65 = 아래로
     const report = `\x1b[<${n < 0 ? 64 : 65};${col};${row}M`;
     send(report.repeat(Math.abs(n)));
     return false;
@@ -255,7 +255,7 @@ export const live: { term?: Terminal; paste?: (paths: string[]) => void } = {};
 /** 직접 보낸 글자 입력을 듣는 곳 (자가 시험) */
 export const typed = new Set<(data: string) => void>();
 
-/** 대화창이 herdr로 보낸 모든 것을 듣는 곳 (자가 시험) */
+/** 대화창이 에이전트로 보낸 모든 것을 듣는 곳 (자가 시험) */
 export const sentHooks = new Set<(data: string) => void>();
 
 /** 개발 빌드에서만: 키가 xterm을 거쳐 나간 기록, ⌘+클릭으로 연 주소 (화면 밖 WebKit 시험이 읽는다) */
@@ -266,7 +266,7 @@ if (import.meta.env.DEV) (window as unknown as { __ggl: unknown }).__ggl = { liv
 type Props = {
   pane: string;
   dark: boolean;
-  /** 주면 herdr에 붙는 대신 이 폴더에서 셸을 띄운다 (탭 줄 + → 새 터미널, 빈 값이면 홈) */
+  /** 주면 키퍼에 붙는 대신 Skein 안에서 이 폴더의 셸을 띄운다 (키퍼를 못 쓸 때의 새 터미널, 빈 값이면 홈) */
   cwd?: string;
   /** 에이전트가 목록에 있다. 닫혔던 키퍼 창이 같은 번호로 다시 뜨면(깨우기·되살리기) 대화창을 다시 붙인다 */
   alive?: boolean;
@@ -297,7 +297,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) 
   // 화면은 한 번만 만든다
   useEffect(() => {
     const t = new Terminal({
-      // herdr를 띄운 iTerm2와 같은 글꼴 (한글은 macOS가 고르는 글꼴로)
+      // iTerm2와 같은 글꼴 (한글은 macOS가 고르는 글꼴로)
       fontFamily: 'Monaco, "SF Mono", ui-monospace, Menlo, monospace',
       fontSize: getSettings().termFontSize,
       lineHeight: 1.1,
@@ -348,8 +348,8 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) 
       if (import.meta.env.DEV) devLinks.push(url);
       call("open_url", { url }).catch(() => {});
     });
-    // 끌어다 놓은 파일: 괄호 붙여넣기(bracketed paste)로 보낸다. iTerm이 herdr에 보내는 것과 같은 모양이라
-    // herdr를 거쳐 Claude Code까지 "붙여 넣음"으로 가고, Claude Code가 그림 경로를 [Image #N]으로 바꾼다.
+    // 끌어다 놓은 파일: 괄호 붙여넣기(bracketed paste)로 보낸다. iTerm이 보내는 것과 같은 모양이라
+    // Claude Code가 "붙여 넣음"으로 받고, Claude Code가 그림 경로를 [Image #N]으로 바꾼다.
     const paste = (paths: string[]) => {
       if (!paths.length) return;
       send(`\x1b[200~${paths.map(shellQuote).join(" ")} \x1b[201~`);
@@ -479,9 +479,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) 
         <div className="agt-note">
           {cwd !== undefined || shell
             ? "셸이 끝났어요. 탭을 닫아도 돼요"
-            : isKeep(pane)
-              ? "창이 닫혔어요. 퇴근했다면 깨우면 여기에 다시 붙어요"
-              : "herdr 창이 닫혔어요. 탭을 닫아도 돼요"}
+            : "창이 닫혔어요. 퇴근했다면 깨우면 여기에 다시 붙어요"}
         </div>
       )}
       {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}

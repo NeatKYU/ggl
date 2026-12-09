@@ -157,7 +157,7 @@ export const Folder = (p: Props) => (
   </Svg>
 );
 
-/** herdr 창 (터미널) */
+/** 터미널 창 */
 export const Terminal = (p: Props) => (
   <Svg {...p}>
     <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -369,7 +369,7 @@ export const Keyboard = (p: Props) => (
 );
 
 // ── 뜻이 바로 보이게 고른 모양 (2026-12-02): 에이전트 = 로봇, 지도 = 접은 지도, 그래프 = 도표, 파일 찾기 = 문서 + 돋보기,
-//    퇴근 = Zzz, 깨우기 = 자명종, herdr에서 보기 = 밖으로 여는 화살표
+//    퇴근 = Zzz, 깨우기 = 자명종
 
 export const Bot = (p: Props) => (
   <Svg {...p}>
@@ -407,12 +407,5 @@ export const Alarm = (p: Props) => (
   <Svg {...p}>
     <circle cx="12" cy="13" r="7.5" />
     <path d="M12 9.5V13l2.5 2M5 3.5 2.5 6M19 3.5 21.5 6M6.5 19.5 5 21.5M17.5 19.5l1.5 2" />
-  </Svg>
-);
-
-export const OpenOut = (p: Props) => (
-  <Svg {...p}>
-    <path d="M14 4h6v6M20 4l-8.5 8.5" />
-    <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
   </Svg>
 );

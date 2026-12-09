@@ -2,7 +2,7 @@
 // 줄이나 폴더를 끌어서 순서를 바꿀 수 있고, 바꾼 순서는 이 컴퓨터에 남는다 (새 에이전트는 그 묶음 맨 아래에 붙는다).
 // 상태 점의 색은 herdr와 같다 (일함 노랑, 허락 빨강, 끝남 청록). 쉼만 회색 빈 동그라미 (herdr는 초록).
 // 일하는 점과 끝난(보고를 아직 안 본) 점은 맥박이 뛴다.
-// 누르면 오른쪽에 그 에이전트 탭이 열린다. 줄 끝의 … 를 누르면 메뉴 (herdr에서 보기, 퇴근, 종료).
+// 누르면 오른쪽에 그 에이전트 탭이 열린다. 줄 끝의 … 를 누르면 메뉴 (퇴근, 종료).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onFrame, reducedMotion } from "./ticker";
 import { agentName } from "./agentKinds";
@@ -17,7 +17,6 @@ import {
   Eye,
   Globe,
   More,
-  OpenOut,
   Pencil,
   Plug,
   Power,
@@ -28,7 +27,7 @@ import {
 } from "./icons";
 import type { Activity, Agent, Desk, Kind, Office, Shell, Sleeper, Status, ToolGroup, ToolUse } from "./types";
 
-/** Skein의 키퍼(keep.rs)가 띄운 에이전트 창 (`k3`). herdr 창은 `w1:p3`처럼 생겼다. */
+/** Skein의 키퍼(keep.rs)가 띄운 창 (`k3`). 키퍼를 못 쓸 때 Skein 안에서 연 셸 탭(`term:…`)은 아니다. */
 export const isKeep = (pane: string | null | undefined) => !!pane && /^k\d+$/.test(pane);
 
 export const STATUS_TEXT: Record<Status, string> = {
@@ -40,7 +39,7 @@ export const STATUS_TEXT: Record<Status, string> = {
   unknown: "알 수 없음",
 };
 
-/** 에이전트 종류 이름 (Claude, Codex, 목록의 이름, 직접 추가할 때 정한 이름. herdr가 모르는 것은 "에이전트") */
+/** 에이전트 종류 이름 (Claude, Codex, 목록의 이름, 직접 추가할 때 정한 이름. 모르는 것은 "에이전트") */
 export const kindLabel = (kind: Kind): string => (kind === "other" || !kind ? "에이전트" : agentName(kind));
 
 
@@ -60,7 +59,7 @@ export function ago(ms: number): string {
 }
 
 /**
- * 순서는 상태와 상관없이 고정한다 (프로젝트 이름, 그 안에서 herdr 창 순서). 예전에는 나를 기다리는 에이전트를 위로 올렸는데,
+ * 순서는 상태와 상관없이 고정한다 (프로젝트 이름, 그 안에서 창 순서). 예전에는 나를 기다리는 에이전트를 위로 올렸는데,
  * 에이전트 상태는 계속 바뀌어서 줄과 묶음이 쉴 새 없이 자리를 바꿨다. 기다리는 에이전트는 색과 왼쪽 아이콘의 숫자로 알린다.
  */
 export function agentsOf(office: Office): Agent[] {
@@ -104,7 +103,7 @@ export function resetAgentOrder() {
   orderSubs.forEach((f) => f());
 }
 
-/** 순서를 기억하는 이름: 대화(세션)가 있으면 세션, 없으면 herdr 창. 퇴근했다 깨워도 같은 세션이라 자리가 그대로다. */
+/** 순서를 기억하는 이름: 대화(세션)가 있으면 세션, 없으면 창. 퇴근했다 깨워도 같은 세션이라 자리가 그대로다. */
 const orderKey = (d: Desk) => d.session ?? d.pane ?? d.id;
 
 /** 저장된 순서대로. 저장에 없는 것은 원래 순서를 지키며 맨 뒤로 (상태가 바뀌거나 새로 생겨도 위로 올라오지 않는다). */
@@ -281,7 +280,6 @@ type PanelProps = {
   selected: string | null;
   /** 에이전트(또는 도우미)를 눌렀다. 오른쪽에 그래프를 연다. `pin`이면 미리보기 탭이 아닌 고정 탭으로. */
   onSelect: (id: string, pin: boolean) => void;
-  onFocus: (pane: string) => void;
   onSleep: (panes: string[]) => void;
   onEnd: (pane: string) => void;
   onWake: (s: Sleeper) => void;
@@ -387,8 +385,8 @@ export function AgentsPanel(props: PanelProps) {
     window.addEventListener("pointercancel", up);
   };
   const dropClass = (key: string) => (drop?.key === key ? (drop.after ? " drop-after" : " drop-before") : "");
-  // 모두 퇴근은 쉬는 에이전트만. 보고를 아직 안 본(끝남) 에이전트와 herdr에서 보고 있는 창은 하나씩 보낸다.
-  const sleepable = agents.map((a) => a.lead).filter((d) => d.can_sleep && d.status === "idle" && !d.focused && d.pane);
+  // 모두 퇴근은 쉬는 에이전트만. 보고를 아직 안 본(끝남) 에이전트는 하나씩 보낸다.
+  const sleepable = agents.map((a) => a.lead).filter((d) => d.can_sleep && d.status === "idle" && d.pane);
   const sleepableMb = sleepable.reduce((n, d) => n + (d.mem_mb ?? 0), 0);
   const toggle = (name: string) =>
     setClosed((c) => {
@@ -452,13 +450,7 @@ export function AgentsPanel(props: PanelProps) {
       )}
 
       <div className="pane-body" onScroll={() => setMenu(null)}>
-        {office.error && (
-          <p className="notice bad" role="alert">
-            herdr에 연결하지 못했어요. herdr가 켜져 있는지 봐 주세요.
-            <small>{office.error}</small>
-          </p>
-        )}
-        {!office.error && agents.length === 0 && <p className="notice">에이전트가 없어요. 탭 줄의 + 로 새 Claude·Codex를 띄워요</p>}
+        {agents.length === 0 && <p className="notice">에이전트가 없어요. 탭 줄의 + 로 새 Claude·Codex를 띄워요</p>}
 
         {groupNames.map((name) => {
           const list = groups.get(name)!;
@@ -758,10 +750,8 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
         <div className="menu-ask">
           <b>{desk.title}</b>
           <span>
-            {desk.status === "working" || desk.status === "blocked"
-              ? "하던 일을 멈추고 나가요."
-              : "Ctrl+C로 에이전트를 끝내요."}{" "}
-            {isKeep(pane) ? "Skein 창도 같이 닫혀요" : "herdr 창은 셸로 남고"}, 대화는 나중에 <code>claude --resume</code>으로 다시 열 수 있어요.
+            {desk.status === "working" || desk.status === "blocked" ? "하던 일을 멈추고 나가요." : "에이전트를 끝내요."} 창도
+            같이 닫혀요. 대화는 나중에 <code>claude --resume</code>으로 다시 열 수 있어요.
           </span>
           <span className="confirm-btns">
             <button type="button" className="pill danger" onClick={run(() => props.onEnd(pane))} autoFocus>
@@ -774,11 +764,6 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
         </div>
       ) : (
         <>
-          {!isKeep(pane) && (
-            <button type="button" role="menuitem" onClick={run(() => props.onFocus(pane))}>
-              <OpenOut size={14} /> herdr에서 보기
-            </button>
-          )}
           {desk.can_sleep && (
             <button
               type="button"

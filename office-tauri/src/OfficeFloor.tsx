@@ -792,7 +792,7 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
           }}
         />
         {renameBox()}
-        {agents.length === 0 && <p className="of-empty">herdr에 에이전트가 없어요</p>}
+        {agents.length === 0 && <p className="of-empty">에이전트가 없어요. 탭 줄의 + 로 띄워요</p>}
       </div>
     </div>
   );

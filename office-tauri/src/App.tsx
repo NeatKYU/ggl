@@ -218,8 +218,7 @@ export default function App() {
   }, [office]);
   const desks = allDesks(agents);
   const activeTab = tabs.find((t) => t.key === active) ?? null;
-  // ── 끝난 에이전트를 ggl에서 보고 있으면 herdr에도 봤다고 알린다. herdr는 그 창에 포커스가 가야 끝남(안 읽음)을 지우는데,
-  //    ggl로만 보면 herdr가 모르니 목록과 herdr 둘 다 계속 끝남으로 남았다. ggl 창이 앞에 있을 때만 (herdr도 같은 규칙). ──
+  // ── 끝난 에이전트를 Skein에서 보고 있으면 키퍼에 봤다고 알려서 끝남(안 읽음)을 지운다. Skein 창이 앞에 있을 때만. ──
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   useEffect(() => {
     const on = () => setWindowFocused(true);
@@ -385,7 +384,7 @@ export default function App() {
     remember("ggl.theme", theme);
   }, [theme]);
 
-  // ── 에이전트 (herdr) ──
+  // ── 에이전트 (키퍼) ──
   useEffect(() => {
     const apply = (next: Office) => {
       setOffice(next);
@@ -589,8 +588,7 @@ export default function App() {
   const pane = activeAgent?.lead.pane;
 
   // ── 탭 줄의 +: 폴더는 보고 있는 에이전트의 폴더, 없으면 고른 저장소, 없으면 홈.
-  //    새 터미널은 ggl 안에서 셸을 띄운다 (herdr attach는 에이전트가 떠 있는 창에만 붙는다).
-  //    새 Claude·Codex는 Skein의 키퍼(keep.rs)에 띄우고 그 에이전트 탭을 연다 (Skein을 꺼도 계속 돈다). ──
+  //    새 터미널과 새 에이전트는 Skein의 키퍼(keep.rs)에 띄운다 (Skein을 꺼도 계속 돈다). 에이전트는 그 탭을 연다. ──
   const newTabCwd = activeAgent?.lead.cwd ?? root ?? null;
   /** 키퍼의 셸 창을 탭으로 연다 (이미 열려 있으면 그 탭으로) */
   const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${shellName(cwd)} · 터미널` });
@@ -663,7 +661,6 @@ export default function App() {
               agents={agents}
               selected={selected}
               onSelect={select}
-              onFocus={(p) => call("focus", { pane: p }).catch((e) => say(String(e)))}
               onSleep={sleep}
               onEnd={end}
               onWake={wake}
@@ -820,7 +817,6 @@ export default function App() {
                 })
               }
               dark={theme === "dark"}
-              onFocus={(p) => call("focus", { pane: p }).catch((e) => say(String(e)))}
               onSleep={sleep}
               onGit={gitOf}
               onFiles={filesOf}
@@ -888,12 +884,6 @@ export default function App() {
       </main>
 
       <footer className="statusbar">
-        {(office.herdr || office.error) && (
-          <button type="button" className="sb-item" title={office.error ?? "herdr 연결됨"} onClick={() => setView("agents")}>
-            <span className={`dot ${office.error ? "bad" : "good"}`} />
-            herdr
-          </button>
-        )}
         <span className="sb-item" title="일하는 에이전트 (도우미 포함)">
           <Pulse size={12} /> {working}
         </span>
@@ -957,7 +947,7 @@ function ActButton(props: { on?: boolean; label: string; onClick: () => void; ch
   );
 }
 
-/** 탭 줄 + 메뉴: 새 터미널 (ggl 안의 셸), 새 Claude·Codex (herdr 새 탭에서) */
+/** 탭 줄 + 메뉴: 새 터미널, 새 에이전트 (모두 키퍼에) */
 function AddMenu(props: {
   at: DOMRect;
   folder: string | null;

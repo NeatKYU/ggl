@@ -1,16 +1,14 @@
-//! 에이전트 대화창: `herdr terminal attach <창의 터미널 id>`를 ggl이 연 가짜 터미널(PTY)에서 돌리고,
-//! 나오는 글자를 화면(xterm.js)으로 보낸다. 화면에서 친 키는 그대로 PTY로 보낸다.
-//! 키퍼(keep.rs)가 띄운 에이전트(`k3`)는 PTY 없이 키퍼 소켓에 바로 붙는다.
-//! attach가 우리 크기에 맞춰 다시 그리므로 herdr 창의 크기는 바뀌지 않는다.
-//! `herdr agent attach <창>`이 아니라 터미널에 붙어서, 에이전트가 끝나도 끊기지 않고 그 창의 셸이 그대로 보인다
-//! (agent attach는 에이전트가 떠 있는 창에만 붙는다). 탭을 닫으면 attach만 끝낸다. 에이전트는 herdr 안에서 그대로 돈다.
+//! 에이전트 대화창: 키퍼(keep.rs)가 띄운 창(`k3`)에 PTY 없이 키퍼 소켓으로 바로 붙어서, 나오는 글자를 화면(xterm.js)으로
+//! 보낸다. 화면에서 친 키는 그대로 키퍼로 보낸다. 에이전트가 끝나도 끊기지 않고 그 창의 셸이 그대로 보인다.
+//! 탭을 닫으면 붙은 것만 끊는다. 에이전트는 키퍼 안에서 그대로 돈다.
+//! 키퍼를 못 쓸 때의 새 터미널은 Skein이 연 가짜 터미널(PTY)에서 로그인 셸을 띄운다 (Skein을 끄면 같이 꺼진다).
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
-use std::sync::{mpsc, Mutex, OnceLock};
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -35,28 +33,11 @@ pub struct Terms {
     open: Mutex<HashMap<u32, Term>>,
 }
 
-/// herdr 실행 파일. Finder에서 켠 앱은 PATH에 `~/.local/bin`이 없어서 로그인 셸에 한 번 묻는다.
-fn herdr_bin() -> Option<String> {
-    static FOUND: OnceLock<Option<String>> = OnceLock::new();
-    FOUND
-        .get_or_init(|| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            let known = [format!("{home}/.local/bin/herdr"), "/opt/homebrew/bin/herdr".into(), "/usr/local/bin/herdr".into()];
-            if let Some(p) = known.into_iter().find(|p| std::path::Path::new(p).is_file()) {
-                return Some(p);
-            }
-            let out = Command::new("/bin/zsh").args(["-lc", "command -v herdr"]).output().ok()?;
-            let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            (out.status.success() && path.starts_with('/')).then_some(path)
-        })
-        .clone()
-}
-
 fn winsize(rows: u16, cols: u16) -> libc::winsize {
     libc::winsize { ws_row: rows.max(2), ws_col: cols.max(10), ws_xpixel: 0, ws_ypixel: 0 }
 }
 
-/// 짝을 이룬 가짜 터미널 두 끝 (ggl 쪽, attach 쪽). 둘 다 자식 프로세스로 새지 않게 닫힘 표시를 단다.
+/// 짝을 이룬 가짜 터미널 두 끝 (Skein 쪽, 셸 쪽). 둘 다 자식 프로세스로 새지 않게 닫힘 표시를 단다.
 pub(crate) fn openpty(rows: u16, cols: u16) -> Result<(OwnedFd, OwnedFd), String> {
     let (mut master, mut slave) = (0, 0);
     let mut size = winsize(rows, cols);
@@ -83,9 +64,8 @@ fn take_text(carry: &mut Vec<u8>) -> String {
     text
 }
 
-/// 대화창에 무엇을 띄울지: herdr 에이전트 창에 붙기, 키퍼 창에 붙기, 또는 ggl 안에서 셸 하나 (탭 줄 + → 새 터미널)
+/// 대화창에 무엇을 띄울지: 키퍼 창에 붙기, 또는 Skein 안에서 셸 하나 (키퍼를 못 쓸 때의 새 터미널)
 pub enum Target<'a> {
-    Attach(&'a str),
     /// 키퍼 창 id와 대화창이 어두운 테마인지 (에이전트가 바탕 색을 물으면 그 색으로 답한다)
     Keep(&'a str, bool),
     /// 이 폴더에서 로그인 셸
@@ -114,7 +94,7 @@ impl Terms {
                 };
                 Term::Keep(crate::keep::attach(pane, rows, cols, dark, out, || {})?)
             }
-            target => self.spawn(target, rows, cols, tx)?,
+            Target::Shell(cwd) => self.spawn(cwd, rows, cols, tx)?,
         };
         std::thread::spawn(move || {
             let mut carry = Vec::new();
@@ -144,29 +124,18 @@ impl Terms {
         Ok(())
     }
 
-    /// herdr attach나 셸을 PTY에서 띄우고, 나오는 글자를 `tx`로 보낸다
-    fn spawn(&self, target: Target, rows: u16, cols: u16, tx: mpsc::Sender<Vec<u8>>) -> Result<Term, String> {
+    /// 이 폴더에서 로그인 셸을 PTY에 띄우고, 나오는 글자를 `tx`로 보낸다
+    fn spawn(&self, cwd: &str, rows: u16, cols: u16, tx: mpsc::Sender<Vec<u8>>) -> Result<Term, String> {
         let (master, slave) = openpty(rows, cols)?;
-        let mut cmd = match target {
-            Target::Keep(..) => unreachable!("키퍼 창은 PTY 없이 붙는다"),
-            Target::Attach(pane) => {
-                let mut c = Command::new(herdr_bin().ok_or("herdr를 찾지 못했어요")?);
-                c.args(["terminal", "attach", &crate::herdr::terminal_id(pane)?]);
-                c
-            }
-            Target::Shell(cwd) => {
-                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-                let mut c = Command::new(shell);
-                c.arg("-l").current_dir(cwd);
-                c
-            }
-        };
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        let mut cmd = Command::new(shell);
+        cmd.arg("-l").current_dir(cwd);
         cmd.env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
             .stdin(Stdio::from(slave.try_clone().map_err(|e| e.to_string())?))
             .stdout(Stdio::from(slave.try_clone().map_err(|e| e.to_string())?))
             .stderr(Stdio::from(slave));
-        // 새 세션을 만들고 가짜 터미널을 제어 터미널로 삼아야 attach가 크기 바뀜(SIGWINCH)을 받는다
+        // 새 세션을 만들고 가짜 터미널을 제어 터미널로 삼아야 셸이 크기 바뀜(SIGWINCH)을 받는다
         unsafe {
             cmd.pre_exec(|| {
                 if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
@@ -175,7 +144,7 @@ impl Terms {
                 Ok(())
             });
         }
-        let child = cmd.spawn().map_err(|e| format!("herdr attach를 켜지 못했어요: {e}"))?;
+        let child = cmd.spawn().map_err(|e| format!("셸을 켜지 못했어요: {e}"))?;
         drop(cmd);
         let master = File::from(master);
         let mut reader = master.try_clone().map_err(|e| e.to_string())?;
@@ -209,7 +178,7 @@ impl Terms {
         }
     }
 
-    /// attach만 끝낸다. 에이전트는 그대로다 (키퍼 창도 연결만 끊는다).
+    /// 대화창만 닫는다. 키퍼 창은 연결만 끊어서 에이전트는 그대로다 (Skein 안의 셸은 끈다).
     pub fn close(&self, id: u32) {
         match self.open.lock().unwrap().remove(&id) {
             Some(Term::Pty { mut child, .. }) => {
@@ -248,7 +217,7 @@ mod tests {
 
     #[test]
     fn runs_a_program_in_a_pseudo_terminal() {
-        // attach 대신 아무 프로그램이나: 터미널 크기를 물어서 우리가 준 크기인지 본다
+        // 아무 프로그램이나: 터미널 크기를 물어서 우리가 준 크기인지 본다
         let (master, slave) = openpty(24, 77).unwrap();
         let status = Command::new("/bin/stty")
             .arg("size")
@@ -264,8 +233,7 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&buf[..n]).trim(), "24 77");
     }
 
-    /// 진짜 herdr 에이전트 창에 붙어 본다 (보기만 하고 키는 안 보낸다):
-    /// 탭 줄 + → 새 터미널: 폴더에서 로그인 셸을 띄우고 친 명령의 결과가 돌아온다
+    /// 새 터미널 (키퍼를 못 쓸 때): 폴더에서 로그인 셸을 띄우고 친 명령의 결과가 돌아온다
     #[test]
     fn opens_a_shell_in_a_folder() {
         let dir = std::env::temp_dir().join("ggl-shell-test");
@@ -287,34 +255,5 @@ mod tests {
         terms.close(7);
         assert!(out.contains("ggl-42"), "셸 출력에 결과가 없어요: {out:?}");
         assert!(out.contains(dir.to_str().unwrap()), "셸이 그 폴더에서 열리지 않았어요: {out:?}");
-    }
-
-    /// `GGL_TERM_TEST_PANE=<창> cargo test attaches_to_a_real_agent -- --ignored --nocapture`
-    #[test]
-    #[ignore]
-    fn attaches_to_a_real_agent() {
-        use std::sync::{Arc, Mutex};
-        let pane = std::env::var("GGL_TERM_TEST_PANE").expect("GGL_TERM_TEST_PANE");
-        let got = Arc::new(Mutex::new(String::new()));
-        let sink = got.clone();
-        let terms = Terms::default();
-        terms.open(1, Target::Attach(&pane), 30, 90, move |o| sink.lock().unwrap().push_str(&o.data), |_| {}).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        let first = got.lock().unwrap().len();
-        terms.resize(1, 40, 120);
-        std::thread::sleep(std::time::Duration::from_millis(800));
-        let resized = got.lock().unwrap().len();
-        // 입력창에 글자를 쳐 보고 (Enter는 안 누른다), Ctrl+U로 지운다
-        got.lock().unwrap().clear();
-        terms.write(1, "ggl").unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(800));
-        let typed = got.lock().unwrap().clone();
-        terms.write(1, "\u{15}").unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        terms.close(1);
-        println!("처음 {first}바이트, 크기 바꾼 뒤 {resized}바이트, 친 뒤 화면에 ggl: {}", typed.contains("ggl"));
-        assert!(first > 100, "첫 화면이 와야 해요");
-        assert!(resized > first, "크기를 바꾸면 다시 그려야 해요");
-        assert!(typed.contains("ggl"), "친 글자가 화면에 나와야 해요");
     }
 }

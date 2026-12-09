@@ -1,4 +1,4 @@
-// 브라우저 미리보기(`npm run dev`)용 가짜 에이전트와 저장소. 화면을 손볼 때 herdr 없이 볼 수 있게.
+// 브라우저 미리보기(`npm run dev`)용 가짜 에이전트와 저장소. 화면을 손볼 때 키퍼 없이 볼 수 있게.
 // 주소 뒤에 `?pick=<에이전트 id>&graph=<id>&git=1&theme=dark`를 붙여 연다 (자세한 것은 App.tsx).
 import { mockEmit } from "./bridge";
 import type { Activity, CommitInfo, Desk, GitBar, GitItem, GitMenu, GitOp, Graph, GraphRow, Office, Project, ToolUse } from "./types";
@@ -30,7 +30,6 @@ function desk(id: string, title: string, project: string, status: Desk["status"]
     cwd: `${HOME}/dev/${project}`,
     mem_mb: mem,
     can_sleep: status === "idle" || status === "done",
-    focused: false,
     session: `s-${id}`,
     ...extra,
   };
@@ -39,7 +38,6 @@ function desk(id: string, title: string, project: string, status: Desk["status"]
 const lead = desk("w1:p1", "Rust 기반 ggl IDE", "gitgraph-lite", "working", 540, {
   cwd: `${HOME}/gitgraph-lite`,
   can_sleep: false,
-  focused: true,
 });
 
 const OFFICE: Office = {
@@ -48,9 +46,9 @@ const OFFICE: Office = {
       id: "w1:p1",
       lead,
       desks: [
-        { ...lead, id: "w1:p1/agent-a1", title: "에이전트 그래프 화면 만들기", pane: null, mem_mb: null, focused: false, session: null },
-        { ...lead, id: "w1:p1/agent-a2", title: "깃 그래프 레인 옮기기", pane: null, mem_mb: null, focused: false, session: null },
-        { ...lead, id: "w1:p1/agent-a3", title: "아이콘 정리", status: "quiet", pane: null, mem_mb: null, focused: false, session: null },
+        { ...lead, id: "w1:p1/agent-a1", title: "에이전트 그래프 화면 만들기", pane: null, mem_mb: null, session: null },
+        { ...lead, id: "w1:p1/agent-a2", title: "깃 그래프 레인 옮기기", pane: null, mem_mb: null, session: null },
+        { ...lead, id: "w1:p1/agent-a3", title: "아이콘 정리", status: "quiet", pane: null, mem_mb: null, session: null },
       ],
       done_helpers: 1,
     },
@@ -83,8 +81,6 @@ const OFFICE: Office = {
     { pane: "k21", cwd: `${HOME}/dev/client/Sun-Onboarding`, program: null, left_by: "claude", mem_mb: null },
   ],
   payroll_mb: 5080,
-  error: null,
-  herdr: true,
 };
 
 const PROJECT: Project = {
@@ -359,7 +355,7 @@ class BookingCard extends StatelessWidget {
 }
 `;
 
-// 대화창 미리보기: Claude Code 화면을 흉내 낸 글자 (진짜는 herdr agent attach가 보낸다)
+// 대화창 미리보기: Claude Code 화면을 흉내 낸 글자 (진짜는 키퍼가 보낸다)
 const E = "\x1b[";
 const SCREEN = [
   `${E}2J${E}H`,

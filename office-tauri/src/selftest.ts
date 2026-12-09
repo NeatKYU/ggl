@@ -1,5 +1,5 @@
 // 자가 시험 (주소 값 `selftest=type|jank&log=<임시 파일>`, 실제 앱은 GGL_OFFICE_OPEN): 사람 손 없이 앱 안에서 잰다.
-// - type: 열린 대화창에 글자를 빠르게 넣고 (xterm 입력 → Rust → herdr attach → 에이전트 → 화면), 몇 글자가 언제 화면에 나왔는지
+// - type: 열린 대화창에 글자를 빠르게 넣고 (xterm 입력 → Rust → 키퍼 → 에이전트 → 화면), 몇 글자가 언제 화면에 나왔는지
 // - jank: 지금 화면에서 그림 사이 간격(끊김)과 할 일 줄이 밀린 시간
 // - drop: Tauri가 파일을 떨어뜨렸을 때 보내는 알림을 흉내 내서 (창 왼쪽 위 구석, 값 file=<경로>) 입력창에 무엇이 들어갔는지
 // - order: 에이전트 목록에서 첫 줄을 끌어 둘째 줄 뒤에 놓아 보고, 원래 순서로 되돌린다
@@ -273,7 +273,7 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     return;
   }
   if (kind === "wheel") {
-    // 트랙패드처럼 작은 휠 이벤트를 60번 (위로 4px씩, 모두 240px) 보내고 herdr로 나간 휠 신호 수를 센다
+    // 트랙패드처럼 작은 휠 이벤트를 60번 (위로 4px씩, 모두 240px) 보내고 에이전트로 나간 휠 신호 수를 센다
     const until = performance.now() + 15_000;
     while (!hooks.term && performance.now() < until) await sleep(100);
     const term = hooks.term;
