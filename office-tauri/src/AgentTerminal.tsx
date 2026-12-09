@@ -77,7 +77,7 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
   let last = ta.value;
   let composing = false;
   /**
-   * 마지막 줄바꿈(Enter, Shift+Enter, Ctrl+U) 뒤로 이 길로 보낸 글자 수. 지우개는 이보다 많이 보내지 않는다.
+   * 마지막 줄바꿈(Enter, Shift+Enter, Ctrl+U)이나 입력칸이 밖에서 바뀐 뒤로 이 길로 보낸 글자 수. 지우개는 이보다 많이 보내지 않는다.
    * 한글 입력기가 줄바꿈 앞에서 조합하던 글자를 줄바꿈 뒤에 다시 고치면(바꿔 끼우기) 그만큼 지우개가 나가서
    * 방금 넣은 줄바꿈까지 지워 커서가 윗줄로 올라갔다.
    */
@@ -92,6 +92,26 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
     sinceBreak = sinceBreak - removed + added.length;
     last = now;
   };
+  /**
+   * xterm은 숨은 입력칸의 글을 이벤트 없이 바꾼다: Enter·Ctrl+C·붙여넣기 뒤와 포커스가 빠질 때 비우고, 오른쪽 클릭 때 고른 글을 넣는다.
+   * `last`가 예전 글로 남으면 다음 글자를 비교할 때 써 둔 글 수만큼 지우개가 나가서, 글을 쓰다가 다른 곳을 눌렀다 돌아와
+   * 한글을 치면 에이전트 입력칸에 써 둔 글이 지워졌다. 그래서 값을 바꾸는 곳을 붙잡아, 바뀌기 전에 아직 안 보낸 글을 보내고
+   * 바뀐 글을 새 기준으로 삼는다. 그 글은 이 길로 보낸 적이 없으니 지우개도 보내지 않는다.
+   */
+  const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!;
+  /** 포커스가 빠지는 중 (아래 onBlur) */
+  let blurring = false;
+  Object.defineProperty(ta, "value", {
+    configurable: true,
+    get: () => value.get!.call(ta),
+    set: (v: string) => {
+      if (blurring) return;
+      flush();
+      value.set!.call(ta, v);
+      last = value.get!.call(ta);
+      sinceBreak = 0;
+    },
+  });
   const mine = (e: Event) => e.target === ta;
   const onInput = (e: Event) => {
     if (!mine(e)) return;
@@ -119,8 +139,22 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
     // xterm이 이 키를 처리한 뒤에 본다 (처리했으면 입력칸을 비운다)
     queueMicrotask(() => {
       if (e.defaultPrevented) ta.value = "";
-      last = ta.value;
     });
+  };
+  /**
+   * 포커스가 빠질 때 xterm이 입력칸을 비우는 것(화면 읽기 프로그램을 위한 것)은 받지 않고 글을 그대로 둔다.
+   * 한글 입력기는 앞 글자를 그 자리에서 바꿔 끼운다: 이어 치면 앞 글자를 고치고, 새 글자를 시작할 때는 앞 글자를
+   * 같은 글자로 한 번 더 바꿔 끼워 확정한다. 입력칸이 비어 있으면 바꿀 글자가 없어서 그 글자가 한 번 더 들어갈 수 있다.
+   */
+  const onBlur = (e: Event) => {
+    if (mine(e)) blurring = true;
+  };
+  const afterBlur = () => {
+    blurring = false;
+  };
+  // 붙여 넣은 글은 xterm이 paste 이벤트에서 보낸다. 브라우저가 입력칸에도 넣으면 위 비교가 한 번 더 보내서 막는다
+  const onPaste = (e: Event) => {
+    if (mine(e)) e.preventDefault();
   };
   // 글자를 만드는 키(입력기가 처리하는 키 229, 글자·숫자·기호·빈칸)는 xterm이 손대지 않게 한다.
   // 이런 키는 입력칸에 글자가 들어가면서 input 이벤트가 오고, 위에서 그것만 보낸다. 한글 입력기가 켜져 있으면
@@ -146,10 +180,16 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
     ["compositionupdate", onUpdate],
     ["compositionend", onEnd],
     ["keydown", onKey as EventListener],
+    ["blur", onBlur],
+    ["paste", onPaste],
   ];
   for (const [name, f] of pairs) host.addEventListener(name, f, true);
+  // 입력칸 자체에 xterm보다 늦게 붙여서, xterm이 blur에서 입력칸을 비우려 한 뒤에 불린다
+  ta.addEventListener("blur", afterBlur);
   return () => {
     for (const [name, f] of pairs) host.removeEventListener(name, f, true);
+    ta.removeEventListener("blur", afterBlur);
+    Reflect.deleteProperty(ta, "value");
   };
 }
 
@@ -392,6 +432,8 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) 
     attach.current = a;
     kept.current = cwd === undefined && isKeep(pane);
     t.reset();
+    // 앞 에이전트에 쓰던 글을 숨은 입력칸에서 비운다 (포커스가 빠져도 남겨 두므로, 입력기가 그 글자를 고치면 지우개가 새 에이전트로 간다)
+    if (t.textarea) t.textarea.value = "";
     setState("opening");
     setError(null);
     (async () => {
