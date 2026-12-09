@@ -10,6 +10,7 @@ import "@xterm/xterm/css/xterm.css";
 import { isKeep, Loading } from "./agents";
 import { call, listenTo } from "./bridge";
 import { getSettings, useSettings } from "./settings";
+import { linkClicks } from "./termLinks";
 
 // herdr와 같은 catppuccin 색 (밝게: latte, 어둡게: mocha). 바탕은 앱 바탕과 맞춘다.
 const LIGHT: ITheme = {
@@ -217,9 +218,10 @@ export const typed = new Set<(data: string) => void>();
 /** 대화창이 herdr로 보낸 모든 것을 듣는 곳 (자가 시험) */
 export const sentHooks = new Set<(data: string) => void>();
 
-/** 개발 빌드에서만: 키가 xterm을 거쳐 나간 기록 (화면 밖 WebKit 시험이 읽는다) */
+/** 개발 빌드에서만: 키가 xterm을 거쳐 나간 기록, ⌘+클릭으로 연 주소 (화면 밖 WebKit 시험이 읽는다) */
 const devKeys: string[] = [];
-if (import.meta.env.DEV) (window as unknown as { __ggl: unknown }).__ggl = { live, keys: devKeys };
+const devLinks: string[] = [];
+if (import.meta.env.DEV) (window as unknown as { __ggl: unknown }).__ggl = { live, keys: devKeys, links: devLinks };
 
 type Props = {
   pane: string;
@@ -301,6 +303,11 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) 
       typed.forEach((f) => f(d));
       send(d);
     });
+    // 링크: ⌘를 누른 채 올리면 밑줄, ⌘+누르면 기본 브라우저로 연다 (termLinks.ts)
+    const stopLinks = linkClicks(t, box.current!, (url) => {
+      if (import.meta.env.DEV) devLinks.push(url);
+      call("open_url", { url }).catch(() => {});
+    });
     // 끌어다 놓은 파일: 괄호 붙여넣기(bracketed paste)로 보낸다. iTerm이 herdr에 보내는 것과 같은 모양이라
     // herdr를 거쳐 Claude Code까지 "붙여 넣음"으로 가고, Claude Code가 그림 경로를 [Image #N]으로 바꾼다.
     const paste = (paths: string[]) => {
@@ -361,6 +368,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) 
       ro.disconnect();
       data.dispose();
       stopText();
+      stopLinks();
       size.dispose();
       textarea?.removeEventListener("focus", onFocus);
       textarea?.removeEventListener("blur", onBlur);
