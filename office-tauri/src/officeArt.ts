@@ -192,8 +192,14 @@ export type Floor = {
  */
 export const PER_ROW = 4;
 const SLOT = 7;
-/** 방 너비: 벽 둘 + 양옆 통로 한 칸씩 (이름표 줄은 못 걸어서 줄 사이를 오가는 길) + 책상 자리 */
-const ROOM_W = 2 + 2 + PER_ROW * SLOT;
+/**
+ * 책상 무리 양옆 여백 (벽 안쪽부터). 왼쪽·오른쪽이 같아야 책상이 방 가운데에 온다
+ * (2026-12-09 「살짝 왼쪽으로 치우친」: 안쪽 30칸에 책상 무리 25칸이라 여백이 2·3칸으로 갈렸다).
+ * 이름표 줄은 못 걸어서 여백의 바깥쪽이 줄 사이를 오가는 통로가 된다
+ */
+const MARGIN = 3;
+/** 방 너비: 벽 둘 + 양옆 여백 + 책상 무리 (책상 사이 SLOT칸, 마지막 책상 4칸) */
+const ROOM_W = 2 + 2 * MARGIN + (PER_ROW - 1) * SLOT + 4;
 /** 방 하나에 책상 줄 수 */
 const deskRows = (seats: number) => Math.max(1, Math.ceil(seats / PER_ROW));
 /** 위쪽 띠(자료실·휴게실·대표실·서버실)의 아래쪽 벽 줄. 그 아래가 첫 복도 */
@@ -370,8 +376,10 @@ export function buildFloor(depts: DeptSize[], cols: number, log = true): Floor {
     plate(top, x0 + 2, d, RW - 13);
     for (let k = 0; k < deskRows(d.seats); k++) {
       const r = top + 2 + 5 * k;
-      for (let s0 = x0 + 2; s0 + SLOT <= x0 + RW - 2; s0 += SLOT) {
-        const dc = s0 + Math.floor((SLOT - 4) / 2);
+      for (let i = 0; i < PER_ROW; i++) {
+        const dc = x0 + 1 + MARGIN + i * SLOT;
+        // 이름표 칸 (SLOT칸, 책상이 그 가운데쯤). 그리기·칠하기는 책상 가운데에 맞춘다
+        const s0 = dc - Math.floor((SLOT - 4) / 2);
         put(r, dc, "[  ]", "thing");
         for (let c = dc; c <= dc + 3; c++) set(r + 1, c, "▀", "wood");
         for (let c = s0; c < s0 + SLOT; c++) g[r + 3][c].walk = false;

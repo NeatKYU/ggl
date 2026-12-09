@@ -162,6 +162,9 @@ function numbers(ids: string[], prev: (id: string) => number | undefined): Map<s
   return out;
 }
 
+/** 책상 가운데 (칸, 책상 `[  ]`은 4칸): 번호표·마우스를 올린 칠은 여기에 맞춘다 */
+const deskMid = (d: Seat) => d.c + 2;
+
 /** 직원들: 실제 상태에서 갈 곳을 정하고 한 칸씩 걷게 한다 */
 class Crew {
   actors = new Map<string, Actor>();
@@ -492,7 +495,7 @@ function drawScene(
     if (lit) {
       ctx.fillStyle = P.pick;
       ctx.beginPath();
-      ctx.roundRect(d.nameCol * CW - 2, d.r * LH - 2, d.nameW * CW + 4, (d.nameRow - d.r + 1) * LH + 4, 6);
+      ctx.roundRect((deskMid(d) - d.nameW / 2) * CW - 2, d.r * LH - 2, d.nameW * CW + 4, (d.nameRow - d.r + 1) * LH + 4, 6);
       ctx.fill();
       cell(ctx, d.r, d.c, "[", P.hl, true);
       cell(ctx, d.r, d.c + 3, "]", P.hl, true);
@@ -509,7 +512,7 @@ function drawScene(
       else s = "░░";
       const on = lit || a.lead === selected;
       // 제목은 다 들어가지도 않아서 번호만 (2026-12-09). 제목·상태·하는 일은 마우스를 올리면 말풍선에
-      textMid(ctx, d.nameRow, d.nameCol + d.nameW / 2, a.no, lit ? P.text : a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
+      textMid(ctx, d.nameRow, deskMid(d), a.no, lit ? P.text : a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
     }
     const bg = lit ? P.pick : undefined;
     paint(ctx, f, P, d.r, d.c + 1, s[0], col, false, bg);
