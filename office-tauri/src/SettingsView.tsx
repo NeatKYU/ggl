@@ -233,7 +233,7 @@ export default function SettingsView(props: Props) {
               {catalog.loading ? "찾는 중…" : "다시 찾기"}
             </button>
           ),
-          below: <AgentPicker value={s.agents ?? FIRST_AGENTS} onChange={(ids) => setSettings({ agents: ids })} />,
+          below: <AgentPicker value={s.agents ?? FIRST_AGENTS} onChange={(ids) => setSettings({ agents: ids })} expand={q.trim() !== ""} />,
         },
         {
           key: "custom",

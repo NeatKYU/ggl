@@ -7,23 +7,42 @@ import { FIRST_AGENTS, setSettings, useSettings } from "./settings";
 import type { AgentEntry } from "./types";
 
 /** 목록 한 줄씩: 아이콘 · 이름 · 명령 · 설치됐나 · 켜기 */
-export function AgentPicker({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
+/**
+ * 설치된 것(과 켜 둔 것)만 펼쳐 두고, 설치 안 된 것은 맨 아래 한 줄로 접는다 (2026-12-09 「접는거 만들어줘 너무 길어」: 24개가 다 펼쳐져 있었다).
+ * expand = 처음부터 펼친다 (설정 찾기 칸에 글이 있을 때)
+ */
+export function AgentPicker({ value, onChange, expand = false }: { value: string[]; onChange: (ids: string[]) => void; expand?: boolean }) {
   const c = useCatalog();
+  const [open, setOpen] = useState(false);
   if (c.agents.length === 0) {
     return <p className="ag-note">{c.loading ? "이 맥에 설치된 에이전트를 찾는 중…" : c.error ? `목록을 받지 못했어요: ${c.error}` : "목록이 비었어요"}</p>;
   }
-  // 설치된 것 먼저, 그 안에서는 목록 차례 (많이 쓰는 것부터)
-  const list = [...c.agents.filter((a) => a.path), ...c.agents.filter((a) => !a.path)];
+  // 설치된 것 먼저, 그 안에서는 목록 차례 (많이 쓰는 것부터). 설치 안 됐어도 켜 둔 것은 끌 수 있게 위에 둔다
+  const top = c.agents.filter((a) => a.path || value.includes(a.id));
+  const rest = c.agents.filter((a) => !a.path && !value.includes(a.id));
+  // 설치된 게 하나도 없으면 접을 까닭이 없다
+  const shown = open || expand || top.length === 0;
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...value.filter((v) => v !== id), id] : value.filter((v) => v !== id);
     // 목록 차례를 지킨다 (+ 메뉴도 이 차례)
     onChange(c.agents.map((a) => a.id).filter((x) => next.includes(x)));
   };
+  const row = (a: AgentEntry) => <PickRow key={a.id} a={a} on={value.includes(a.id)} onChange={(on) => toggle(a.id, on)} />;
   return (
     <ul className="ag-list">
-      {list.map((a) => (
-        <PickRow key={a.id} a={a} on={value.includes(a.id)} onChange={(on) => toggle(a.id, on)} />
-      ))}
+      {top.map(row)}
+      {rest.length > 0 && top.length > 0 && !expand && (
+        <li>
+          <button type="button" className="ag-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`set-chev${open ? " open" : ""}`}>
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+            설치 안 된 에이전트 {rest.length}개
+            <span>{open ? "접기" : "펼치기"}</span>
+          </button>
+        </li>
+      )}
+      {shown && rest.map(row)}
     </ul>
   );
 }
