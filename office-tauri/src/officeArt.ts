@@ -20,8 +20,8 @@ export function measure(ctx: CanvasRenderingContext2D) {
 type Ink =
   | "bg" | "floor" | "wall" | "label" | "muted" | "dim" | "text" | "text2" | "shelf" | "sofa" | "thing" | "wood" | "rack" | "plant"
   | "work" | "ask" | "done" | "idle" | "me" | "screen" | "led1" | "led2" | "pick" | "hl";
-/** team = 팀 색 (`--team-N`, 방 이름표) */
-export type Pal = Record<Ink, string> & { team: string[] };
+/** team = 팀 색 (`--team-N`, 방 이름표·부서 방), dark = 어두운 테마 */
+export type Pal = Record<Ink, string> & { team: string[]; dark: boolean };
 const TEAM_FALLBACK = {
   light: ["#1d5fd6", "#2c7a1d", "#b0338a", "#8b5a2b", "#8433e0", "#126da3"],
   dark: ["#89b4fa", "#a6e3a1", "#f5c2e7", "#dfb98f", "#cba6f7", "#89dceb"],
@@ -46,6 +46,7 @@ export function palette(dark: boolean): Pal {
     /** 마우스를 올린 작업대 */
     hl: v("--brand", dark ? "#e48a69" : "#d97757"),
     team: TEAM_FALLBACK[dark ? "dark" : "light"].map((c, i) => v(`--team-${i}`, c)),
+    dark,
   };
   return dark
     ? { ...base, wall: "#686c75", dim: "#4a4d54", shelf: "#9a8466", sofa: "#7d6f93", thing: "#858a94", wood: "#6e5c49", rack: "#43464d", plant: "#7fb77e", me: "#ffffff", screen: "#89b4fa", led1: "#a6e3a1", led2: "#f9e2af" }
@@ -150,7 +151,8 @@ export function text(ctx: CanvasRenderingContext2D, r: number, c: number, s: str
 // ── 바닥 ──
 
 export type Cell = { r: number; c: number };
-type Tile = { ch: string; k: Ink; walk: boolean; tint: boolean };
+/** team = 부서 방의 팀 색 번호 (방 바닥은 그 색을 옅게 깔고 벽은 그 색으로) */
+type Tile = { ch: string; k: Ink; walk: boolean; tint: boolean; team?: number };
 /** 바닥에 그리는 글. team = 팀 색 번호 (그 색 굵게), small = 작은 글 */
 type Words = { r: number; c: number; s: string; k: Ink; team?: number; small?: boolean };
 /** 부서 방 이름표 자리 (칸): 마우스를 올리면 칠하고, 두 번 누르면 팀 이름을 바꾼다 */
@@ -265,12 +267,14 @@ export function buildFloor(depts: DeptSize[], cols: number, log = true): Floor {
   const floorOf = (r0: number, c0: number, r1: number, c1: number) => {
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) Object.assign(g[r][c], { ch: " ", k: "wall", walk: true, tint: true });
   };
-  const room = (r0: number, c0: number, r1: number, c1: number, heavy = false) => {
+  const room = (r0: number, c0: number, r1: number, c1: number, heavy = false, team?: number) => {
     const [h, v, tl, tr, bl, br] = heavy ? ["━", "┃", "┏", "┓", "┗", "┛"] : ["─", "│", "┌", "┐", "└", "┘"];
     floorOf(r0 + 1, c0 + 1, r1 - 1, c1 - 1);
     for (let c = c0; c <= c1; c++) (set(r0, c, h), set(r1, c, h));
     for (let r = r0; r <= r1; r++) (set(r, c0, v), set(r, c1, v));
     set(r0, c0, tl), set(r0, c1, tr), set(r1, c0, bl), set(r1, c1, br);
+    // 부서 방: 바닥·벽·문을 팀 색으로 (위쪽 띠의 방처럼 방이 복도와 갈리고, 팀끼리도 갈리게)
+    if (team !== undefined) for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) g[r][c].team = team;
   };
   const door = (r: number, c: number) => {
     for (const x of [c, c + 1]) Object.assign(g[r][x], { ch: " ", k: "wall", walk: true, tint: true });
@@ -361,7 +365,7 @@ export function buildFloor(depts: DeptSize[], cols: number, log = true): Floor {
   const desks: Desk[] = [];
   for (const d of rooms) {
     const { x0, top } = d;
-    room(top, x0, top + d.h - 1, x0 + RW - 1);
+    room(top, x0, top + d.h - 1, x0 + RW - 1, false, d.team === undefined ? undefined : d.color);
     door(top, x0 + RW - 8);
     plate(top, x0 + 2, d, RW - 13);
     for (let k = 0; k < deskRows(d.seats); k++) {
@@ -438,6 +442,23 @@ export function paintWords(ctx: CanvasRenderingContext2D, P: Pal, t: Words) {
   text(ctx, t.r, t.c, t.s, color, t.k === "label" || t.team !== undefined, t.small);
 }
 
+/** 팀 색을 얼마나 깔지: 부서 방 바닥은 옅게, 벽은 진하게 */
+const TEAM_FLOOR = { dark: 0.09, light: 0.06 };
+const TEAM_WALL = 0.75;
+const teamColor = (P: Pal, t: Tile | undefined) => (t?.team === undefined ? null : P.team[t.team % P.team.length]);
+
+/** 칸 바탕: 바닥(방·복도) 또는 바깥, 부서 방 바닥이면 팀 색을 옅게 더한다 */
+function fillTile(ctx: CanvasRenderingContext2D, P: Pal, t: Tile | undefined, x: number, y: number, w: number, h: number) {
+  ctx.fillStyle = t?.tint ? P.floor : P.bg;
+  ctx.fillRect(x, y, w, h);
+  const team = t?.tint ? teamColor(P, t) : null;
+  if (!team) return;
+  ctx.globalAlpha = P.dark ? TEAM_FLOOR.dark : TEAM_FLOOR.light;
+  ctx.fillStyle = team;
+  ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = 1;
+}
+
 /** 움직이지 않는 것을 한 번 그려 둔다 (장면마다 이 그림 위에 그린다). scale = 화면 배율 × 줄인 배율 */
 export function paintFloor(f: Floor, P: Pal, w: number, h: number, scale: number): HTMLCanvasElement {
   const cv = document.createElement("canvas");
@@ -448,16 +469,26 @@ export function paintFloor(f: Floor, P: Pal, w: number, h: number, scale: number
   x.textBaseline = "middle";
   x.fillStyle = P.bg;
   x.fillRect(0, 0, w, h);
-  x.fillStyle = P.floor;
-  f.g.forEach((row, r) => row.forEach((t, c) => t.tint && x.fillRect(c * CW, r * LH, CW + 0.5, LH + 0.5)));
-  f.g.forEach((row, r) => row.forEach((t, c) => t.ch && t.ch !== " " && cell(x, r, c, t.ch, P[t.k], t.k === "label")));
+  f.g.forEach((row, r) => row.forEach((t, c) => t.tint && fillTile(x, P, t, c * CW, r * LH, CW + 0.5, LH + 0.5)));
+  f.g.forEach((row, r) =>
+    row.forEach((t, c) => {
+      if (!t.ch || t.ch === " ") return;
+      // 부서 방 벽은 팀 색
+      const team = t.k === "wall" ? teamColor(P, t) : null;
+      if (team) x.globalAlpha = TEAM_WALL;
+      cell(x, r, c, t.ch, team ?? P[t.k], t.k === "label");
+      x.globalAlpha = 1;
+    }),
+  );
   for (const t of f.texts) paintWords(x, P, t);
   return cv;
 }
 
 /** 한 칸을 바탕색으로 지우고 그린다 */
 export function paint(ctx: CanvasRenderingContext2D, f: Floor, P: Pal, r: number, c: number, ch: string, color: string, bold = false, bg?: string) {
-  ctx.fillStyle = bg ?? (f.g[r]?.[c]?.tint ? P.floor : P.bg);
-  ctx.fillRect(c * CW, r * LH, CW, LH);
+  if (bg) {
+    ctx.fillStyle = bg;
+    ctx.fillRect(c * CW, r * LH, CW, LH);
+  } else fillTile(ctx, P, f.g[r]?.[c], c * CW, r * LH, CW, LH);
   cell(ctx, r, c, ch, color, bold);
 }
