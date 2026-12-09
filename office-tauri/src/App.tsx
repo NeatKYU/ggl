@@ -2,8 +2,8 @@
 // 아래 상태 줄. 편집기(CodeMirror)는 파일을 처음 열 때만 불러온다.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import AgentGraph from "./AgentGraph";
-import logoUrl from "./assets/logo.svg";
-import logoDarkUrl from "./assets/logo-dark.svg";
+import logoUrl from "./assets/logo-128.png";
+import logoDarkUrl from "./assets/logo-dark-128.png";
 import OfficeFloor from "./OfficeFloor";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";

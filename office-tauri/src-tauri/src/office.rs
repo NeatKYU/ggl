@@ -313,6 +313,30 @@ fn project_name(cwd: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// 사무실을 한 번 만드는 시간 (앱은 바뀐 신호마다, herdr가 없으면 5초마다 만든다). 떠 있는 키퍼에 목록만 묻는다:
+    /// `cargo test --release office_measure -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn office_measure() {
+        let file = std::env::temp_dir().join("skein-measure-sleepers.json");
+        let _ = build(&file);
+        let n = 20;
+        let t = std::time::Instant::now();
+        let mut desks = 0;
+        for _ in 0..n {
+            let o = build(&file);
+            desks = o.shared.len() + o.rooms.len();
+        }
+        println!("사무실 만들기 {:.1}ms (에이전트 {desks})", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            let _ = crate::herdr::agents();
+            let _ = crate::herdr::reachable();
+            let _ = crate::herdr::panes();
+        }
+        println!("  그 가운데 herdr 묻기 {:.2}ms", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
+    }
+
     use super::*;
 
     /// 막 띄운 에이전트의 터미널 제목(명령 그대로)은 제목으로 쓰지 않는다
