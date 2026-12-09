@@ -7,7 +7,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
-import { Loading } from "./agents";
+import { isKeep, Loading } from "./agents";
 import { call, listenTo } from "./bridge";
 import { getSettings, useSettings } from "./settings";
 
@@ -190,6 +190,24 @@ function smoothWheel(t: Terminal, el: HTMLElement, send: (d: string) => void): (
   return () => t.attachCustomWheelEventHandler(() => true);
 }
 
+/**
+ * 터미널에 묻는 말(커서 위치, 터미널 종류, 글자·바탕 색)에 답하지 않는다. 키퍼(keep.rs) 창은 키퍼가 이미 답해서,
+ * xterm도 답하면 에이전트 입력칸에 `^[[12;1R` 같은 글자가 한 번 더 들어간다. `on()`이 거짓이면 xterm이 평소처럼 답한다.
+ */
+function muteQueries(t: Terminal, on: () => boolean): () => void {
+  const p = t.parser;
+  const offs = [
+    p.registerCsiHandler({ final: "c" }, on),
+    p.registerCsiHandler({ prefix: ">", final: "c" }, on),
+    p.registerCsiHandler({ final: "n" }, on),
+    p.registerCsiHandler({ prefix: "?", final: "n" }, on),
+    // 색을 바꾸라는 것(`10;#fff`)은 그대로 두고 묻는 것(`10;?`)만
+    p.registerOscHandler(10, (data) => on() && data.split(";").includes("?")),
+    p.registerOscHandler(11, (data) => on() && data.split(";").includes("?")),
+  ];
+  return () => offs.forEach((o) => o.dispose());
+}
+
 /** 지금 열린 대화창 (자가 시험이 쓴다). paste는 파일을 떨어뜨렸을 때와 같은 길로 경로를 보낸다. */
 export const live: { term?: Terminal; paste?: (paths: string[]) => void } = {};
 
@@ -208,16 +226,27 @@ type Props = {
   dark: boolean;
   /** 주면 herdr에 붙는 대신 이 폴더에서 셸을 띄운다 (탭 줄 + → 새 터미널, 빈 값이면 홈) */
   cwd?: string;
+  /** 에이전트가 목록에 있다. 닫혔던 키퍼 창이 같은 번호로 다시 뜨면(깨우기·되살리기) 대화창을 다시 붙인다 */
+  alive?: boolean;
+  /** 키퍼의 셸 창이다 (끝나면 "셸이 끝났어요") */
+  shell?: boolean;
 };
 
-export default function AgentTerminal({ pane, dark, cwd }: Props) {
+export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   /** 지금 붙어 있는 attach. 다른 에이전트로 바꾸면 이것만 갈아 끼우고 화면(xterm, GPU)은 그대로 쓴다. */
   const attach = useRef<{ id: number; opened: boolean } | null>(null);
+  /** 지금 붙은 것이 키퍼 창이다 (터미널 물음에 답하지 않는다) */
+  const kept = useRef(false);
   /** term-output을 듣기 시작했다 (그 뒤에 attach를 열어야 첫 화면을 놓치지 않는다) */
   const listening = useRef<Promise<unknown> | null>(null);
   const [state, setState] = useState<"opening" | "open" | "ended">("opening");
+  /** 다시 붙인 횟수 (같은 창 번호로 다시 떴을 때) */
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (alive && state === "ended" && isKeep(pane)) setRound((r) => r + 1);
+  }, [alive]);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   /** 파일을 대화창 위로 끌고 있다 */
@@ -266,6 +295,7 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
     };
     const data = t.onData(send);
     const stopWheel = smoothWheel(t, box.current!, send);
+    const stopQueries = muteQueries(t, () => kept.current);
     const stopText = handleTextInput(t, (d) => {
       // 자가 시험이 보낸 글자를 셀 수 있게 알린다
       typed.forEach((f) => f(d));
@@ -326,6 +356,7 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
       alive = false;
       stopDrop?.();
       stopWheel();
+      stopQueries();
       if (live.paste === paste) live.paste = undefined;
       ro.disconnect();
       data.dispose();
@@ -351,6 +382,7 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
     if (old) call("term_close", { id: old.id }).catch(() => {});
     const a = { id: ++lastId, opened: false };
     attach.current = a;
+    kept.current = cwd === undefined && isKeep(pane);
     t.reset();
     setState("opening");
     setError(null);
@@ -358,7 +390,7 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
       await listening.current;
       if (attach.current !== a) return;
       try {
-        await call("term_open", { id: a.id, pane, rows: t.rows, cols: t.cols, cwd });
+        await call("term_open", { id: a.id, pane, rows: t.rows, cols: t.cols, cwd, dark });
         if (attach.current !== a) {
           call("term_close", { id: a.id }).catch(() => {});
           return;
@@ -369,7 +401,7 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
         if (attach.current === a) setError(String(e));
       }
     })();
-  }, [pane]);
+  }, [pane, round]);
 
   useEffect(() => {
     if (term.current) term.current.options.theme = dark ? DARK : LIGHT;
@@ -393,7 +425,15 @@ export default function AgentTerminal({ pane, dark, cwd }: Props) {
         </div>
       )}
       {error && <div className="agt-note bad">대화창을 열지 못했어요: {error}</div>}
-      {state === "ended" && <div className="agt-note">{cwd === undefined ? "herdr 창이 닫혔어요. 탭을 닫아도 돼요" : "셸이 끝났어요. 탭을 닫아도 돼요"}</div>}
+      {state === "ended" && (
+        <div className="agt-note">
+          {cwd !== undefined || shell
+            ? "셸이 끝났어요. 탭을 닫아도 돼요"
+            : isKeep(pane)
+              ? "창이 닫혔어요. 퇴근했다면 깨우면 여기에 다시 붙어요"
+              : "herdr 창이 닫혔어요. 탭을 닫아도 돼요"}
+        </div>
+      )}
       {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}
       {dropping && <div className="agt-drop">놓으면 대화에 붙여요 · 그림은 [Image #]로 들어가요</div>}
     </div>

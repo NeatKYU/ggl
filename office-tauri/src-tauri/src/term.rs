@@ -1,5 +1,6 @@
 //! 에이전트 대화창: `herdr terminal attach <창의 터미널 id>`를 ggl이 연 가짜 터미널(PTY)에서 돌리고,
 //! 나오는 글자를 화면(xterm.js)으로 보낸다. 화면에서 친 키는 그대로 PTY로 보낸다.
+//! 키퍼(keep.rs)가 띄운 에이전트(`k3`)는 PTY 없이 키퍼 소켓에 바로 붙는다.
 //! attach가 우리 크기에 맞춰 다시 그리므로 herdr 창의 크기는 바뀌지 않는다.
 //! `herdr agent attach <창>`이 아니라 터미널에 붙어서, 에이전트가 끝나도 끊기지 않고 그 창의 셸이 그대로 보인다
 //! (agent attach는 에이전트가 떠 있는 창에만 붙는다). 탭을 닫으면 attach만 끝낸다. 에이전트는 herdr 안에서 그대로 돈다.
@@ -24,9 +25,9 @@ pub struct Output {
     pub data: String,
 }
 
-struct Term {
-    master: File,
-    child: Child,
+enum Term {
+    Pty { master: File, child: Child },
+    Keep(crate::keep::Attached),
 }
 
 #[derive(Default)]
@@ -56,7 +57,7 @@ fn winsize(rows: u16, cols: u16) -> libc::winsize {
 }
 
 /// 짝을 이룬 가짜 터미널 두 끝 (ggl 쪽, attach 쪽). 둘 다 자식 프로세스로 새지 않게 닫힘 표시를 단다.
-fn openpty(rows: u16, cols: u16) -> Result<(OwnedFd, OwnedFd), String> {
+pub(crate) fn openpty(rows: u16, cols: u16) -> Result<(OwnedFd, OwnedFd), String> {
     let (mut master, mut slave) = (0, 0);
     let mut size = winsize(rows, cols);
     let ok = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) };
@@ -82,9 +83,11 @@ fn take_text(carry: &mut Vec<u8>) -> String {
     text
 }
 
-/// 대화창에 무엇을 띄울지: herdr 에이전트 창에 붙기, 또는 ggl 안에서 셸 하나 (탭 줄 + → 새 터미널)
+/// 대화창에 무엇을 띄울지: herdr 에이전트 창에 붙기, 키퍼 창에 붙기, 또는 ggl 안에서 셸 하나 (탭 줄 + → 새 터미널)
 pub enum Target<'a> {
     Attach(&'a str),
+    /// 키퍼 창 id와 대화창이 어두운 테마인지 (에이전트가 바탕 색을 물으면 그 색으로 답한다)
+    Keep(&'a str, bool),
     /// 이 폴더에서 로그인 셸
     Shell(&'a str),
 }
@@ -100,8 +103,52 @@ impl Terms {
         emit: impl Fn(Output) + Send + 'static,
         ended: impl Fn(u32) + Send + 'static,
     ) -> Result<(), String> {
+        // 읽는 쪽은 받는 대로 넘기고, 보내는 쪽은 BATCH 동안 모아서 한 번에 보낸다.
+        // Claude의 돌아가는 표시는 아주 잘게 나와서, 하나씩 보내면 화면이 그만큼 자주 다시 그린다.
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let term = match target {
+            Target::Keep(pane, dark) => {
+                // 키퍼가 끝나거나 연결이 끊기면 보내는 쪽(tx)이 사라져서 아래 모으는 쪽이 `ended`를 부른다
+                let out = move |data: Vec<u8>| {
+                    let _ = tx.send(data);
+                };
+                Term::Keep(crate::keep::attach(pane, rows, cols, dark, out, || {})?)
+            }
+            target => self.spawn(target, rows, cols, tx)?,
+        };
+        std::thread::spawn(move || {
+            let mut carry = Vec::new();
+            let mut last = Instant::now() - BATCH;
+            while let Ok(first) = rx.recv() {
+                carry.extend_from_slice(&first);
+                // 조용하다가 온 글자(친 키의 메아리)는 바로 보내고, 쏟아지는 동안에는 BATCH마다 모아서 보낸다
+                let until = last + BATCH;
+                while let Some(left) = until.checked_duration_since(Instant::now()) {
+                    match rx.recv_timeout(left) {
+                        Ok(more) => carry.extend_from_slice(&more),
+                        Err(_) => break,
+                    }
+                }
+                while let Ok(more) = rx.try_recv() {
+                    carry.extend_from_slice(&more);
+                }
+                let data = take_text(&mut carry);
+                if !data.is_empty() {
+                    emit(Output { id, data });
+                    last = Instant::now();
+                }
+            }
+            ended(id);
+        });
+        self.open.lock().unwrap().insert(id, term);
+        Ok(())
+    }
+
+    /// herdr attach나 셸을 PTY에서 띄우고, 나오는 글자를 `tx`로 보낸다
+    fn spawn(&self, target: Target, rows: u16, cols: u16, tx: mpsc::Sender<Vec<u8>>) -> Result<Term, String> {
         let (master, slave) = openpty(rows, cols)?;
         let mut cmd = match target {
+            Target::Keep(..) => unreachable!("키퍼 창은 PTY 없이 붙는다"),
             Target::Attach(pane) => {
                 let mut c = Command::new(herdr_bin().ok_or("herdr를 찾지 못했어요")?);
                 c.args(["terminal", "attach", &crate::herdr::terminal_id(pane)?]);
@@ -132,9 +179,6 @@ impl Terms {
         drop(cmd);
         let master = File::from(master);
         let mut reader = master.try_clone().map_err(|e| e.to_string())?;
-        // 읽는 쪽은 받는 대로 넘기고, 보내는 쪽은 BATCH 동안 모아서 한 번에 보낸다.
-        // Claude의 돌아가는 표시는 아주 잘게 나와서, 하나씩 보내면 화면이 그만큼 자주 다시 그린다.
-        let (tx, rx) = mpsc::channel::<Vec<u8>>();
         std::thread::spawn(move || {
             let mut buf = [0u8; 16 * 1024];
             while let Ok(n) = reader.read(&mut buf) {
@@ -143,54 +187,39 @@ impl Terms {
                 }
             }
         });
-        std::thread::spawn(move || {
-            let mut carry = Vec::new();
-            let mut last = Instant::now() - BATCH;
-            while let Ok(first) = rx.recv() {
-                carry.extend_from_slice(&first);
-                // 조용하다가 온 글자(친 키의 메아리)는 바로 보내고, 쏟아지는 동안에는 BATCH마다 모아서 보낸다
-                let until = last + BATCH;
-                while let Some(left) = until.checked_duration_since(Instant::now()) {
-                    match rx.recv_timeout(left) {
-                        Ok(more) => carry.extend_from_slice(&more),
-                        Err(_) => break,
-                    }
-                }
-                while let Ok(more) = rx.try_recv() {
-                    carry.extend_from_slice(&more);
-                }
-                let data = take_text(&mut carry);
-                if !data.is_empty() {
-                    emit(Output { id, data });
-                    last = Instant::now();
-                }
-            }
-            ended(id);
-        });
-        self.open.lock().unwrap().insert(id, Term { master, child });
-        Ok(())
+        Ok(Term::Pty { master, child })
     }
 
     pub fn write(&self, id: u32, data: &str) -> Result<(), String> {
         let mut open = self.open.lock().unwrap();
-        let t = open.get_mut(&id).ok_or("대화창이 닫혔어요")?;
-        t.master.write_all(data.as_bytes()).map_err(|e| e.to_string())
-    }
-
-    pub fn resize(&self, id: u32, rows: u16, cols: u16) {
-        if let Some(t) = self.open.lock().unwrap().get(&id) {
-            let size = winsize(rows, cols);
-            unsafe { libc::ioctl(t.master.as_raw_fd(), libc::TIOCSWINSZ, &size) };
+        match open.get_mut(&id).ok_or("대화창이 닫혔어요")? {
+            Term::Pty { master, .. } => master.write_all(data.as_bytes()).map_err(|e| e.to_string()),
+            Term::Keep(k) => k.input(data.as_bytes()),
         }
     }
 
-    /// attach만 끝낸다. 에이전트는 그대로다.
+    pub fn resize(&self, id: u32, rows: u16, cols: u16) {
+        match self.open.lock().unwrap().get_mut(&id) {
+            Some(Term::Pty { master, .. }) => {
+                let size = winsize(rows, cols);
+                unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &size) };
+            }
+            Some(Term::Keep(k)) => k.resize(rows, cols),
+            None => {}
+        }
+    }
+
+    /// attach만 끝낸다. 에이전트는 그대로다 (키퍼 창도 연결만 끊는다).
     pub fn close(&self, id: u32) {
-        if let Some(mut t) = self.open.lock().unwrap().remove(&id) {
-            let _ = t.child.kill();
-            std::thread::spawn(move || {
-                let _ = t.child.wait();
-            });
+        match self.open.lock().unwrap().remove(&id) {
+            Some(Term::Pty { mut child, .. }) => {
+                let _ = child.kill();
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Some(Term::Keep(k)) => k.close(),
+            None => {}
         }
     }
 

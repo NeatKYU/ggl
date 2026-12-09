@@ -21,6 +21,8 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSData"]
 objc2-app-kit = { version = "0.3", features = [
   "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "NSImage", "NSAppearance",
 ] }
+# 키퍼(keep.rs)가 에이전트 화면을 기억하는 터미널 해석기 (MIT, 의존성은 vte·unicode-width·itoa뿐)
+vt100 = "0.18.1"
 
 [profile.release]
 opt-level = 3

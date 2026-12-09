@@ -64,6 +64,10 @@ const OFFICE: Office = {
       saved_mb: 230,
     },
   ],
+  shells: [
+    { pane: "k20", cwd: `${HOME}/gitgraph-lite/office-tauri`, program: "npm", left_by: null, mem_mb: 180 },
+    { pane: "k21", cwd: `${HOME}/dev/client/Sun-Onboarding`, program: null, left_by: "claude", mem_mb: null },
+  ],
   payroll_mb: 5080,
   error: null,
 };
@@ -511,7 +515,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     lsp_status: [{ lang: "dart", root: `${HOME}/dev/Sun-Onboarding`, mem_mb: 420, busy: false }],
     dev_query: "",
     term_write: null,
-    new_tab: "w1:pN",
+    new_tab: "k22",
     pick_project: `${HOME}/dev/freezz-farm`,
     seen: null,
     term_resize: null,

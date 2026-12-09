@@ -5,7 +5,9 @@ mod dock;
 mod files;
 mod git;
 mod graph;
+mod detect;
 mod herdr;
+mod keep;
 mod lsp;
 mod office;
 mod ops;
@@ -64,28 +66,27 @@ fn office(current: tauri::State<Current>) -> office::Office {
 
 #[tauri::command]
 async fn focus(pane: String) -> Result<(), String> {
+    if keep::is_keep(&pane) {
+        return Err("Skein에서 띄운 에이전트라 herdr에는 없어요".into());
+    }
     blocking(move || herdr::focus(&pane)).await
 }
 
-/// 새 터미널 (탭 줄의 + 단추): herdr에 새 탭을 만들고 그 창 id를 돌려준다. `agent`가 있으면 그 에이전트를 띄운다.
-/// 폴더를 안 주면 홈 폴더에서 연다.
+/// 탭 줄의 + 단추: 키퍼(keep.rs)에 새 창을 만들어 에이전트(Claude·Codex)나 셸(`agent`가 없을 때)을 띄우고 그 창 id를 돌려준다.
+/// Skein을 꺼도 키퍼 안에서 계속 돈다. 폴더를 안 주면 홈 폴더에서 연다.
 #[tauri::command]
-async fn new_tab(cwd: Option<String>, agent: Option<String>, args: Option<Vec<String>>) -> Result<String, String> {
+async fn new_tab(app: AppHandle, cwd: Option<String>, agent: Option<String>, args: Option<Vec<String>>) -> Result<String, String> {
     blocking(move || {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
         let cwd = cwd.filter(|c| std::path::Path::new(c).is_dir()).unwrap_or(home);
-        let kind = match agent.as_deref() {
-            None => None,
-            Some(k @ ("claude" | "codex")) => Some(k),
+        let args = args.unwrap_or_default();
+        let id = match agent.as_deref() {
+            None => keep::spawn("shell", &cwd, &args)?,
+            Some(k @ ("claude" | "codex")) => keep::spawn(k, &cwd, &args)?,
             Some(other) => return Err(format!("모르는 에이전트예요: {other}")),
         };
-        let name = std::path::Path::new(&cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "~".into());
-        let label = match kind {
-            Some("claude") => format!("{name} · Claude"),
-            Some(_) => format!("{name} · Codex"),
-            None => format!("{name} · 터미널"),
-        };
-        herdr::new_tab(&cwd, &label, kind, &args.unwrap_or_default())
+        app.state::<Kick>().send();
+        Ok(id)
     })
     .await
 }
@@ -112,6 +113,9 @@ async fn pick_project(app: AppHandle, start: Option<String>) -> Result<Option<St
 /// ggl에서 끝난 에이전트를 열었다: herdr에도 봤다고 알려서 끝남(안 읽음)을 지운다
 #[tauri::command]
 async fn seen(pane: String) -> Result<(), String> {
+    if keep::is_keep(&pane) {
+        return blocking(move || keep::seen(&pane)).await;
+    }
     blocking(move || herdr::mark_seen(&pane)).await
 }
 
@@ -126,12 +130,14 @@ fn term_open(
     rows: u16,
     cols: u16,
     cwd: Option<String>,
+    dark: Option<bool>,
 ) -> Result<(), String> {
     let (out, end) = (app.clone(), app.clone());
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     let dir = cwd.as_ref().map(|c| if std::path::Path::new(c).is_dir() { c.clone() } else { home.clone() });
     let target = match &dir {
         Some(d) => term::Target::Shell(d),
+        None if keep::is_keep(&pane) => term::Target::Keep(&pane, dark.unwrap_or(true)),
         None => term::Target::Attach(&pane),
     };
     terms.open(
@@ -390,7 +396,8 @@ async fn sleep_agents(app: AppHandle, panes: Vec<String>) -> Vec<Outcome> {
 #[tauri::command]
 async fn end_agent(app: AppHandle, pane: String) -> Result<(), String> {
     let job = tauri::async_runtime::spawn_blocking(move || {
-        let result = sleep::end_one(&pane);
+        // 키퍼 창은 창째 닫는다 (셸과 에이전트에 SIGHUP)
+        let result = if keep::is_keep(&pane) { keep::kill(&pane) } else { sleep::end_one(&pane) };
         app.state::<Kick>().send();
         result
     });
@@ -428,6 +435,28 @@ fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
             std::thread::sleep(Duration::from_secs(5));
         }
         let _ = herdr_tx.send(());
+    });
+
+    // 키퍼 창이 생기거나 끝나거나 제목이 바뀔 때. 키퍼가 아직 없으면 (에이전트를 띄운 적이 없으면) 가끔 다시 본다.
+    // 켤 때 키퍼가 없는데 지난 키퍼의 에이전트 기록이 남아 있으면 (맥을 다시 켰다) 키퍼를 띄워서 되살린다.
+    let keep_tx = tx.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = keep::revive_if_needed() {
+            eprintln!("키퍼 에이전트를 되살리지 못했어요: {e}");
+        }
+        loop {
+            let changed = || {
+                let _ = keep_tx.send(());
+            };
+            if keep::watch(&changed).is_err() {
+                // 키퍼가 죽었으면 (기록이 남아 있으면) 새 키퍼를 띄워 같은 번호·대화로 되살린다
+                if let Err(e) = keep::revive_if_needed() {
+                    eprintln!("키퍼를 다시 띄우지 못했어요: {e}");
+                }
+                std::thread::sleep(Duration::from_secs(5));
+            }
+            let _ = keep_tx.send(());
+        }
     });
 
     let fs_tx = tx.clone();
@@ -522,6 +551,11 @@ fn main() {
     let context = tauri::generate_context!();
     if let Some(home) = std::env::var_os("HOME") {
         carry_over_old_name(Path::new(&home), &context.config().identifier);
+        keep::set_dir(Path::new(&home).join("Library/Application Support").join(&context.config().identifier));
+    }
+    // `skein keep`: 창 없이 키퍼로만 돈다 (에이전트 터미널을 붙잡고 있는 프로세스, keep.rs)
+    if std::env::args().nth(1).as_deref() == Some("keep") {
+        return keep::serve();
     }
     tauri::Builder::default()
         .setup(|app| {

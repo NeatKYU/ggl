@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call } from "./bridge";
 import { AgentNode } from "./agentNode";
-import { currentTool, IconButton, KIND_LABEL, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
+import { currentTool, IconButton, isKeep, KIND_LABEL, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
 import { type Edge, type Flow, Lines, link, linkCircles, type Tone } from "./graphParts";
 import { Splitter, useStoredSize } from "./split";
 import { Bot, Code, Diagram, Files, GitGraph, Globe, OpenOut, Person, Plug, Terminal, Zzz } from "./icons";
@@ -91,7 +91,7 @@ export default function AgentGraph(props: Props) {
           >
             <Diagram size={16} />
           </button>
-          {pane && (
+          {pane && !isKeep(pane) && (
             <IconButton label="herdr에서 보기 (터미널 앱을 앞으로 가져와요)" onClick={() => props.onFocus(pane)}>
               <OpenOut size={16} />
             </IconButton>
@@ -122,7 +122,7 @@ export default function AgentGraph(props: Props) {
           </span>
           <span className="state shell">터미널</span>
           <span className="grow" />
-          {pane && (
+          {pane && !isKeep(pane) && (
             <IconButton label="herdr에서 보기 (터미널 앱을 앞으로 가져와요)" onClick={() => props.onFocus(pane)}>
               <OpenOut size={16} />
             </IconButton>
@@ -150,7 +150,7 @@ export default function AgentGraph(props: Props) {
       {pane ? (
         <div className="ag-term">
           <Suspense fallback={<div className="agt-note">대화창 여는 중…</div>}>
-            <AgentTerminal pane={pane} dark={props.dark} />
+            <AgentTerminal pane={pane} dark={props.dark} alive={!!lead} />
           </Suspense>
         </div>
       ) : (

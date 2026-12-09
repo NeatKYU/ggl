@@ -55,6 +55,11 @@ fn request(method: &str, params: Value) -> Result<Value, String> {
     }
 }
 
+/// herdr가 떠 있다 (소켓에 연결된다). 꺼져 있으면 Skein은 키퍼 에이전트만 보여 준다.
+pub fn reachable() -> bool {
+    connect().is_ok()
+}
+
 pub fn agents() -> Result<Vec<Agent>, String> {
     let result = request("agent.list", json!({}))?;
     serde_json::from_value(result["agents"].clone()).map_err(|e| e.to_string())
@@ -160,45 +165,6 @@ pub fn screen(pane: &str, ansi: bool) -> Result<String, String> {
     Ok(result["read"]["text"].as_str().unwrap_or_default().to_string())
 }
 
-/// herdr에 새 탭을 만들고 첫 창 id를 돌려준다. herdr 화면은 그 탭으로 옮기지 않는다 (`focus: false`).
-/// `agent`(claude, codex)를 주면 그 창에서 `args`(설정의 실행 옵션)로 에이전트를 띄우고 입력을 받을 준비가 될 때까지 기다린다.
-pub fn new_tab(cwd: &str, label: &str, agent: Option<&str>, args: &[String]) -> Result<String, String> {
-    let created = request("tab.create", json!({ "cwd": cwd, "label": label, "focus": false }))?;
-    let pane = created["root_pane"]["pane_id"].as_str().ok_or("herdr가 새 창 id를 주지 않았어요")?.to_string();
-    if let Some(kind) = agent {
-        let folder = std::path::Path::new(cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        if let Err(e) = start_agent(&pane, kind, &agent_name(kind, &folder, &pane), &args) {
-            // 띄우지 못했으면 만든 탭도 지운다 (빈 셸 탭이 남지 않게)
-            if let Some(tab) = created["tab"]["tab_id"].as_str() {
-                let _ = request("tab.close", json!({ "tab_id": tab }));
-            }
-            return Err(e);
-        }
-    }
-    Ok(pane)
-}
-
-/// herdr 에이전트 이름: 영문 소문자로 시작하고 소문자·숫자·`-`·`_`만, 32자까지 (아니면 agent.start가 거절한다).
-/// `claude-gitgraph-lite-w1p3`처럼 종류, 폴더, 창 번호 (창 번호로 겹치지 않게).
-pub fn agent_name(kind: &str, folder: &str, pane: &str) -> String {
-    let clean = |s: &str| {
-        let mut out = String::new();
-        for c in s.to_lowercase().chars() {
-            let c = if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' { c } else { '-' };
-            if !(c == '-' && out.ends_with('-')) {
-                out.push(c);
-            }
-        }
-        out.trim_matches('-').to_string()
-    };
-    let tag: String = pane.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    let mut head = clean(&format!("{kind}-{folder}"));
-    head.truncate(31 - tag.len().min(8) - 1);
-    let head = head.trim_end_matches('-');
-    format!("{head}-{}", &tag[..tag.len().min(8)])
-}
-
 /// 셸 프롬프트에 있는 창에서 에이전트를 띄우고, 입력을 받을 준비가 될 때까지 기다린다.
 pub fn start_agent(pane: &str, kind: &str, name: &str, args: &[&str]) -> Result<(), String> {
     let params = json!({ "pane_id": pane, "kind": kind, "name": name, "args": args, "timeout_ms": 30000 });
@@ -242,23 +208,6 @@ pub fn subscribe(panes: &[String], changed: &dyn Fn()) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    /// 새 Claude·Codex: herdr가 받는 에이전트 이름 (예전에는 "폴더 · Claude"를 넘겨서 agent.start가 거절했다)
-    #[test]
-    fn makes_agent_names_herdr_accepts() {
-        let ok = |n: &str| {
-            n.len() <= 32
-                && n.starts_with(|c: char| c.is_ascii_lowercase())
-                && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-        };
-        let long = "a".repeat(60);
-        for (kind, folder) in [("claude", "gitgraph-lite"), ("codex", "Sun-Onboarding"), ("claude", "한글 폴더"), ("claude", long.as_str())] {
-            let n = super::agent_name(kind, folder, "w1:pH");
-            assert!(ok(&n), "{n}");
-        }
-        assert_eq!(super::agent_name("claude", "gitgraph-lite", "w1:p3"), "claude-gitgraph-lite-w1p3");
-        assert_eq!(super::agent_name("codex", "한글 폴더", "w2:p10"), "codex-w2p10");
-    }
-
     /// herdr를 띄운 터미널 앱을 찾는다 (앞으로 가져오지는 않는다):
     /// `cargo test finds_the_terminal_app_running_herdr -- --ignored --nocapture`
     #[test]

@@ -6,7 +6,7 @@ import logoUrl from "./assets/logo.svg";
 import logoDarkUrl from "./assets/logo-dark.svg";
 import OfficeFloor from "./OfficeFloor";
 import { KindMark } from "./agentNode";
-import { AgentsPanel, agentsOf, allDesks, Loading, mb, resetAgentOrder, StatusIcon, STATUS_TEXT, useShowBusy } from "./agents";
+import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, StatusIcon, STATUS_TEXT, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -516,10 +516,11 @@ export default function App() {
   const end = async (pane: string) => {
     setEnding((e) => [...e, pane]);
     setErrors(({ [pane]: _, ...rest }) => rest);
-    const title = desks.find((d) => d.pane === pane)?.title ?? pane;
+    const shell = office?.shells.find((s) => s.pane === pane);
+    const title = desks.find((d) => d.pane === pane)?.title ?? (shell ? shellName(shell.cwd) : pane);
     try {
       await call("end_agent", { pane });
-      say(`종료했어요 · ${title}`);
+      say(shell ? `터미널을 껐어요 · ${title}` : `종료했어요 · ${title}`);
     } catch (e) {
       setErrors((x) => ({ ...x, [pane]: String(e) }));
     } finally {
@@ -554,13 +555,21 @@ export default function App() {
 
   // ── 탭 줄의 +: 폴더는 보고 있는 에이전트의 폴더, 없으면 고른 저장소, 없으면 홈.
   //    새 터미널은 ggl 안에서 셸을 띄운다 (herdr attach는 에이전트가 떠 있는 창에만 붙는다).
-  //    새 Claude·Codex는 herdr에 새 탭을 만들어 띄우고 (herdr 화면은 그대로) 그 에이전트 탭을 연다. ──
+  //    새 Claude·Codex는 Skein의 키퍼(keep.rs)에 띄우고 그 에이전트 탭을 연다 (Skein을 꺼도 계속 돈다). ──
   const newTabCwd = activeAgent?.lead.cwd ?? root ?? null;
+  /** 키퍼의 셸 창을 탭으로 연다 (이미 열려 있으면 그 탭으로) */
+  const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${shellName(cwd)} · 터미널` });
   const newTab = async (agent: "claude" | "codex" | null) => {
     setAddMenu(null);
     if (!agent) {
-      const key = `term:${Date.now()}`;
-      addTab({ key, kind: "term", pane: key, cwd: newTabCwd ?? "", title: `${newTabCwd ? base(newTabCwd) : "~"} · 터미널` });
+      // 셸도 키퍼에 띄운다 (Skein을 꺼도 남는다). 키퍼를 못 쓰면 예전처럼 Skein 안에서 연다
+      try {
+        openShell(await call<string>("new_tab", { cwd: newTabCwd }), newTabCwd ?? "");
+      } catch (e) {
+        const key = `term:${Date.now()}`;
+        addTab({ key, kind: "term", pane: key, cwd: newTabCwd ?? "", title: `${newTabCwd ? base(newTabCwd) : "~"} · 터미널` });
+        say(`키퍼에 못 띄워서 Skein 안에서 열었어요 (Skein을 끄면 같이 꺼져요): ${e}`);
+      }
       return;
     }
     say(`새 ${agent === "claude" ? "Claude" : "Codex"}를 herdr에 켜는 중…`);
@@ -620,6 +629,7 @@ export default function App() {
               onSleep={sleep}
               onEnd={end}
               onWake={wake}
+              onOpenShell={(s) => openShell(s.pane, s.cwd)}
               leaving={leaving}
               ending={ending}
               waking={waking}
@@ -772,7 +782,12 @@ export default function App() {
           {activeTab?.kind === "term" && (
             <div className="term-tab" key={activeTab.key}>
               <Suspense fallback={<div className="stage-empty">터미널 여는 중…</div>}>
-                <AgentTerminal pane={activeTab.pane} cwd={activeTab.cwd} dark={theme === "dark"} />
+                <AgentTerminal
+                  pane={activeTab.pane}
+                  cwd={isKeep(activeTab.pane) ? undefined : activeTab.cwd}
+                  shell={isKeep(activeTab.pane)}
+                  dark={theme === "dark"}
+                />
               </Suspense>
             </div>
           )}

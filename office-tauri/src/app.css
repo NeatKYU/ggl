@@ -866,3 +866,8 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
   font: 12px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); white-space: pre-wrap; word-break: break-all;
 }
 .set-tag { color: var(--muted); font-size: 11.5px; margin-right: 6px; }
+
+/* 터미널 묶음 (키퍼의 셸 창): 아이콘은 프로그램이 돌면 초록 */
+.row.t-shell { cursor: pointer; padding-top: 5px; padding-bottom: 5px; }
+.t-shell-mark { display: grid; place-items: center; width: 17px; height: 17px; margin: 0 1px; color: var(--muted); }
+.t-shell-mark.on { color: var(--work); }

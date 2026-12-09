@@ -332,6 +332,17 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     }
     return;
   }
+  if (kind === "screen") {
+    // 열린 대화창(pick=<키퍼 창>)에 온 화면: 앱을 껐다 켠 뒤 키퍼에 다시 붙었을 때 화면이 그대로인지 본다
+    const until = performance.now() + 20_000;
+    while (!hooks.term && performance.now() < until) await sleep(200);
+    await sleep(4000);
+    const term = hooks.term;
+    const b = term?.buffer.active;
+    const lines = b ? Array.from({ length: term!.rows }, (_, y) => b.getLine(b.baseY + y)?.translateToString(true).trim() ?? "").filter(Boolean) : [];
+    await write(`  대화창 ${term ? `${term.cols}×${term.rows}` : "없음"} · 탭: ${document.querySelector(".tab.on .tab-name")?.textContent ?? "없음"} · 화면 ${JSON.stringify(lines)}`);
+    return;
+  }
   if (kind === "preview") {
     // 연 마크다운(root=&edit=)을 미리보기로 바꾸고 블록·코드 색·그림을 센다. ⇧⌘V로 글↔미리보기를 오가고,
     // 미리보기의 첫 그림 링크를 눌러 그림 탭이 뜨는지 본다 (저장소 안 그림을 read_bytes → Blob으로 읽는 길).

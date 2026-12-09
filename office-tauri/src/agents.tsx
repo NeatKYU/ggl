@@ -23,7 +23,10 @@ import {
   Zzz,
   Spinner,
 } from "./icons";
-import type { Activity, Agent, Desk, Kind, Office, Sleeper, Status, ToolGroup, ToolUse } from "./types";
+import type { Activity, Agent, Desk, Kind, Office, Shell, Sleeper, Status, ToolGroup, ToolUse } from "./types";
+
+/** Skein의 키퍼(keep.rs)가 띄운 에이전트 창 (`k3`). herdr 창은 `w1:p3`처럼 생겼다. */
+export const isKeep = (pane: string | null | undefined) => !!pane && /^k\d+$/.test(pane);
 
 export const STATUS_TEXT: Record<Status, string> = {
   working: "일하는 중",
@@ -278,6 +281,8 @@ type PanelProps = {
   onSleep: (panes: string[]) => void;
   onEnd: (pane: string) => void;
   onWake: (s: Sleeper) => void;
+  /** 키퍼의 셸 창을 탭으로 연다 */
+  onOpenShell: (s: Shell) => void;
   leaving: string[];
   ending: string[];
   waking: string | null;
@@ -289,6 +294,7 @@ export function AgentsPanel(props: PanelProps) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
   const [showSleepers, setShowSleepers] = useState(true);
+  const [showShells, setShowShells] = useState(true);
   /** 메뉴가 열린 에이전트 */
   const [menu, setMenu] = useState<{ desk: Desk; at: DOMRect } | null>(null);
 
@@ -432,7 +438,7 @@ export function AgentsPanel(props: PanelProps) {
             <small>{office.error}</small>
           </p>
         )}
-        {!office.error && agents.length === 0 && <p className="notice">herdr에 에이전트가 없어요</p>}
+        {!office.error && agents.length === 0 && <p className="notice">에이전트가 없어요. 탭 줄의 + 로 새 Claude·Codex를 띄워요</p>}
 
         {groupNames.map((name) => {
           const list = groups.get(name)!;
@@ -481,6 +487,28 @@ export function AgentsPanel(props: PanelProps) {
           );
         })}
 
+        {office.shells.length > 0 && (
+          <div className="group shells">
+            <button type="button" className="group-head" onClick={() => setShowShells((s) => !s)} aria-expanded={showShells}>
+              {showShells ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              <Terminal size={13} />
+              <span className="group-name">터미널</span>
+              <span className="count">{office.shells.length}</span>
+            </button>
+            {showShells &&
+              office.shells.map((sh) => (
+                <ShellRow
+                  key={sh.pane}
+                  sh={sh}
+                  onOpen={props.onOpenShell}
+                  onEnd={props.onEnd}
+                  ending={props.ending.includes(sh.pane)}
+                  error={props.errors[sh.pane]}
+                />
+              ))}
+          </div>
+        )}
+
         {office.sleepers.length > 0 && (
           <div className="group sleepers">
             <button
@@ -520,6 +548,73 @@ export function AgentsPanel(props: PanelProps) {
 
       {menu && <RowMenu {...props} desk={menu.desk} at={menu.at} onClose={() => setMenu(null)} />}
     </section>
+  );
+}
+
+/** 셸 창 이름: 폴더 이름 (홈이면 ~) */
+export const shellName = (cwd: string) => (/^\/Users\/[^/]+\/?$/.test(cwd) ? "~" : (cwd.split("/").filter(Boolean).pop() ?? "/"));
+
+/**
+ * 키퍼의 셸 창 하나 (터미널 묶음). 누르면 탭으로 열고, 탭을 닫아도 셸은 계속 돈다.
+ * 끄기 단추는 안에서 프로그램(서버, 빌드 …)이 돌고 있으면 한 번 더 묻는다.
+ */
+function ShellRow(props: { sh: Shell; onOpen: (s: Shell) => void; onEnd: (pane: string) => void; ending: boolean; error?: string }) {
+  const { sh } = props;
+  const [asking, setAsking] = useState(false);
+  const what = sh.program ? `${sh.program} 도는 중` : sh.left_by ? `${kindLabel(sh.left_by)}가 끝나고 남은 셸` : "셸";
+  return (
+    <>
+      <div className="row-wrap">
+        <button
+          type="button"
+          className="row t-shell"
+          onClick={() => props.onOpen(sh)}
+          title={`${sh.cwd} · ${what}${sh.mem_mb != null ? ` · ${mb(sh.mem_mb)}` : ""}. Skein을 꺼도 계속 돌아요`}
+        >
+          <span className={`t-shell-mark${sh.program ? " on" : ""}`}>
+            <Terminal size={13} />
+          </span>
+          <span className="row-main">
+            <span className="row-title">{shellName(sh.cwd)}</span>
+            <span className="row-sub">{what}</span>
+          </span>
+          {props.ending && <span className="row-note">끄는 중…</span>}
+        </button>
+        <button
+          type="button"
+          className="row-more"
+          title="터미널 끄기"
+          aria-label={`${shellName(sh.cwd)} 터미널 끄기`}
+          onClick={() => (sh.program ? setAsking(true) : props.onEnd(sh.pane))}
+        >
+          <Power size={14} />
+        </button>
+      </div>
+      {asking && (
+        <div className="confirm" role="group" aria-label="터미널 끄기 확인">
+          <span>
+            지금 <b>{sh.program}</b> 도는 중이에요. 터미널을 끄면 같이 꺼져요.
+          </span>
+          <span className="confirm-btns">
+            <button
+              type="button"
+              className="pill danger"
+              autoFocus
+              onClick={() => {
+                setAsking(false);
+                props.onEnd(sh.pane);
+              }}
+            >
+              <Power size={13} /> 끄기
+            </button>
+            <button type="button" className="pill" onClick={() => setAsking(false)}>
+              그만두기
+            </button>
+          </span>
+        </div>
+      )}
+      {props.error && <p className="row-err">{props.error}</p>}
+    </>
   );
 }
 
@@ -646,7 +741,7 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
             {desk.status === "working" || desk.status === "blocked"
               ? "하던 일을 멈추고 나가요."
               : "Ctrl+C로 에이전트를 끝내요."}{" "}
-            herdr 창은 셸로 남고, 대화는 나중에 <code>claude --resume</code>으로 다시 열 수 있어요.
+            {isKeep(pane) ? "Skein 창도 같이 닫혀요" : "herdr 창은 셸로 남고"}, 대화는 나중에 <code>claude --resume</code>으로 다시 열 수 있어요.
           </span>
           <span className="confirm-btns">
             <button type="button" className="pill danger" onClick={run(() => props.onEnd(pane))} autoFocus>
@@ -659,9 +754,11 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
         </div>
       ) : (
         <>
-          <button type="button" role="menuitem" onClick={run(() => props.onFocus(pane))}>
-            <OpenOut size={14} /> herdr에서 보기
-          </button>
+          {!isKeep(pane) && (
+            <button type="button" role="menuitem" onClick={run(() => props.onFocus(pane))}>
+              <OpenOut size={14} /> herdr에서 보기
+            </button>
+          )}
           {desk.can_sleep && (
             <button
               type="button"

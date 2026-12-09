@@ -40,11 +40,24 @@ export type Sleeper = {
   saved_mb: number;
 };
 
+/** 키퍼의 셸 창 (탭 줄 + → 새 터미널, 에이전트가 끝나고 남은 셸). Skein을 꺼도 남는다 */
+export type Shell = {
+  pane: string;
+  /** 지금 셸이 있는 폴더 */
+  cwd: string;
+  /** 셸 앞에서 돌고 있는 프로그램 (npm, cargo …) */
+  program: string | null;
+  /** 에이전트가 끝나고 남은 셸이면 그 종류 */
+  left_by: Kind | null;
+  mem_mb: number | null;
+};
+
 export type Office = {
   rooms: Room[];
   /** 도우미 없이 혼자 일하는 에이전트 */
   shared: Desk[];
   sleepers: Sleeper[];
+  shells: Shell[];
   /** 깨어 있는 에이전트가 쓰는 메모리 합 (MB) */
   payroll_mb: number;
   error: string | null;
