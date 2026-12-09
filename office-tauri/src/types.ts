@@ -111,6 +111,18 @@ export type HelperActivity = {
   time: number;
 };
 
+/** 뒤에서 도는 일 (사무실의 하청): 뒤로 돌린 명령과 Monitor. 에이전트가 쉬거나 끝낸 뒤에도 돈다 */
+export type Background = {
+  /** Claude의 작업 번호 */
+  id: string;
+  /** shell = 명령, watch = Monitor (명령의 출력을 지켜본다) */
+  kind: "shell" | "watch";
+  /** 설명, 없으면 명령 첫 줄 */
+  label: string;
+  /** 시작한 시각 (밀리초) */
+  time: number;
+};
+
 export type Activity = {
   found: boolean;
   prompt: Said | null;
@@ -118,6 +130,8 @@ export type Activity = {
   /** 최신이 먼저 */
   tools: ToolUse[];
   helpers: HelperActivity[];
+  /** 지금 뒤에서 도는 일, 오래된 것이 먼저 */
+  background: Background[];
 };
 
 // ── git ──
@@ -275,8 +289,6 @@ export type Tab =
       preview: boolean;
     }
   | { key: string; kind: "git"; root: string }
-  /** 에이전트 지도 (하나만) */
-  | { key: string; kind: "map" }
   /** 탭 줄의 +로 연 터미널: ggl 안에서 그 폴더의 셸 (탭을 닫으면 셸도 끝난다) */
   | { key: string; kind: "term"; pane: string; title: string; cwd: string }
   /** 설정 (하나만) */

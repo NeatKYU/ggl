@@ -7,8 +7,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onFrame, reducedMotion } from "./ticker";
 import { KindMark } from "./agentNode";
 import { FolderIcon } from "./fileIcons";
+import { teamColor, teamNames, useTeams } from "./teams";
 import {
   Alarm,
+  Building,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -287,6 +289,10 @@ type PanelProps = {
   ending: string[];
   waking: string | null;
   errors: Record<string, string>;
+  /** 오른쪽에 큰 사무실을 보고 있다 (열린 탭은 그대로 두고 바탕을 보는 중) */
+  officeOn: boolean;
+  /** 사무실 보기 ↔ 보던 탭 (⌃⇧A) */
+  onOffice: () => void;
 };
 
 export function AgentsPanel(props: PanelProps) {
@@ -317,6 +323,9 @@ export function AgentsPanel(props: PanelProps) {
   }
   const groupNames = arrange([...groups.keys()], (n) => n, order.groups);
   for (const [name, list] of groups) groups.set(name, arrange(list, (a) => orderKey(a.lead), order.agents));
+  // 프로젝트 = 사무실의 팀: 폴더 아이콘은 팀 색, 팀 이름은 말풍선에
+  const teams = useTeams(groupNames);
+  const teamOf = teamNames(groupNames, teams);
 
   /** 줄(또는 폴더)을 누른 채 4px 넘게 움직이면 끌기. 같은 묶음 안의 줄 사이, 또는 폴더 사이에만 놓을 수 있다. */
   const startDrag = (e: React.PointerEvent, what: Dragging["what"], key: string, group: string) => {
@@ -392,6 +401,15 @@ export function AgentsPanel(props: PanelProps) {
       <header className="pane-head">
         <span className="pane-title">에이전트</span>
         <span className="count">{agents.length}</span>
+        <button
+          type="button"
+          className={`pane-office${props.officeOn ? " on" : ""}`}
+          aria-pressed={props.officeOn}
+          onClick={props.onOffice}
+          title="오른쪽에 사무실 보기 (⌃⇧A)"
+        >
+          <Building size={14} /> 사무실
+        </button>
         <span className="grow" />
         <IconButton
           label={
@@ -452,10 +470,10 @@ export function AgentsPanel(props: PanelProps) {
                 onClick={() => !dragged.current && toggle(name)}
                 onPointerDown={(e) => startDrag(e, "group", name, name)}
                 aria-expanded={open}
-                title={`${name} · 끌어서 순서 바꾸기`}
+                title={`${teamOf.get(name)} · ${name} · 끌어서 순서 바꾸기`}
               >
                 {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <FolderIcon open={open} size={15} />
+                <FolderIcon open={open} size={15} color={teamColor(teams[name])} />
                 <span className="group-name">{name}</span>
                 <span className="count">{list.length}</span>
               </button>

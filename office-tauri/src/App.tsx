@@ -7,7 +7,7 @@ import logoDarkUrl from "./assets/logo-dark.svg";
 import OfficeFloor from "./OfficeFloor";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, StatusIcon, STATUS_TEXT, useShowBusy } from "./agents";
+import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -21,11 +21,9 @@ import { Tips } from "./tips";
 import {
   Bot,
   Branch,
-  Building,
   Chip,
   Close,
   Files,
-  FileSearch,
   FolderPlus,
   Gear,
   GitGraph as GitIcon,
@@ -93,37 +91,63 @@ const fileKey = (f: FileRef) => `${f.root}/${f.path}${f.rev ? `@${f.rev}` : ""}`
 function tabTitle(t: Tab): string {
   if (t.kind === "file") return base(t.file.path) + (t.file.rev ? ` @${t.file.rev.slice(0, 7)}` : "");
   if (t.kind === "agent") return t.title;
-  if (t.kind === "map") return "사무실";
   if (t.kind === "term") return t.title;
   if (t.kind === "settings") return "설정";
   return `깃 그래프 · ${base(t.root)}`;
 }
 
-/** 보고 있는 에이전트의 활동을 읽는다. 일하는 동안은 2초마다 (Rust가 새로 붙은 줄만 읽는다), 아니면 상태가 바뀔 때만. */
+/** 활동이 자주 바뀌는 에이전트: 일하거나 나를 기다리거나 도우미가 일한다 */
+const lively = (a: Agent) =>
+  a.lead.status === "working" || a.lead.status === "blocked" || a.lead.status === "quiet" || a.helpers.some((h) => h.status === "working");
+const stateOf = (a: Agent) => `${a.lead.status}:${a.helpers.map((h) => h.status).join()}`;
+
+/**
+ * 보고 있는 에이전트의 활동을 읽는다 (Rust가 새로 붙은 줄만 읽는다). 보는 에이전트가 바뀌면 모두, 상태가 바뀌면 그 에이전트만,
+ * 일하는 동안은 2초마다, 쉬는데 뒤에서 도는 일(하청)이 있으면 그 일이 끝났는지 10초마다.
+ */
 function useActivities(watch: string[], agents: Agent[]): Record<string, Activity> {
   const [found, setFound] = useState<Record<string, Activity>>({});
-  const watched = watch.map((id) => agents.find((a) => a.lead.id === id)).filter((a): a is Agent => !!a);
-  const key = watched.map((a) => `${a.lead.id}:${a.lead.status}:${a.helpers.map((h) => h.status).join()}`).join("|");
+  const mounted = useRef(true);
   useEffect(() => {
-    if (watched.length === 0) return;
-    let alive = true;
-    const load = () => {
-      for (const a of watched) {
+    // 개발 빌드의 StrictMode는 효과를 껐다 다시 켠다
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  /** 에이전트마다 마지막으로 읽을 때의 상태, 그때 본 에이전트들, 마지막으로 받은 활동(글) */
+  const read = useRef(new Map<string, string>());
+  const ids = useRef("");
+  const last = useRef(new Map<string, string>());
+  const watched = watch.map((id) => agents.find((a) => a.lead.id === id)).filter((a): a is Agent => !!a);
+  const hired = (a: Agent) => (found[a.lead.id]?.background?.length ?? 0) > 0;
+  const key = watched.map((a) => `${a.lead.id}:${stateOf(a)}:${hired(a) ? "b" : ""}`).join("|");
+  useEffect(() => {
+    const load = (list: Agent[]) => {
+      for (const a of list) {
+        read.current.set(a.lead.id, stateOf(a));
         call<Activity>("agent_activity", { pane: a.lead.id })
-          .then((act) => alive && setFound((f) => ({ ...f, [a.lead.id]: act })))
+          .then((act) => {
+            // 그대로면 다시 그리지 않는다 (쉬는 에이전트를 10초마다 다시 읽을 때)
+            if (!mounted.current) return;
+            const text = JSON.stringify(act);
+            if (text !== last.current.get(a.lead.id)) {
+              last.current.set(a.lead.id, text);
+              setFound((f) => ({ ...f, [a.lead.id]: act }));
+            }
+          })
           .catch(() => {});
       }
     };
-    load();
-    const busy = watched.some(
-      (a) => a.lead.status === "working" || a.lead.status === "blocked" || a.helpers.some((h) => h.status === "working"),
-    );
+    const now = watched.map((a) => a.lead.id).join();
+    load(now === ids.current ? watched.filter((a) => read.current.get(a.lead.id) !== stateOf(a)) : watched);
+    ids.current = now;
+    const busy = watched.filter(lively);
+    const hiring = watched.filter((a) => !lively(a) && hired(a));
     // 창이 가려져 있으면 건너뛴다
-    const timer = busy ? window.setInterval(() => document.hidden || load(), 2000) : undefined;
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
+    const timers = [
+      busy.length ? window.setInterval(() => document.hidden || load(busy), 2000) : undefined,
+      hiring.length ? window.setInterval(() => document.hidden || load(hiring), 10_000) : undefined,
+    ];
+    return () => timers.forEach((t) => window.clearInterval(t));
   }, [key]);
   return found;
 }
@@ -219,21 +243,10 @@ export default function App() {
     document.documentElement.classList.toggle("still", !settings.motion || reducedMotion());
   }, [settings.fps, settings.motion]);
 
-  // 에이전트 탭은 그 에이전트의 활동을, 사무실은 일하거나 나를 기다리거나 도우미가 일하는 에이전트들의 활동을 읽는다 (갈 곳)
+  // 에이전트 탭은 그 에이전트의 활동을, 사무실(고른 탭이 없을 때의 바탕)은 모든 에이전트의 활동을 읽는다
+  // (지금 쓰는 도구 → 갈 곳. 쉬거나 끝낸 에이전트도 뒤에 돌려 둔 일(하청)이 있을 수 있다)
   const activities = useActivities(
-    activeTab?.kind === "agent" && graphOn
-      ? [activeTab.id]
-      : activeTab?.kind === "map"
-        ? agents
-            .filter(
-              (a) =>
-                a.lead.status === "blocked" ||
-                a.lead.status === "working" ||
-                a.lead.status === "quiet" ||
-                a.helpers.some((h) => h.status === "working"),
-            )
-            .map((a) => a.lead.id)
-        : [],
+    activeTab?.kind === "agent" && graphOn ? [activeTab.id] : !activeTab ? agents.map((a) => a.lead.id) : [],
     agents,
   );
 
@@ -288,7 +301,20 @@ export default function App() {
     setActive(key);
   };
   const openGit = (r: string) => addTab({ key: `git:${r}`, kind: "git", root: r });
-  const toggleMap = () => (activeTab?.kind === "map" ? closeTab("map") : addTab({ key: "map", kind: "map" }));
+  // 켤 때 열 탭 (설정). 사무실이면 탭 없이 바탕의 사무실. 미리보기 주소 값으로 연 때는 그 값을 따른다
+  useEffect(() => {
+    if ([...query.keys()].length) return;
+    if (getSettings().startTab === "git" && root) openGit(root);
+  }, []);
+  /** 사무실을 보기 전에 보던 탭 (다시 누르면 돌아간다) */
+  const beforeOffice = useRef<string | null>(null);
+  /** ⌃⇧A, 에이전트 패널의 사무실 단추: 열린 탭은 그대로 두고 오른쪽에 큰 사무실 ↔ 보던 탭 */
+  const toggleOffice = () => {
+    if (activeTab) {
+      beforeOffice.current = activeTab.key;
+      setActive(null);
+    } else if (beforeOffice.current && tabs.some((t) => t.key === beforeOffice.current)) setActive(beforeOffice.current);
+  };
   const openSettings = () => addTab({ key: "settings", kind: "settings" });
   const saveProjects = (ps: string[]) => {
     setProjects(ps);
@@ -442,7 +468,7 @@ export default function App() {
       const graph = q.get("graph");
       if (graph) openAgent(graph, true);
       if (r && q.get("git") === "1") openGit(r);
-      if (q.get("map") === "1") addTab({ key: "map", kind: "map" });
+      if (q.get("map") === "1") setActive(null);
       if (q.get("settings") === "1") openSettings();
       if (q.get("pick")) select(q.get("pick")!, false);
       const qo = q.get("quick");
@@ -466,7 +492,7 @@ export default function App() {
       let done = true;
       if (cmd && !e.shiftKey && e.code === "KeyP") openQuick();
       else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyG") toggleGit();
-      else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyA") toggleMap();
+      else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyA") toggleOffice();
       else if (cmd && !e.shiftKey && e.code === "Comma") openSettings();
       else if (cmd && e.shiftKey && e.code === "KeyA") showView("agents");
       else if (cmd && e.shiftKey && e.code === "KeyE") showView("files");
@@ -591,14 +617,8 @@ export default function App() {
             <i className={`badge ${waiting.length ? "ask" : "report"}`}>{waiting.length || reports.length}</i>
           )}
         </ActButton>
-        <ActButton on={activeTab?.kind === "map"} label="사무실 (⌃⇧A)" onClick={toggleMap}>
-          <Building size={20} />
-        </ActButton>
         <ActButton on={view === "files"} label="파일 (⌘⇧E)" onClick={() => showView("files")}>
           <Files size={20} />
-        </ActButton>
-        <ActButton label="파일 찾기 (⌘P)" onClick={openQuick}>
-          <FileSearch size={20} />
         </ActButton>
         <ActButton on={activeTab?.kind === "git"} label="깃 그래프 (⌃⇧G)" onClick={toggleGit}>
           <GitIcon size={20} />
@@ -635,6 +655,8 @@ export default function App() {
               ending={ending}
               waking={waking}
               errors={errors}
+              officeOn={!activeTab}
+              onOffice={toggleOffice}
             />
           ) : root ? (
             <FilesPanel
@@ -683,8 +705,6 @@ export default function App() {
                 <FileTypeIcon path={t.file.path} size={15} />
               ) : t.kind === "agent" ? (
                 <Bot size={13} />
-              ) : t.kind === "map" ? (
-                <Building size={13} />
               ) : t.kind === "term" ? (
                 <Terminal size={13} />
               ) : t.kind === "settings" ? (
@@ -810,9 +830,6 @@ export default function App() {
               onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
             />
           )}
-          {activeTab?.kind === "map" && (
-            <OfficeFloor agents={agents} activities={activities} onOpen={openAgent} selected={selected} />
-          )}
           {/* 깃 그래프 탭은 다른 탭을 보는 동안에도 그대로 두어서 돌아오면 고른 커밋·스크롤·비교 칸이 그대로다 */}
           {tabs.map(
             (t) =>
@@ -841,7 +858,8 @@ export default function App() {
                 </div>
               ),
           )}
-          {!activeTab && <Welcome agents={agents} onGraph={openAgent} />}
+          {/* 고른 탭이 없으면(탭이 없거나 사무실 단추·⌃⇧A로 비웠으면) 바탕에 사무실 */}
+          {!activeTab && <OfficeFloor agents={agents} activities={activities} onOpen={openAgent} selected={selected} />}
           {toast && <div className="toast">{toast}</div>}
         </div>
       </main>
@@ -952,57 +970,6 @@ function AddMenu(props: {
       <button type="button" role="menuitem" onClick={() => props.onPick("codex")} title="herdr에 새 탭을 만들어 띄워요 (herdr 화면은 그대로)">
         <KindMark kind="codex" size={14} /> 새 Codex
       </button>
-    </div>
-  );
-}
-
-/** 탭이 하나도 없을 때: 나를 기다리는 에이전트와 단축키 */
-function Welcome({ agents, onGraph }: { agents: Agent[]; onGraph: (id: string) => void }) {
-  const waiting = agents.filter((a) => a.lead.status === "blocked" || a.lead.status === "done");
-  return (
-    <div className="welcome">
-      <section className="wl-card">
-        <h2>나를 기다리는 에이전트</h2>
-        {waiting.length === 0 ? (
-          <p className="muted">지금은 없어요. 모두 일하는 중이거나 쉬고 있어요.</p>
-        ) : (
-          <ul className="wl-list">
-            {waiting.map((a) => (
-              <li key={a.lead.id}>
-                <button type="button" onClick={() => onGraph(a.lead.id)} title="자세히 보기">
-                  <StatusIcon status={a.lead.status} />
-                  <span className="wl-title">{a.lead.title}</span>
-                  <span className="muted">{a.lead.project}</span>
-                  <span className={`state ${a.lead.status}`}>{STATUS_TEXT[a.lead.status]}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="wl-card keys">
-        <h2>단축키</h2>
-        <dl>
-          <dt>⌘P</dt>
-          <dd>파일 찾기</dd>
-          <dt>⌃⇧G</dt>
-          <dd>깃 그래프</dd>
-          <dt>⌃⇧A</dt>
-          <dd>에이전트 지도</dd>
-          <dt>⌘⇧A</dt>
-          <dd>에이전트 목록</dd>
-          <dt>⌘⇧E</dt>
-          <dd>파일 목록</dd>
-          <dt>⌘B</dt>
-          <dd>옆 패널 접기</dd>
-          <dt>⌘W</dt>
-          <dd>탭 닫기</dd>
-          <dt>⌃Tab</dt>
-          <dd>다음 탭</dd>
-          <dt>⌘S</dt>
-          <dd>저장</dd>
-        </dl>
-      </section>
     </div>
   );
 }

@@ -36,6 +36,14 @@
   --st-idle-ink: #5c5f77;
   --st-idle-soft: #eceef2;
   --st-unknown: #9ca0b0;
+  /* 팀 색 (사무실 방 이름표, 에이전트 목록 폴더. teams.ts): 상태 색(노랑·빨강·청록·회색)을 피하고, 앞 번호끼리 더 잘 갈린다.
+     밝은 바탕(--bg) 위 글자 대비 4.5 이상 */
+  --team-0: #1d5fd6;
+  --team-1: #2c7a1d;
+  --team-2: #b0338a;
+  --team-3: #8b5a2b;
+  --team-4: #8433e0;
+  --team-5: #126da3;
   --shell: #7656d6;
   --web: #0f8a99;
   --mcp: #b0428f;
@@ -94,6 +102,12 @@
   --st-idle-ink: #a6adc8;
   --st-idle-soft: #3c3e45;
   --st-unknown: #6c7086;
+  --team-0: #89b4fa;
+  --team-1: #a6e3a1;
+  --team-2: #f5c2e7;
+  --team-3: #dfb98f;
+  --team-4: #cba6f7;
+  --team-5: #89dceb;
   --shell: #b4a0ff;
   --web: #5fd0de;
   --mcp: #f08ad0;
@@ -496,18 +510,6 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 /* 검색어에 맞은 글자: VS Code처럼 색 + 굵게 */
 .qo-list mark { background: none; color: var(--brand-ink); font-weight: 700; }
 
-/* ── 첫 화면 (열린 탭이 없을 때) ── */
-.welcome { position: absolute; inset: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 16px; align-content: start; padding: 28px; }
-.wl-card { padding: 18px; border: 1px solid var(--line); border-radius: 16px; }
-.wl-card h2 { margin: 0 0 12px; font-size: 14px; letter-spacing: -0.01em; }
-.wl-list { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.wl-list button { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: pointer; }
-.wl-list button:hover { background: var(--hover); }
-.wl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.keys dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; }
-.keys dt { justify-self: start; padding: 2px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); font: 600 12px "SF Mono", ui-monospace, Menlo, monospace; }
-.keys dd { margin: 0; align-self: center; color: var(--text-2); }
-
 /* ── 에이전트 탭: 머리 · 상태 그래프(켜고 끔) · 대화창 ── */
 .ag { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }
 .ag-head { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 0 auto; padding: 0 2px; }
@@ -585,6 +587,14 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .an-badge.done { background: var(--st-done); }
 .brand { flex: 0 0 auto; display: block; }
 
+/* 에이전트 패널 머리의 사무실 단추: 오른쪽에 큰 사무실 ↔ 보던 탭 */
+.pane-office {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: 6px; padding: 0 8px; border: 1px solid var(--line-2);
+  border-radius: 7px; background: transparent; color: var(--text-2); font: inherit; font-size: 11.5px; cursor: pointer;
+}
+.pane-office:hover { background: var(--hover); }
+.pane-office.on { border-color: transparent; background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+
 /* 사무실 (OfficeFloor.tsx, 그림은 officeArt.ts의 캔버스): 한눈에 들어오게 줄여 그리고, 너무 작아질 때만 스크롤 */
 .of { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }
 .of-legend { display: flex; align-items: center; gap: 14px; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -592,6 +602,22 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .of-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; border-radius: 12px; background: var(--bg); }
 .of-scroll canvas { display: block; margin: 0 auto; }
 .of-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); pointer-events: none; }
+/* 방 이름표를 두 번 눌러 팀 이름 바꾸기 (그 이름표 자리에 뜬다) */
+.of-rename {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border: 1px solid var(--brand);
+  border-radius: 5px;
+  outline: none;
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+  color: var(--text);
+  font-family: "SF Mono", ui-monospace, Menlo, "Apple SD Gothic Neo", monospace;
+  font-weight: 700;
+}
+.of-rename::placeholder { color: var(--muted); font-weight: 400; }
 
 /* 에이전트 탭 그래프: 나 ─ 에이전트 ─ 오른쪽 줄 */
 .ge.faint { opacity: 0.45; }

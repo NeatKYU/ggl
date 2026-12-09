@@ -3,7 +3,7 @@
 // - jank: 지금 화면에서 그림 사이 간격(끊김)과 할 일 줄이 밀린 시간
 // - drop: Tauri가 파일을 떨어뜨렸을 때 보내는 알림을 흉내 내서 (창 왼쪽 위 구석, 값 file=<경로>) 입력창에 무엇이 들어갔는지
 // - order: 에이전트 목록에서 첫 줄을 끌어 둘째 줄 뒤에 놓아 보고, 원래 순서로 되돌린다
-// - office: 사무실 탭을 열고 직원 수, 10초 동안 그린 장면 수, 첫 직원을 눌렀을 때 열린 탭을 적는다
+// - office: 탭이 없을 때 바탕의 사무실에서 직원 수, 10초 동안 그린 장면 수, 첫 직원을 눌렀을 때 열린 탭을 적는다
 // - gitops: 깃 그래프에서 더블클릭 체크아웃, 오른쪽 클릭 메뉴 체크아웃, 태그 만들기 창 (임시 저장소에서만)
 // - preview: 연 마크다운을 미리보기로 바꿔 블록·코드 색·그림을 세고, ⇧⌘V와 그림 링크(그림 탭)를 눌러 본다
 // 결과는 dev_log로 임시 파일에 적는다. 이 파일은 selftest 값을 줄 때만 불러온다.
@@ -224,7 +224,7 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
   }
   if (kind === "office") {
     await sleep(2500);
-    if (!document.querySelector(".of")) document.querySelector<HTMLElement>('[aria-label^="사무실"]')?.click();
+    // 열린 탭이 없으면 바탕에 사무실이 있다
     await sleep(3000);
     const { officeLive } = await import("./OfficeFloor");
     const cv = document.querySelector<HTMLCanvasElement>(".of-scroll canvas");

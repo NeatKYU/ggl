@@ -39,16 +39,19 @@ export function FileTypeIcon({ path, size = 16 }: { path: string; size?: number 
 }
 
 /** 폴더 (열림 · 닫힘) */
-export function FolderIcon({ open, size = 16 }: { open: boolean; size?: number }) {
+/** 노란 폴더. color를 주면 그 색 폴더 (에이전트 목록의 프로젝트 = 팀 색, 펼친 폴더의 뒤쪽은 조금 어둡게) */
+export function FolderIcon({ open, size = 16, color }: { open: boolean; size?: number; color?: string }) {
+  const back = color ? { fill: `color-mix(in srgb, ${color} 72%, #000)` } : undefined;
+  const front = color ? { fill: color } : undefined;
   return (
     <svg className="fti" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
       {open ? (
         <>
-          <path d="M1.5 4a1.2 1.2 0 0 1 1.2-1.2h3.2l1.4 1.5h5.6a1.2 1.2 0 0 1 1.2 1.2v1H4.3L2.2 12.6H1.5z" fill="#d9a441" />
-          <path d="M3.9 6.5h11.1l-2.2 6.7H1.7z" fill="#f0c46a" />
+          <path d="M1.5 4a1.2 1.2 0 0 1 1.2-1.2h3.2l1.4 1.5h5.6a1.2 1.2 0 0 1 1.2 1.2v1H4.3L2.2 12.6H1.5z" fill="#d9a441" style={back} />
+          <path d="M3.9 6.5h11.1l-2.2 6.7H1.7z" fill="#f0c46a" style={front} />
         </>
       ) : (
-        <path d="M1.5 4a1.2 1.2 0 0 1 1.2-1.2h3.2l1.4 1.5h5.6a1.2 1.2 0 0 1 1.2 1.2v6.9a1.2 1.2 0 0 1-1.2 1.2H2.7a1.2 1.2 0 0 1-1.2-1.2z" fill="#e5b552" />
+        <path d="M1.5 4a1.2 1.2 0 0 1 1.2-1.2h3.2l1.4 1.5h5.6a1.2 1.2 0 0 1 1.2 1.2v6.9a1.2 1.2 0 0 1-1.2 1.2H2.7a1.2 1.2 0 0 1-1.2-1.2z" fill="#e5b552" style={front} />
       )}
     </svg>
   );

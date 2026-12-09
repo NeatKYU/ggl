@@ -64,6 +64,8 @@ const OFFICE: Office = {
     desk("w3:p0", "예약후 이용 안내 문구", "freezz-web-client", "idle", 820),
     desk("w3:p1Q", "차주되기 앱 개선", "mobility-core-service", "idle", 520),
     desk("w4:pS", "혜택, 월별출석 이벤트", "freezz-web-client", "idle", 480),
+    // 홈 폴더 = 사무실의 비서실
+    desk("w6:p1", "메모 정리", "홈 (~)", "idle", 300, { cwd: HOME }),
   ],
   sleepers: [
     {
@@ -127,6 +129,7 @@ const ACTIVITY: Record<string, Activity> = {
       { id: "agent-a3", title: "아이콘 정리", status: "quiet", last: tool("Read", "read", "src/icons.tsx", 400), time: ms - 400_000 },
       { id: "agent-a0", title: "사무실 도트 지우기", status: "done", last: tool("Bash", "shell", "git rm desks.tsx", 900), time: ms - 900_000 },
     ],
+    background: [{ id: "bvite01", kind: "shell", label: "vite 개발 서버", time: ms - 25 * 60_000 }],
   },
   "w3:pP": {
     found: true,
@@ -138,6 +141,7 @@ const ACTIVITY: Record<string, Activity> = {
       tool("Read", "read", "src/sync/cache.ts", 90),
     ],
     helpers: [],
+    background: [],
   },
   "w4:p1": {
     found: true,
@@ -148,6 +152,16 @@ const ACTIVITY: Record<string, Activity> = {
     },
     tools: [tool("Bash", "shell", "flutter test", 200), tool("Edit", "write", "lib/payment/toss.dart", 400)],
     helpers: [],
+    background: [{ id: "bwatch1", kind: "watch", label: "개발계 배포 CI 결과", time: ms - 4 * 60_000 }],
+  },
+  // 쉬는 에이전트도 뒤에 돌려 둔 일(하청)이 있다
+  "w2:p6": {
+    found: true,
+    prompt: { text: "예약 화면 에뮬레이터에 띄워 줘", time: ms - 80 * 60_000 },
+    reply: { text: "에뮬레이터에 띄워 뒀어요. 핫 리로드로 바로 볼 수 있어요.", time: ms - 70 * 60_000 },
+    tools: [tool("Bash", "shell", "flutter run -d emulator-5554", 4200)],
+    helpers: [],
+    background: [{ id: "bflutr1", kind: "shell", label: "flutter run -d emulator-5554", time: ms - 70 * 60_000 }],
   },
 };
 
@@ -492,7 +506,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     git_graph: GRAPH,
     commit_detail: COMMIT(String(args?.sha ?? "")),
     file_at: card ? (String(args?.rev ?? "").endsWith("^") ? HEAD_CARD : CARD) : sample(path, !String(args?.rev ?? "").endsWith("^")),
-    agent_activity: ACTIVITY[String(args?.pane ?? "")] ?? { found: false, prompt: null, reply: null, tools: [], helpers: [] },
+    agent_activity: ACTIVITY[String(args?.pane ?? "")] ?? { found: false, prompt: null, reply: null, tools: [], helpers: [], background: [] },
     focus: null,
     wake: null,
     sleep_agents: [],
