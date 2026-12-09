@@ -192,7 +192,7 @@ pub fn build(sleepers_file: &Path) -> Office {
                 let name = match kind {
                     "claude" => "Claude",
                     "codex" => "Codex",
-                    _ => "에이전트",
+                    _ => a.name.as_deref().unwrap_or("에이전트"),
                 };
                 if folder.is_empty() { name.into() } else { format!("{folder} · {name}") }
             });

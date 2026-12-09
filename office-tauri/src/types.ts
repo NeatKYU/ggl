@@ -1,5 +1,29 @@
 // Rust 쪽 office.rs, sleep.rs, git.rs, activity.rs의 구조와 같다.
-export type Kind = "claude" | "codex" | "other";
+/** 에이전트 종류: claude, codex, 목록(agents.rs)의 다른 에이전트 id, 직접 추가한 에이전트 id(custom-…), other (herdr가 모르는 것) */
+export type Kind = string;
+
+/** 띄울 수 있는 에이전트 하나 (agents.rs `Entry`) */
+export type AgentEntry = {
+  id: string;
+  name: string;
+  /** 띄우는 명령 */
+  cmd: string;
+  /** 이 맥에서 찾은 실행 파일 자리. 없으면 설치되지 않았다 */
+  path: string | null;
+  /** 화면으로 상태를 읽을 규칙이 있다 (없으면 화면이 움직이는지로만 본다) */
+  rules: boolean;
+};
+
+/** 설정에서 직접 추가한 에이전트 */
+export type CustomAgent = {
+  /** custom-<숫자> */
+  id: string;
+  name: string;
+  /** 셸이 그대로 읽는 명령 (`aider --model sonnet`처럼) */
+  command: string;
+  /** 상태를 읽을 규칙 (목록의 에이전트 id). 없으면 화면이 움직이는지로 본다 */
+  rules: string | null;
+};
 export type Status = "working" | "idle" | "blocked" | "done" | "quiet" | "unknown";
 
 /** 에이전트 하나 (Rust 쪽 이름은 Desk) */

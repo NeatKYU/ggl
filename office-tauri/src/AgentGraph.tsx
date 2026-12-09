@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call } from "./bridge";
 import { AgentNode } from "./agentNode";
-import { currentTool, IconButton, isKeep, KIND_LABEL, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
+import { currentTool, IconButton, isKeep, kindLabel, mb, STATUS_TEXT, ToolIcon, toolText, VERB } from "./agents";
 import { type Edge, type Flow, Lines, link, linkCircles, type Tone } from "./graphParts";
 import { Splitter, useStoredSize } from "./split";
 import { Bot, Code, Diagram, Files, GitGraph, Globe, OpenOut, Person, Plug, Terminal, Zzz } from "./icons";
@@ -74,7 +74,7 @@ export default function AgentGraph(props: Props) {
           <span className="ag-title">
             <b>{lead.title}</b>
             <span>
-              {lead.project} · {KIND_LABEL[lead.kind]}
+              {lead.project} · {kindLabel(lead.kind)}
               {lead.mem_mb != null && ` · ${mb(lead.mem_mb)}`}
             </span>
           </span>
@@ -343,7 +343,7 @@ function AgentMap(props: Props & { agent: Agent; height: number | null }) {
         <div className="mn-card">
           <b title={lead.title}>{lead.title}</b>
           <span className={`mn-state ${status}`}>
-            {STATUS_TEXT[status]} · {KIND_LABEL[lead.kind]}
+            {STATUS_TEXT[status]} · {kindLabel(lead.kind)}
           </span>
           {shownTool ? (
             <span className={`mn-tool${pending ? " live" : ""} t-${GROUP_TONE[shownTool.group] ?? "idle"}`} title={shownTool.target}>

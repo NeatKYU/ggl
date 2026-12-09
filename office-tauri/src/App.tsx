@@ -15,6 +15,8 @@ import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
 import { getSettings, launchArgs, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
+import { agentName, commandWord, menuAgents, useCatalog } from "./agentKinds";
+import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
 import { alwaysMove, reducedMotion, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
@@ -230,6 +232,12 @@ export default function App() {
     };
   }, []);
   const settings = useSettings();
+  // 처음 켤 때 한 번: 쓸 에이전트 고르기 (미리보기는 주소에 setup=1일 때만, 자가 시험에서는 묻지 않는다)
+  const [setup, setSetup] = useState(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get("setup") === "1") return true;
+    return !q.has("selftest") && getSettings().agents === null && "__TAURI_INTERNALS__" in window;
+  });
   const viewing = activeTab?.kind === "agent" ? agents.find((a) => a.lead.id === activeTab.id)?.lead : undefined;
   useEffect(() => {
     if (!viewing?.pane || viewing.status !== "done" || !windowFocused || document.hidden) return;
@@ -586,7 +594,7 @@ export default function App() {
   const newTabCwd = activeAgent?.lead.cwd ?? root ?? null;
   /** 키퍼의 셸 창을 탭으로 연다 (이미 열려 있으면 그 탭으로) */
   const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${shellName(cwd)} · 터미널` });
-  const newTab = async (agent: "claude" | "codex" | null) => {
+  const newTab = async (agent: string | null) => {
     setAddMenu(null);
     if (!agent) {
       // 셸도 키퍼에 띄운다 (Skein을 꺼도 남는다). 키퍼를 못 쓰면 예전처럼 Skein 안에서 연다
@@ -599,9 +607,18 @@ export default function App() {
       }
       return;
     }
-    say(`새 ${agent === "claude" ? "Claude" : "Codex"}를 herdr에 켜는 중…`);
+    const custom = getSettings().customAgents.find((a) => a.id === agent);
+    say(`${agentName(agent)} 켜는 중…`);
     try {
-      openAgent(await call<string>("new_tab", { cwd: newTabCwd, agent, args: launchArgs(agent) }), true);
+      const id = await call<string>("new_tab", {
+        cwd: newTabCwd,
+        agent,
+        args: launchArgs(agent),
+        command: custom?.command ?? null,
+        name: custom?.name ?? null,
+        rules: custom?.rules ?? null,
+      });
+      openAgent(id, true);
     } catch (e) {
       say(`열지 못했어요: ${e}`);
     }
@@ -750,7 +767,19 @@ export default function App() {
             <Plus size={15} />
           </button>
         </div>
-        {addMenu && <AddMenu at={addMenu} folder={newTabCwd} onPick={newTab} onClose={() => setAddMenu(null)} />}
+        {addMenu && (
+          <AddMenu
+            at={addMenu}
+            folder={newTabCwd}
+            onPick={newTab}
+            onMore={() => {
+              setAddMenu(null);
+              showSettingsSection("agents");
+              openSettings();
+            }}
+            onClose={() => setAddMenu(null)}
+          />
+        )}
 
         <div className="stage">
           {editorWanted && (
@@ -895,6 +924,7 @@ export default function App() {
       </footer>
 
       <Tips />
+      {setup && <AgentSetup onDone={() => setSetup(false)} />}
 
       {quick !== null && root && (
         <QuickOpen
@@ -931,9 +961,14 @@ function ActButton(props: { on?: boolean; label: string; onClick: () => void; ch
 function AddMenu(props: {
   at: DOMRect;
   folder: string | null;
-  onPick: (agent: "claude" | "codex" | null) => void;
+  onPick: (agent: string | null) => void;
+  /** 설정 → 에이전트 열기 */
+  onMore: () => void;
   onClose: () => void;
 }) {
+  const s = useSettings();
+  const catalog = useCatalog();
+  const agents = menuAgents(s, catalog);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const away = (e: MouseEvent) => {
@@ -955,11 +990,22 @@ function AddMenu(props: {
       <button type="button" role="menuitem" onClick={() => props.onPick(null)} title="Skein 안에서 셸을 띄워요. 탭을 닫으면 셸도 끝나요">
         <Terminal size={14} /> 새 터미널
       </button>
-      <button type="button" role="menuitem" onClick={() => props.onPick("claude")} title="herdr에 새 탭을 만들어 띄워요 (herdr 화면은 그대로)">
-        <KindMark kind="claude" size={14} /> 새 Claude
-      </button>
-      <button type="button" role="menuitem" onClick={() => props.onPick("codex")} title="herdr에 새 탭을 만들어 띄워요 (herdr 화면은 그대로)">
-        <KindMark kind="codex" size={14} /> 새 Codex
+      {agents.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          role="menuitem"
+          onClick={() => props.onPick(a.id)}
+          disabled={a.installed === false}
+          title={a.installed === false ? `${a.custom ? commandWord(a.custom.command) : a.name} 명령을 이 맥에서 찾지 못했어요` : "키퍼에 띄워요 (Skein을 꺼도 남아요)"}
+        >
+          <KindMark kind={a.id} size={14} /> 새 {a.name}
+          {a.installed === false && <small className="menu-off">없음</small>}
+        </button>
+      ))}
+      <hr />
+      <button type="button" role="menuitem" className="menu-more" onClick={props.onMore}>
+        에이전트 고르기·더하기…
       </button>
     </div>
   );

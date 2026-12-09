@@ -47,6 +47,9 @@ export const DEFAULTS: Settings = {
   customAgents: [],
 };
 
+/** 고르기 전(예전 Skein에서 넘어온 사람)에는 Claude·Codex만 */
+export const FIRST_AGENTS = ["claude", "codex"];
+
 export const BYPASS_FLAG = { claude: "--dangerously-skip-permissions", codex: "--dangerously-bypass-approvals-and-sandbox" };
 
 /** 셸처럼 옵션 글을 나눈다: 빈칸으로 나누고, 따옴표('…', "…") 안의 빈칸은 그대로 둔다 */
@@ -112,8 +115,9 @@ export function useSettings(): Settings {
   return useSyncExternalStore(onSettings, getSettings);
 }
 
-/** 새 에이전트를 켤 때 붙일 옵션 (설정에서) */
-export function launchArgs(kind: "claude" | "codex", s: Settings = current): string[] {
+/** 새 에이전트를 켤 때 붙일 옵션 (설정에서). Claude·Codex만 옵션 칸이 있다 */
+export function launchArgs(kind: string, s: Settings = current): string[] {
+  if (kind !== "claude" && kind !== "codex") return [];
   const bypass = kind === "claude" ? s.claudeBypass : s.codexBypass;
   const extra = splitArgs(kind === "claude" ? s.claudeArgs : s.codexArgs);
   return [...(bypass && !extra.includes(BYPASS_FLAG[kind]) ? [BYPASS_FLAG[kind]] : []), ...extra];

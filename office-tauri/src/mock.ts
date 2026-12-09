@@ -461,6 +461,42 @@ function sample(path: string, after: boolean): string {
   return lines.join("\n") + "\n";
 }
 
+/** agents.rs 목록 (이 맥에는 Claude·Codex·Copilot만 있다고 친다) */
+const MOCK_AGENTS = (
+  [
+    ["claude", "Claude Code", "claude"],
+    ["codex", "Codex", "codex"],
+    ["copilot", "GitHub Copilot CLI", "copilot"],
+    ["gemini", "Gemini CLI", "gemini"],
+    ["cursor", "Cursor Agent", "cursor-agent"],
+    ["opencode", "OpenCode", "opencode"],
+    ["amp", "Amp", "amp"],
+    ["droid", "Droid", "droid"],
+    ["grok", "Grok CLI", "grok"],
+    ["qwen", "Qwen Code", "qwen"],
+    ["kimi", "Kimi Code CLI", "kimi"],
+    ["kilo", "Kilo Code CLI", "kilo"],
+    ["cline", "Cline", "cline"],
+    ["devin", "Devin CLI", "devin"],
+    ["kiro", "Kiro CLI", "kiro-cli"],
+    ["agy", "Antigravity CLI", "agy"],
+    ["hermes", "Hermes Agent", "hermes"],
+    ["qodercli", "Qoder CLI", "qodercli"],
+    ["letta", "Letta Code", "letta"],
+    ["pi", "Pi", "pi"],
+    ["omp", "OMP", "omp"],
+    ["mastracode", "MastraCode", "mastracode"],
+    ["maki", "Maki", "maki"],
+    ["muse", "Muse", "muse"],
+  ] as const
+).map(([id, name, cmd]) => ({
+  id,
+  name,
+  cmd,
+  path: ["claude", "codex", "copilot"].includes(id) ? `/Users/sun/.local/bin/${cmd}` : null,
+  rules: !["omp", "mastracode"].includes(id),
+}));
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
   const slow = Number(new URLSearchParams(location.search).get("slow"));
@@ -546,6 +582,10 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     dev_query: "",
     term_write: null,
     new_tab: "k22",
+    agent_catalog: {
+      agents: MOCK_AGENTS,
+      extra: Object.fromEntries(((args?.extra as string[] | undefined) ?? []).map((w) => [w, w === "aider" ? "/opt/homebrew/bin/aider" : null])),
+    },
     pick_project: `${HOME}/dev/freezz-farm`,
     seen: null,
     term_resize: null,

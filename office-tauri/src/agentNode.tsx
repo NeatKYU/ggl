@@ -2,6 +2,7 @@
 // 일하는 중이면 링 바깥의 호가 돌고, 나를 기다리면 빨간 빛이 퍼지고 물음표가, 보고가 오면 청록 빛이 퍼지고 체크가 붙는다.
 // 도는 호와 퍼지는 빛은 공용 타이머(ticker.ts) 하나로 옮긴다. 다른 앱을 쓰는 동안은 멈춘다.
 import { useRef } from "react";
+import { monoColor, monoLetter } from "./agentKinds";
 import { ClaudeMark, CodexMark } from "./brandIcons";
 import { Bot } from "./icons";
 import { onFrame, reducedMotion } from "./ticker";
@@ -40,7 +41,16 @@ function track<T extends SVGElement>(set: Set<T>, el: T | null, prev: { el: T | 
 export function KindMark({ kind, size }: { kind: Kind; size: number }) {
   if (kind === "claude") return <ClaudeMark size={size} />;
   if (kind === "codex") return <CodexMark size={size} />;
-  return <Bot size={size} />;
+  if (kind === "other" || !kind) return <Bot size={size} />;
+  // Claude·Codex가 아닌 에이전트: 이름 첫 글자를 종류마다 다른 색 바탕에
+  return (
+    <svg className="brand mono" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="1" y="1" width="22" height="22" rx="6.5" fill={monoColor(kind)} />
+      <text x="12" y="16.7" textAnchor="middle" fontSize="14" fontWeight="700" fill="#fff" fontFamily="-apple-system, BlinkMacSystemFont, system-ui, sans-serif">
+        {monoLetter(kind)}
+      </text>
+    </svg>
+  );
 }
 
 type Props = {

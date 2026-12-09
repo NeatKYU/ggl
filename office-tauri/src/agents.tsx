@@ -5,6 +5,7 @@
 // 누르면 오른쪽에 그 에이전트 탭이 열린다. 줄 끝의 … 를 누르면 메뉴 (herdr에서 보기, 퇴근, 종료).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onFrame, reducedMotion } from "./ticker";
+import { agentName } from "./agentKinds";
 import { KindMark } from "./agentNode";
 import { FolderIcon } from "./fileIcons";
 import { teamColor, teamNames, useTeams } from "./teams";
@@ -39,7 +40,8 @@ export const STATUS_TEXT: Record<Status, string> = {
   unknown: "알 수 없음",
 };
 
-export const KIND_LABEL: Record<Kind, string> = { claude: "Claude", codex: "Codex", other: "에이전트" };
+/** 에이전트 종류 이름 (Claude, Codex, 목록의 이름, 직접 추가할 때 정한 이름. herdr가 모르는 것은 "에이전트") */
+export const kindLabel = (kind: Kind): string => (kind === "other" || !kind ? "에이전트" : agentName(kind));
 
 
 export function mb(n: number): string {
@@ -542,7 +544,7 @@ export function AgentsPanel(props: PanelProps) {
             </button>
             {showSleepers &&
               office.sleepers.map((s) => (
-                <div key={s.session} className="row sleeper" title={`${KIND_LABEL[s.kind]} · 퇴근함`}>
+                <div key={s.session} className="row sleeper" title={`${kindLabel(s.kind)} · 퇴근함`}>
                   <span className="sd sleeping" />
                   <span className="row-main">
                     <span className="row-title">{s.title}</span>
@@ -660,7 +662,7 @@ function AgentRows(props: RowsProps) {
           onClick={() => open(lead.id, false)}
           onDoubleClick={() => open(lead.id, true)}
           onPointerDown={onGrab}
-          title={`${lead.title} · ${KIND_LABEL[lead.kind]} · ${STATUS_TEXT[lead.status]}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
+          title={`${lead.title} · ${kindLabel(lead.kind)} · ${STATUS_TEXT[lead.status]}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
         >
           <StatusIcon status={lead.status} />
           <KindIcon kind={lead.kind} />

@@ -2,6 +2,7 @@
 //! 화면은 바뀔 때만 다시 그린다. herdr 구독과 파일 감시가 깨우고, 그 사이에는 아무것도 하지 않는다.
 mod account;
 mod activity;
+mod agents;
 mod dock;
 mod files;
 mod git;
@@ -76,7 +77,15 @@ async fn focus(pane: String) -> Result<(), String> {
 /// 탭 줄의 + 단추: 키퍼(keep.rs)에 새 창을 만들어 에이전트(Claude·Codex)나 셸(`agent`가 없을 때)을 띄우고 그 창 id를 돌려준다.
 /// Skein을 꺼도 키퍼 안에서 계속 돈다. 폴더를 안 주면 홈 폴더에서 연다.
 #[tauri::command]
-async fn new_tab(app: AppHandle, cwd: Option<String>, agent: Option<String>, args: Option<Vec<String>>) -> Result<String, String> {
+async fn new_tab(
+    app: AppHandle,
+    cwd: Option<String>,
+    agent: Option<String>,
+    args: Option<Vec<String>>,
+    command: Option<String>,
+    name: Option<String>,
+    rules: Option<String>,
+) -> Result<String, String> {
     blocking(move || {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
         let cwd = cwd.filter(|c| std::path::Path::new(c).is_dir()).unwrap_or(home);
@@ -84,10 +93,23 @@ async fn new_tab(app: AppHandle, cwd: Option<String>, agent: Option<String>, arg
         let id = match agent.as_deref() {
             None => keep::spawn("shell", &cwd, &args)?,
             Some(k @ ("claude" | "codex")) => keep::spawn(k, &cwd, &args)?,
-            Some(other) => return Err(format!("모르는 에이전트예요: {other}")),
+            // 목록의 다른 에이전트, 직접 추가한 에이전트 (명령을 같이 준다)
+            Some(k) => keep::spawn_agent(k, &cwd, &args, command.as_deref(), name.as_deref(), rules.as_deref())?,
         };
         app.state::<Kick>().send();
         Ok(id)
+    })
+    .await
+}
+
+/// 띄울 수 있는 에이전트 목록과 이 맥에 설치됐는지 (설정의 에이전트 묶음, 처음 고르기 화면).
+/// `extra`: 직접 추가한 에이전트들의 명령 첫 낱말 (설치됐는지 같이 본다)
+#[tauri::command]
+async fn agent_catalog(app: AppHandle, extra: Option<Vec<String>>, refresh: Option<bool>) -> Result<serde_json::Value, String> {
+    let cache = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("skein")).join("agent-paths.json");
+    blocking(move || {
+        let (list, extra) = agents::installed(&extra.unwrap_or_default(), &cache, refresh.unwrap_or(false));
+        Ok(serde_json::json!({ "agents": list, "extra": extra }))
     })
     .await
 }
@@ -618,6 +640,7 @@ fn main() {
             focus,
             seen,
             new_tab,
+            agent_catalog,
             pick_project,
             sleep_agents,
             end_agent,

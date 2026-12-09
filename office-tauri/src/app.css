@@ -943,6 +943,40 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
   font: 12.5px "SF Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all;
 }
 
+/* 쓸 에이전트 고르기 (AgentSetup.tsx): 설정 → 에이전트, 처음 켤 때 뜨는 창 */
+.ag-list { display: flex; flex-direction: column; margin: 2px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.ag-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 12px; background: var(--surface); }
+.ag-row + .ag-row { border-top: 1px solid var(--line); }
+.ag-row.missing .ag-name, .ag-row.missing > svg { opacity: 0.5; }
+.ag-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 9px; }
+.ag-name b { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.ag-name code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 12px "SF Mono", ui-monospace, Menlo, monospace; }
+.ag-state { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.ag-state.ok { color: var(--work); }
+.ag-row .set-switch:disabled { opacity: 0.35; cursor: default; }
+.ag-note { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+.ag-note.bad { color: var(--danger); }
+.ag-custom { display: flex; flex-direction: column; gap: 10px; }
+.ag-add { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-radius: 12px; background: var(--surface-2); }
+.ag-add .set-input { flex: 2 1 220px; }
+.ag-add .set-input.ag-in-name { flex: 1 1 120px; font-family: inherit; }
+.ag-add .set-select { flex: 1 1 180px; height: 32px; }
+.ag-scrim { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(20, 16, 12, 0.32); }
+:root[data-theme="dark"] .ag-scrim { background: rgba(0, 0, 0, 0.5); }
+.ag-dialog {
+  display: flex; flex-direction: column; gap: 12px; width: min(560px, 100%); max-height: min(720px, calc(100vh - 48px)); padding: 22px 22px 18px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-lift); outline: none;
+}
+.ag-dialog h2 { margin: 0; font-size: 19px; font-weight: 700; }
+.ag-lead { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.55; }
+.ag-scroll { min-height: 0; overflow: auto; }
+.ag-foot { display: flex; justify-content: flex-end; }
+.ag-go { height: 36px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--brand); color: #fff; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.ag-go:disabled { opacity: 0.5; cursor: default; }
+/* + 메뉴: 설치 안 된 에이전트 표시, 맨 아래 고르기 */
+.menu-off { margin-left: auto; color: var(--muted); font-size: 11px; }
+.add-menu .menu-more { color: var(--text-2); font-size: 12px; }
+
 /* Claude 계정 (accounts.tsx): 상태 줄 단추 위에 뜨는 창 */
 .sb-item.acct-full { color: var(--danger); font-weight: 700; }
 .acct {

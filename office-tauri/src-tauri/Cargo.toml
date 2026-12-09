@@ -23,6 +23,9 @@ objc2-app-kit = { version = "0.3", features = [
 ] }
 # 키퍼(keep.rs)가 에이전트 화면을 기억하는 터미널 해석기 (MIT, 의존성은 vte·unicode-width·itoa뿐)
 vt100 = "0.18.1"
+# 에이전트 상태 규칙 (agent-rules/*.toml, agents.rs). 둘 다 tauri가 이미 쓰는 판이라 새로 받는 것은 없다
+regex = "1"
+toml = "1"
 
 [profile.release]
 opt-level = 3
