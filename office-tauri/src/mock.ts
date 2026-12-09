@@ -84,6 +84,7 @@ const OFFICE: Office = {
   ],
   payroll_mb: 5080,
   error: null,
+  herdr: true,
 };
 
 const PROJECT: Project = {

@@ -444,16 +444,34 @@ async fn wake(app: AppHandle, pane: String) -> Result<(), String> {
 /// 바뀐 신호를 모아서 사무실을 다시 만들고, 달라졌을 때만 화면에 알린다.
 /// "조용함"과 메모리는 시간이 지나며 바뀌므로 1분에 한 번은 다시 본다.
 fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
+    // herdr: 떠 있으면 창·상태가 바뀔 때 알림을 받는다. 없으면 (지웠거나 서버가 꺼져 있으면) 5초에서 1분까지 점점 드물게 다시 보고,
+    // 사무실은 herdr가 켜지거나 꺼질 때만 다시 만든다 (예전에는 herdr가 없어도 5초마다 다시 만들었다)
     let herdr_tx = tx.clone();
-    std::thread::spawn(move || loop {
-        let panes: Vec<String> = herdr::agents().unwrap_or_default().into_iter().map(|a| a.pane_id).collect();
-        let changed = || {
-            let _ = herdr_tx.send(());
-        };
-        if herdr::subscribe(&panes, &changed).is_err() {
-            std::thread::sleep(Duration::from_secs(5));
+    std::thread::spawn(move || {
+        let mut wait = Duration::from_secs(5);
+        let mut was_on = false;
+        loop {
+            let on = herdr::reachable();
+            if on {
+                wait = Duration::from_secs(5);
+                let panes: Vec<String> = herdr::agents().unwrap_or_default().into_iter().map(|a| a.pane_id).collect();
+                let changed = || {
+                    let _ = herdr_tx.send(());
+                };
+                let broke = herdr::subscribe(&panes, &changed).is_err();
+                let _ = herdr_tx.send(());
+                if broke {
+                    std::thread::sleep(wait);
+                }
+            } else {
+                if was_on {
+                    let _ = herdr_tx.send(());
+                }
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(Duration::from_secs(60));
+            }
+            was_on = on;
         }
-        let _ = herdr_tx.send(());
     });
 
     // 키퍼 창이 생기거나 끝나거나 제목이 바뀔 때. 키퍼가 아직 없으면 (에이전트를 띄운 적이 없으면) 가끔 다시 본다.

@@ -60,7 +60,10 @@ export type Office = {
   shells: Shell[];
   /** 깨어 있는 에이전트가 쓰는 메모리 합 (MB) */
   payroll_mb: number;
+  /** herdr가 떠 있는데 말이 안 통한다 (꺼져 있는 것은 오류가 아니다) */
   error: string | null;
+  /** herdr가 떠 있다 */
+  herdr: boolean;
 };
 
 /** 화면에서 쓰는 모양: 에이전트 하나와 그 도우미 */

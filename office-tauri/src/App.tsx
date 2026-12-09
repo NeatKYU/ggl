@@ -823,7 +823,6 @@ export default function App() {
               }}
               onEditor={(p) => ws.current?.setEditor(p)}
               onResetOrder={resetAgentOrder}
-              herdrError={office.error ?? null}
               projects={projects}
               agentRoots={roots}
               onAddProject={() => addProject(setRoot)}
@@ -865,15 +864,12 @@ export default function App() {
       </main>
 
       <footer className="statusbar">
-        <button
-          type="button"
-          className="sb-item"
-          title={office.error ?? "herdr 연결됨"}
-          onClick={() => setView("agents")}
-        >
-          <span className={`dot ${office.error ? "bad" : "good"}`} />
-          herdr
-        </button>
+        {(office.herdr || office.error) && (
+          <button type="button" className="sb-item" title={office.error ?? "herdr 연결됨"} onClick={() => setView("agents")}>
+            <span className={`dot ${office.error ? "bad" : "good"}`} />
+            herdr
+          </button>
+        )}
         <span className="sb-item" title="일하는 에이전트 (도우미 포함)">
           <Pulse size={12} /> {working}
         </span>
