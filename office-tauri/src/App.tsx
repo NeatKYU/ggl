@@ -13,8 +13,8 @@ import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
 import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
-import { launchArgs, useSettings } from "./settings";
-import SettingsView from "./SettingsView";
+import { getSettings, launchArgs, useSettings } from "./settings";
+import SettingsView, { showSettingsSection } from "./SettingsView";
 import { Splitter, useStoredSize } from "./split";
 import { alwaysMove, reducedMotion, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
@@ -232,9 +232,9 @@ export default function App() {
   const settings = useSettings();
   const viewing = activeTab?.kind === "agent" ? agents.find((a) => a.lead.id === activeTab.id)?.lead : undefined;
   useEffect(() => {
-    if (!settings.markSeen || !viewing?.pane || viewing.status !== "done" || !windowFocused || document.hidden) return;
+    if (!viewing?.pane || viewing.status !== "done" || !windowFocused || document.hidden) return;
     call("seen", { pane: viewing.pane }).catch(() => {});
-  }, [viewing?.pane, viewing?.status, windowFocused, settings.markSeen]);
+  }, [viewing?.pane, viewing?.status, windowFocused]);
   // 움직임 설정 (주소 값 fps=, motion=은 그 뒤에 덮어쓴다)
   useEffect(() => {
     setFps(settings.fps);
@@ -816,11 +816,6 @@ export default function App() {
             <SettingsView
               theme={theme}
               onTheme={setTheme}
-              graphOn={graphOn}
-              onGraph={(on) => {
-                remember("ggl.agentGraph", on ? "on" : "off");
-                setGraphOn(on);
-              }}
               onEditor={(p) => ws.current?.setEditor(p)}
               onResetOrder={resetAgentOrder}
               projects={projects}

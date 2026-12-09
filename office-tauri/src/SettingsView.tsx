@@ -1,26 +1,69 @@
-// 설정 탭 (⌘,): 모양, 움직임, 에이전트, 프로젝트, 에이전트 켜기, 대화창, 편집기. 바꾸면 바로 적용되고 이 컴퓨터에 남는다.
-import { useState } from "react";
+// 설정 탭 (⌘,): 왼쪽 목차(묶음마다 아이콘) + 오른쪽에 고른 묶음. 위쪽 찾기 칸에 치면 모든 묶음에서 맞는 줄만 모아 보여 준다.
+// 바꾸면 바로 적용되고 이 컴퓨터에 남는다. 시안: 캔버스 "ggl 설정 화면 시안"의 A.
+import { useEffect, useState, type ReactNode } from "react";
+import logoUrl from "./assets/logo.svg";
+import logoDarkUrl from "./assets/logo-dark.svg";
+import wordmarkUrl from "./assets/wordmark.svg";
+import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
-import { Folder, FolderPlus, Minus, Plus } from "./icons";
-import { BYPASS_FLAG, DEFAULTS, launchArgs, setSettings, useSettings } from "./settings";
+import { Folder, FolderPlus, Minus, Plus, Search } from "./icons";
+import { loadCatalog, useCatalog } from "./agentKinds";
+import { AgentPicker, CustomAgents } from "./AgentSetup";
+import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, type Settings } from "./settings";
+import { resetSizes } from "./split";
 
 export type EditorPrefs = { themeId: string; font: number; wrap: boolean };
 
 type Props = {
   theme: "light" | "dark";
   onTheme: (t: "light" | "dark") => void;
-  graphOn: boolean;
-  onGraph: (on: boolean) => void;
   /** 편집기 설정 (편집기가 열려 있으면 바로 바뀌고, 아니면 다음에 열 때) */
   onEditor: (p: Partial<EditorPrefs>) => void;
   onResetOrder: () => void;
-  herdrError: string | null;
   /** 사용자가 더한 프로젝트와 에이전트가 일하는 저장소 */
   projects: string[];
   agentRoots: string[];
   onAddProject: () => void;
   onRemoveProject: (root: string) => void;
 };
+
+/** 묶음 아이콘 (선 하나로 그린 24칸 그림) */
+const ICONS = {
+  look: "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM12 3v18M12 8h5M12 12h6M12 16h5",
+  office: "M5 21V4.5A1.5 1.5 0 0 1 6.5 3h11A1.5 1.5 0 0 1 19 4.5V21M3 21h18M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2M10.5 21v-3h3v3",
+  agents: "M5 9.5A1.5 1.5 0 0 1 6.5 8h11A1.5 1.5 0 0 1 19 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 17.5zM12 4.5V8M9.5 12.5v1.5M14.5 12.5v1.5M2.5 12.5v3M21.5 12.5v3",
+  editor: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15",
+  projects: "M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
+  keys: "M3.5 7h17a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM6.5 10.5h.01M10 10.5h.01M14 10.5h.01M17.5 10.5h.01M8 14h8",
+  reset: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4.5H8",
+};
+type SectionId = keyof typeof ICONS;
+
+function PathIcon({ d, size = 17 }: { d: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+/** 앱의 단축키 (App.tsx 키 처리, 편집기, 깃 그래프 비교 칸과 같게 둔다) */
+const SHORTCUTS: [string, string][] = [
+  ["파일 찾기", "⌘P"],
+  ["사무실 보기 ↔ 보던 탭", "⌃⇧A"],
+  ["깃 그래프", "⌃⇧G"],
+  ["에이전트 목록", "⌘⇧A"],
+  ["파일 목록", "⌘⇧E"],
+  ["옆 패널 접기", "⌘B"],
+  ["탭 닫기", "⌘W"],
+  ["다음 탭 · 이전 탭", "⌃Tab · ⌃⇧Tab"],
+  ["저장", "⌘S"],
+  ["찾기 · 바꾸기", "⌘F · ⌥⌘F"],
+  ["마크다운 미리보기", "⇧⌘V"],
+  ["비교 칸에서 바뀐 곳 사이로", "⌥↑ · ⌥↓"],
+  ["대화창·터미널의 링크 열기", "⌘ + 클릭"],
+  ["설정", "⌘,"],
+];
 
 function readJSON<T>(key: string, fallback: T): T {
   try {
@@ -31,14 +74,15 @@ function readJSON<T>(key: string, fallback: T): T {
   }
 }
 
-function Row({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
+function Row({ title, desc, children, below }: { title: string; desc?: string; children?: ReactNode; below?: ReactNode }) {
   return (
     <div className="set-row">
       <span className="set-text">
         <b>{title}</b>
         {desc && <small>{desc}</small>}
       </span>
-      <span className="set-control">{children}</span>
+      {children && <span className="set-control">{children}</span>}
+      {below && <div className="set-below">{below}</div>}
     </div>
   );
 }
@@ -51,9 +95,9 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
   );
 }
 
-function Choice<T extends string | number>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+function Choice<T extends string | number>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
-    <span className="set-seg" role="radiogroup">
+    <span className="set-seg" role="radiogroup" aria-label={label}>
       {options.map(([v, text]) => (
         <button key={String(v)} type="button" role="radio" aria-checked={v === value} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
           {text}
@@ -80,21 +124,45 @@ function Stepper({ value, min, max, unit, onChange }: { value: number; min: numb
   );
 }
 
+/** 한 줄: 찾기에 쓸 글(title·desc·words)과 그리는 법 */
+type Item = { key: string; title: string; desc?: string; words?: string; node?: ReactNode; below?: ReactNode };
+type Section = { id: SectionId; name: string; note?: string; items: Item[] };
+
+/** 다음에 열(또는 지금 열린) 설정 탭에서 보일 묶음 (탭 줄 + 메뉴의 "에이전트 고르기·더하기…") */
+let wanted: SectionId | null = null;
+export function showSettingsSection(id: SectionId) {
+  wanted = id;
+  window.dispatchEvent(new CustomEvent("skein-settings-section", { detail: id }));
+}
+
 export default function SettingsView(props: Props) {
   const s = useSettings();
-  const [editor, setEditor] = useState(() => ({
-    font: readJSON("ggl.fontSize", 13),
-    wrap: readJSON("ggl.wrap", false),
-  }));
+  const catalog = useCatalog();
+  const [editor, setEditor] = useState(() => ({ font: readJSON("ggl.fontSize", 13), wrap: readJSON("ggl.wrap", false) }));
   /** 편집기 테마는 밝게·어둡게마다 따로 고른다. 지금 앱 테마 쪽 것만 보여 준다 */
   const dark = props.theme === "dark";
   const [themeIds, setThemeIds] = useState(() => ({ light: savedThemeId(false), dark: savedThemeId(true) }));
+  // 초기값 함수 안에서 지우면 안 된다: 개발 모드(StrictMode)는 두 번 불러서 두 번째가 "look"이 됐다
+  const [sel, setSel] = useState<SectionId>(() => wanted ?? "look");
+  useEffect(() => {
+    wanted = null;
+    const go = (e: Event) => {
+      setSel((e as CustomEvent<SectionId>).detail);
+      setQ("");
+      wanted = null;
+    };
+    window.addEventListener("skein-settings-section", go);
+    return () => window.removeEventListener("skein-settings-section", go);
+  }, []);
+  const [q, setQ] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [done, setDone] = useState<Record<string, boolean>>({});
+
   const pickTheme = (id: string) => {
     setThemeIds((t) => ({ ...t, [dark ? "dark" : "light"]: id }));
     saveThemeId(dark, id);
     props.onEditor({ themeId: id });
   };
-  const [orderReset, setOrderReset] = useState(false);
   const editorSet = (p: Partial<Omit<EditorPrefs, "themeId">>) => {
     setEditor((e) => ({ ...e, ...p }));
     try {
@@ -105,126 +173,282 @@ export default function SettingsView(props: Props) {
     }
     props.onEditor(p);
   };
+  /** 움직임 세 칸: 끔 · 가볍게(초당 15번) · 부드럽게(30번 이상) */
+  const motion = !s.motion ? "off" : s.fps >= 30 ? "smooth" : "light";
+  const setMotion = (m: "off" | "light" | "smooth") =>
+    setSettings(m === "off" ? { motion: false } : { motion: true, fps: m === "light" ? 15 : 30 });
+  /** 글자 크기 한 줄: 대화창과 편집기를 같이 바꾼다 */
+  const setFont = (n: number) => {
+    setSettings({ termFontSize: n });
+    editorSet({ font: n });
+  };
+  const set = <K extends keyof Settings>(k: K) => (v: Settings[K]) => setSettings({ [k]: v } as Partial<Settings>);
+  const press = (key: string, run: () => void) => () => {
+    run();
+    setDone((d) => ({ ...d, [key]: true }));
+  };
 
-  return (
-    <div className="set-view">
-      <div className="set-inner">
-        <h1>설정</h1>
-
-        <section className="set-card">
-          <h2>모양</h2>
-          <Row title="테마" desc="앱 전체의 밝기">
-            <Choice value={props.theme} options={[["light", "밝게"], ["dark", "어둡게"]]} onChange={props.onTheme} />
-          </Row>
-        </section>
-
-        <section className="set-card">
-          <h2>움직임</h2>
-          <Row title="움직임 켜기" desc="그래프의 흐르는 점선, 도는 호, 상태 점 맥박. 끄면 CPU를 가장 덜 써요">
-            <Toggle on={s.motion} onChange={(motion) => setSettings({ motion })} label="움직임" />
-          </Row>
-          <Row title="초당 움직임" desc="높을수록 부드럽고 CPU를 더 써요 (바쁜 대화창 기준 15번 +2.5%, 30번 +7%, 60번 +9%)">
-            <Choice value={s.fps} options={[[15, "15번"], [30, "30번"], [60, "60번"]]} onChange={(fps) => setSettings({ fps })} />
-          </Row>
-        </section>
-
-        <section className="set-card">
-          <h2>에이전트</h2>
-          <Row title="에이전트 탭에 그래프 보이기" desc="끄면 대화창만 보여요. 탭 머리의 그래프 단추와 같아요">
-            <Toggle on={props.graphOn} onChange={props.onGraph} label="그래프 보이기" />
-          </Row>
-          <Row
-            title="끝난 에이전트를 열면 herdr에도 봤다고 알리기"
-            desc="herdr의 끝남(안 읽음) 표시가 같이 지워져요. 대신 herdr 화면이 그 창으로 옮겨 가요"
-          >
-            <Toggle on={s.markSeen} onChange={(markSeen) => setSettings({ markSeen })} label="봤음 알리기" />
-          </Row>
-          <Row title="목록 순서" desc={orderReset ? "처음 순서(프로젝트 이름, herdr 창 순서)로 되돌렸어요" : "끌어서 바꾼 순서를 지우고 처음 순서로"}>
-            <button
-              type="button"
-              className="set-btn"
-              onClick={() => {
-                props.onResetOrder();
-                setOrderReset(true);
-              }}
-            >
-              처음으로
+  const sections: Section[] = [
+    {
+      id: "look",
+      name: "모양",
+      items: [
+        { key: "theme", title: "테마", words: "밝게 어둡게 다크", node: <Choice label="테마" value={props.theme} options={[["light", "밝게"], ["dark", "어둡게"]]} onChange={props.onTheme} /> },
+        {
+          key: "motion",
+          title: "움직임",
+          desc: "사무실 걷기, 로딩 글자, 상태 점 맥박. 끄면 CPU를 가장 덜 써요",
+          words: "애니메이션 초당",
+          node: <Choice label="움직임" value={motion} options={[["off", "끔"], ["light", "가볍게"], ["smooth", "부드럽게"]]} onChange={setMotion} />,
+        },
+        { key: "font", title: "글자 크기", desc: "대화창과 편집기", words: "폰트", node: <Stepper value={s.termFontSize} min={10} max={20} unit="px" onChange={setFont} /> },
+      ],
+    },
+    {
+      id: "office",
+      name: "사무실",
+      items: [
+        {
+          key: "start",
+          title: "켤 때 열기",
+          desc: "사무실 = 탭 없이 바탕의 사무실",
+          words: "시작",
+          node: <Choice label="켤 때 열기" value={s.startTab === "git" ? "git" : "none"} options={[["none", "사무실"], ["git", "깃 그래프"]]} onChange={set("startTab")} />,
+        },
+        { key: "walk", title: "걷는 속도", node: <Choice label="걷는 속도" value={s.walk} options={[["slow", "느리게"], ["normal", "보통"], ["fast", "빠르게"]]} onChange={set("walk")} /> },
+        { key: "log", title: "최근 일 보이기", desc: "평면도 아래 네 줄", node: <Toggle on={s.officeLog} onChange={set("officeLog")} label="최근 일 보이기" /> },
+      ],
+    },
+    {
+      id: "agents",
+      name: "에이전트",
+      items: [
+        {
+          key: "list",
+          title: "쓸 에이전트",
+          desc: "탭 줄의 + 메뉴에 보여요. 이 맥에 설치된 것(로그인 셸에서 찾은 명령)만 켤 수 있어요",
+          words: "copilot gemini cursor opencode amp droid grok qwen kimi kilo cline devin kiro antigravity hermes qoder letta pi omp mastracode maki muse 설치 목록",
+          node: (
+            <button type="button" className="set-btn" onClick={() => void loadCatalog(true, true)} disabled={catalog.loading}>
+              {catalog.loading ? "찾는 중…" : "다시 찾기"}
             </button>
-          </Row>
-          <Row title="herdr" desc={props.herdrError ?? "연결됨"}>
-            <span className={`set-dot ${props.herdrError ? "bad" : "good"}`} />
-          </Row>
-        </section>
-
-        <section className="set-card">
-          <h2>프로젝트</h2>
-          <Row title="프로젝트 추가" desc="폴더를 고르면 깃 그래프와 파일 목록의 저장소 고르기에 들어가요. 에이전트가 일하는 저장소는 저절로 들어가요">
-            <button type="button" className="set-btn" onClick={props.onAddProject}>
-              <FolderPlus size={14} /> 추가
+          ),
+          below: <AgentPicker value={s.agents ?? FIRST_AGENTS} onChange={(ids) => setSettings({ agents: ids })} />,
+        },
+        {
+          key: "custom",
+          title: "직접 추가",
+          desc: "목록에 없는 에이전트를 띄울 명령으로 더해요. 일함·기다림·쉼은 고른 에이전트의 규칙이나 화면이 움직이는지로 읽어요",
+          words: "aider 명령 custom 등록",
+          below: <CustomAgents />,
+        },
+        {
+          key: "cbypass",
+          title: "Claude 권한 확인 건너뛰기",
+          desc: `새로 켤 때 ${BYPASS_FLAG.claude}`,
+          node: <Toggle on={s.claudeBypass} onChange={set("claudeBypass")} label="Claude 권한 확인 건너뛰기" />,
+        },
+        {
+          key: "xbypass",
+          title: "Codex 승인·샌드박스 건너뛰기",
+          desc: `새로 켤 때 ${BYPASS_FLAG.codex}`,
+          node: <Toggle on={s.codexBypass} onChange={set("codexBypass")} label="Codex 승인 건너뛰기" />,
+        },
+        {
+          key: "more",
+          title: "추가 옵션과 칠 명령",
+          desc: "탭 줄의 + 로 새 Claude·Codex를 켤 때 붙여요. 깨우기는 처음 켤 때의 옵션을 그대로 써요",
+          words: "model effort 옵션 명령",
+          node: (
+            <button type="button" className="set-btn" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
+              {moreOpen ? "접기" : "펼치기"}
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`set-chev${moreOpen ? " open" : ""}`}>
+                <path d="m9 6 6 6-6 6" />
+              </svg>
             </button>
-          </Row>
-          {props.projects.map((r) => (
-            <div key={r} className="set-item">
-              <Folder size={16} />
-              <span className="set-item-text">
-                <b>{r.slice(r.lastIndexOf("/") + 1)}</b>
-                <small title={r}>{r}</small>
-              </span>
-              <span className="set-item-btns">
-                {props.agentRoots.includes(r) && <small className="set-tag">에이전트도 일해요</small>}
-                <button type="button" className="set-btn" onClick={() => props.onRemoveProject(r)} title="목록에서만 빼요. 폴더는 그대로예요">
-                  빼기
-                </button>
-              </span>
-            </div>
-          ))}
-        </section>
-
-        <section className="set-card">
-          <h2>에이전트 켜기</h2>
-          <p className="set-note">탭 줄의 + 로 새 Claude·Codex를 켤 때 붙이는 옵션이에요. 깨우기는 처음 켤 때의 옵션을 그대로 써요.</p>
-          <Launch kind="claude" />
-          <Launch kind="codex" />
-        </section>
-
-        <section className="set-card">
-          <h2>대화창</h2>
-          <Row title="글자 크기">
-            <Stepper value={s.termFontSize} min={10} max={20} unit="px" onChange={(termFontSize) => setSettings({ termFontSize })} />
-          </Row>
-          <Row title="휠 한 칸에 넘어가는 줄" desc={`herdr 설정(scroll lines)과 같게 맞춰요. 기본 ${DEFAULTS.wheelLines}줄`}>
-            <Stepper value={s.wheelLines} min={1} max={10} unit="줄" onChange={(wheelLines) => setSettings({ wheelLines })} />
-          </Row>
-        </section>
-
-        <section className="set-card">
-          <h2>편집기</h2>
-          <Row title="편집기 테마" desc={`앱이 ${dark ? "어둡게" : "밝게"}일 때 쓸 테마예요. 밝게·어둡게마다 따로 골라요`}>
-            <select className="set-select" value={themeIds[dark ? "dark" : "light"]} onChange={(e) => pickTheme(e.target.value)}>
+          ),
+        },
+        {
+          key: "wheel",
+          title: "대화창 휠 한 칸 줄 수",
+          desc: "트랙패드·휠을 이만큼 굴리면 에이전트 화면이 한 칸 넘어가요",
+          words: "스크롤",
+          node: <Stepper value={s.wheelLines} min={1} max={10} unit="줄" onChange={set("wheelLines")} />,
+        },
+      ],
+    },
+    {
+      id: "editor",
+      name: "편집기",
+      items: [
+        {
+          key: "etheme",
+          title: "편집기 테마",
+          desc: `앱이 ${dark ? "어둡게" : "밝게"}일 때 쓸 테마. 밝게·어둡게마다 따로 골라요`,
+          node: (
+            <select className="set-select" aria-label="편집기 테마" value={themeIds[dark ? "dark" : "light"]} onChange={(e) => pickTheme(e.target.value)}>
               {palettesFor(dark).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
-          </Row>
-          <Row title="글자 크기">
-            <Stepper value={editor.font} min={10} max={24} unit="px" onChange={(font) => editorSet({ font })} />
-          </Row>
-          <Row title="긴 줄 접기" desc="화면보다 긴 줄을 다음 줄로 넘겨 보여요">
-            <Toggle on={editor.wrap} onChange={(wrap) => editorSet({ wrap })} label="긴 줄 접기" />
-          </Row>
-        </section>
+          ),
+        },
+        { key: "wrap", title: "긴 줄 접기", desc: "화면보다 긴 줄을 다음 줄로 넘겨 보여요", node: <Toggle on={editor.wrap} onChange={(wrap) => editorSet({ wrap })} label="긴 줄 접기" /> },
+      ],
+    },
+    {
+      id: "projects",
+      name: "프로젝트",
+      note: "에이전트가 일하는 저장소는 저절로 들어가요",
+      items: [
+        ...props.projects.map((r) => ({
+          key: `p:${r}`,
+          title: r.slice(r.lastIndexOf("/") + 1),
+          desc: r,
+          node: (
+            <>
+              {props.agentRoots.includes(r) && <small className="set-tag">에이전트도 일해요</small>}
+              <button type="button" className="set-btn" onClick={() => props.onRemoveProject(r)} title="목록에서만 빼요. 폴더는 그대로예요">
+                빼기
+              </button>
+            </>
+          ),
+        })),
+        {
+          key: "add",
+          title: "프로젝트 추가",
+          desc: "폴더를 고르면 깃 그래프와 파일 목록의 저장소 고르기에 들어가요",
+          node: (
+            <button type="button" className="set-btn" onClick={props.onAddProject}>
+              <FolderPlus size={14} /> 추가
+            </button>
+          ),
+        },
+      ],
+    },
+    {
+      id: "keys",
+      name: "단축키",
+      note: "지금은 보기만 해요",
+      items: SHORTCUTS.map(([title, keys]) => ({ key: `k:${title}`, title, words: keys, node: <kbd className="set-kbd">{keys}</kbd> })),
+    },
+    {
+      id: "reset",
+      name: "초기화",
+      items: [
+        {
+          key: "order",
+          title: "목록 순서",
+          desc: done.order ? "처음 순서(프로젝트 이름, 띄운 순서)로 되돌렸어요" : "끌어서 바꾼 에이전트 목록 순서를 지워요",
+          node: (
+            <button type="button" className="set-btn" onClick={press("order", props.onResetOrder)}>
+              처음으로
+            </button>
+          ),
+        },
+        {
+          key: "sizes",
+          title: "칸 크기",
+          desc: done.sizes ? "옆 패널, 깃 그래프, 비교 칸, 미리보기 크기를 되돌렸어요" : "끌어서 바꾼 칸 너비·높이를 지워요",
+          node: (
+            <button type="button" className="set-btn" onClick={press("sizes", resetSizes)}>
+              처음으로
+            </button>
+          ),
+        },
+      ],
+    },
+  ];
+  // 예전에 고른 묶음이 없어졌으면 (예전 herdr 묶음) 첫 묶음으로
+  const current = sections.some((x) => x.id === sel) ? sel : sections[0].id;
+
+  const needle = q.trim().toLowerCase();
+  const hit = (it: Item) => `${it.title} ${it.desc ?? ""} ${it.words ?? ""}`.toLowerCase().includes(needle);
+  const shown = needle
+    ? sections.map((sec) => ({ ...sec, items: sec.items.filter(hit) })).filter((sec) => sec.items.length)
+    : sections.filter((sec) => sec.id === current);
+
+  return (
+    <div className="set-view">
+      <div className="set-inner">
+        {/* Skein 글자 로고: 아이콘 + SKEIN + 꼰 실 밑줄 (캔버스 6-3, 그림은 scripts/make-wordmark.py) */}
+        <div className="set-brand">
+          <img className="set-brand-icon" src={props.theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />
+          <img className="set-brand-word" src={props.theme === "dark" ? wordmarkDarkUrl : wordmarkUrl} alt="Skein" />
+        </div>
+        <header className="set-head">
+          <h1>설정</h1>
+          <label className="set-search">
+            <Search size={15} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="설정 찾기 (예: 글자)" aria-label="설정 찾기" spellCheck={false} />
+          </label>
+        </header>
+        <div className="set-body">
+          <nav className="set-nav" aria-label="설정 묶음">
+            {sections.map((sec) => {
+              const on = !needle && sec.id === current;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  className={on ? "on" : ""}
+                  aria-current={on ? "page" : undefined}
+                  onClick={() => {
+                    setSel(sec.id);
+                    setQ("");
+                  }}
+                >
+                  <PathIcon d={ICONS[sec.id]} />
+                  {sec.name}
+                </button>
+              );
+            })}
+          </nav>
+          <main className="set-main">
+            {shown.length === 0 && <p className="set-empty">맞는 설정이 없어요</p>}
+            {shown.map((sec) => (
+              <section key={sec.id} className="set-sec">
+                <div className="set-sec-head">
+                  <span className="set-sec-icon">
+                    <PathIcon d={ICONS[sec.id]} />
+                  </span>
+                  <h2>{sec.name}</h2>
+                  {sec.note && <small>{sec.note}</small>}
+                </div>
+                {sec.items.map((it) => (
+                  <Row key={it.key} title={it.title} desc={it.desc} below={it.below ?? (it.key === "more" && moreOpen ? <Launch /> : undefined)}>
+                    {it.node}
+                  </Row>
+                ))}
+              </section>
+            ))}
+            {!needle && sel === "projects" && props.projects.length === 0 && (
+              <p className="set-empty">
+                <Folder size={15} /> 더한 프로젝트가 없어요
+              </p>
+            )}
+          </main>
+        </div>
       </div>
     </div>
   );
 }
 
-/** 새 Claude·Codex 실행 옵션: 권한 건너뛰기 스위치, 더 붙일 옵션, 실제로 칠 명령 미리보기 */
-function Launch({ kind }: { kind: "claude" | "codex" }) {
+/** 새 Claude·Codex에 더 붙일 옵션과 실제로 칠 명령 */
+function Launch() {
+  return (
+    <div className="set-launch">
+      <LaunchExtra kind="claude" />
+      <LaunchExtra kind="codex" />
+    </div>
+  );
+}
+
+function LaunchExtra({ kind }: { kind: "claude" | "codex" }) {
   const s = useSettings();
   const claude = kind === "claude";
-  const bypass = claude ? s.claudeBypass : s.codexBypass;
   const extra = claude ? s.claudeArgs : s.codexArgs;
   const [draft, setDraft] = useState(extra);
   const command = [kind, ...launchArgs(kind, s)].join(" ");
@@ -233,21 +457,8 @@ function Launch({ kind }: { kind: "claude" | "codex" }) {
   };
   return (
     <>
-      <Row
-        title={claude ? "Claude 권한 확인 건너뛰기" : "Codex 승인·샌드박스 건너뛰기"}
-        desc={`${BYPASS_FLAG[kind]} · ${claude ? "파일 고치기와 명령을 묻지 않고 해요" : "명령을 묻지 않고 샌드박스 없이 돌려요"}`}
-      >
-        <Toggle
-          on={bypass}
-          onChange={(v) => setSettings(claude ? { claudeBypass: v } : { codexBypass: v })}
-          label={claude ? "Claude 권한 확인 건너뛰기" : "Codex 승인 건너뛰기"}
-        />
-      </Row>
-      <div className="set-row set-launch">
-        <span className="set-text">
-          <b>{claude ? "Claude" : "Codex"} 추가 옵션</b>
-          <small>빈칸으로 나눠요. 빈칸이 든 값은 따옴표로 묶어요</small>
-        </span>
+      <label className="set-launch-row">
+        <span>{claude ? "Claude" : "Codex"} 추가 옵션</span>
         <input
           className="set-input"
           value={draft}
@@ -256,9 +467,8 @@ function Launch({ kind }: { kind: "claude" | "codex" }) {
           onChange={(e) => setDraft(e.target.value)}
           onBlur={save}
           onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.currentTarget.blur(), save())}
-          aria-label={`${claude ? "Claude" : "Codex"} 추가 옵션`}
         />
-      </div>
+      </label>
       <code className="set-cmd" title="새로 켤 때 실제로 치는 명령">
         $ {command}
       </code>

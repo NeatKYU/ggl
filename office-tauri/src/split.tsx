@@ -1,8 +1,22 @@
 // 칸 나누기 손잡이: 칸 사이를 끌어서 옆 칸의 너비(높이)를 바꾼다. 두 번 누르면 처음 크기로, 고른 뒤 ←→(↑↓)로도 바꾼다.
 // 크기는 이 컴퓨터에 남는다 (localStorage). 끄는 동안에는 글자가 골라지지 않게 하고 커서를 그대로 둔다.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+/** 끌어서 바꾸는 칸 크기를 남기는 키 (설정의 "칸 크기 처음으로"가 지운다) */
+const SIZE_KEYS = ["ggl.sideWidth", "ggl.gitDetailWidth", "ggl.gitDiffHeight", "ggl.agentGraphHeight", "ggl.previewPercent"];
+const RESET = "ggl:reset-sizes";
+
+/** 모든 칸 크기를 처음으로: 남긴 값을 지우고, 열려 있는 칸은 바로 되돌린다 */
+export function resetSizes() {
+  try {
+    for (const k of SIZE_KEYS) localStorage.removeItem(k);
+  } catch {
+    // 저장할 수 없는 곳
+  }
+  window.dispatchEvent(new Event(RESET));
+}
 
 /** 남겨 두는 크기. `fallback`이 null이면 "내용에 맞춤"(끌기 전까지). `max`는 창 크기에 따라 바뀔 수 있어서 함수로도 받는다. */
 export function useStoredSize(key: string, fallback: number | null, min: number, max: number | (() => number)) {
@@ -17,6 +31,11 @@ export function useStoredSize(key: string, fallback: number | null, min: number,
   });
   const last = useRef(size);
   last.current = size;
+  useEffect(() => {
+    const back = () => setSize(fallback);
+    window.addEventListener(RESET, back);
+    return () => window.removeEventListener(RESET, back);
+  }, []);
   const save = (v: number | null) => {
     try {
       if (v === null) localStorage.removeItem(key);

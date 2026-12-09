@@ -1,17 +1,16 @@
 // 설정 (설정 탭에서 바꾼다). 이 컴퓨터의 localStorage `ggl.settings`에 남는다.
 // 테마·그래프 켜기·편집기 설정은 원래 자리(App, 편집기)에 따로 남고, 여기에는 그 밖의 것만 둔다.
 import { useSyncExternalStore } from "react";
+import type { CustomAgent } from "./types";
 
 export type Settings = {
   /** 그래프 점·도는 호·맥박을 움직인다 */
   motion: boolean;
   /** 움직임을 초당 몇 번 옮길지 */
   fps: number;
-  /** 끝난 에이전트를 ggl에서 열면 herdr에도 봤다고 알린다 (herdr 화면이 그 창으로 옮겨 간다) */
-  markSeen: boolean;
   /** 대화창 글자 크기 */
   termFontSize: number;
-  /** herdr가 휠 한 칸에 넘기는 줄 수 (herdr 설정과 같게) */
+  /** 대화창에서 휠 한 칸에 넘기는 줄 수 */
   wheelLines: number;
   /** + 단추로 새 Claude를 켤 때 권한 확인 건너뛰기 (`--dangerously-skip-permissions`) */
   claudeBypass: boolean;
@@ -20,18 +19,32 @@ export type Settings = {
   /** 새 Codex를 켤 때 승인·샌드박스 건너뛰기 (`--dangerously-bypass-approvals-and-sandbox`) */
   codexBypass: boolean;
   codexArgs: string;
+  /** 사무실에서 직원이 걷는 빠르기 */
+  walk: "slow" | "normal" | "fast";
+  /** 사무실 평면도 아래 "최근 일" 네 줄 */
+  officeLog: boolean;
+  /** 앱을 켤 때 열 탭 (none = 탭 없이 바탕의 사무실) */
+  startTab: "none" | "git";
+  /** 탭 줄의 + 메뉴에 보일 에이전트 (agents.rs 목록의 id). null이면 아직 안 골랐다: 처음 켤 때 묻는다 */
+  agents: string[] | null;
+  /** 설정에서 직접 추가한 에이전트 (늘 + 메뉴에 보인다) */
+  customAgents: CustomAgent[];
 };
 
 export const DEFAULTS: Settings = {
   motion: true,
   fps: 30,
-  markSeen: true,
   termFontSize: 13,
   wheelLines: 3,
   claudeBypass: false,
   claudeArgs: "",
   codexBypass: false,
   codexArgs: "",
+  walk: "normal",
+  officeLog: true,
+  startTab: "none",
+  agents: null,
+  customAgents: [],
 };
 
 export const BYPASS_FLAG = { claude: "--dangerously-skip-permissions", codex: "--dangerously-bypass-approvals-and-sandbox" };
