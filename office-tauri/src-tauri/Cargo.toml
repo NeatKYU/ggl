@@ -32,4 +32,10 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
-panic = "abort"
+# 키퍼는 모든 에이전트 창을 한 프로세스에 붙잡는다: abort면 어느 스레드의 panic 하나로 모든 에이전트가 꺼진다.
+# unwind면 그 스레드만 끝나고, 화면 해석(vt100)의 panic은 keep.rs가 잡아서 그 창의 해석기만 새로 만든다 (2026-12-09)
+panic = "unwind"
+
+# 맨 끝 칸 이모지로 panic하던 vt100 0.18.1을 고친 사본 (vendor/vt100/SKEIN-PATCH.md)
+[patch.crates-io]
+vt100 = { path = "vendor/vt100" }
