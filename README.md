@@ -1,5 +1,97 @@
 # ggl
 
+macOS용 개발 도구 두 개가 들어 있는 저장소예요.
+
+| 앱 | 폴더 | 한 줄 소개 |
+|---|---|---|
+| **Skein** | [`office-tauri/`](office-tauri) | AI 코딩 에이전트를 띄우고 지켜보는 편집기. 앱을 꺼도 에이전트는 계속 돌아요 |
+| **ggl** | 저장소 맨 위 (`src/`) | 커밋 그래프를 가볍게 띄워 두고 보는 git 앱 |
+
+---
+
+## Skein
+
+Claude Code, Codex 같은 코딩 에이전트 여럿을 한 창에서 띄우고, 지금 무엇을 하는지 보고, 대화창에서 바로 말을 거는 앱이에요.
+바탕은 편집기라서 파일을 고치고 깃 그래프를 보는 일도 같은 창에서 해요. Tauri + React로 만들었어요.
+
+- **여러 에이전트**: Claude Code, Codex와 Copilot, Gemini, Cursor, OpenCode, Amp, Droid, Grok, Qwen, Kimi, Kilo, Cline, Devin, Kiro,
+  Antigravity, Hermes, Qoder, Letta, Pi, OMP, MastraCode, Maki, Muse. 목록에 없는 에이전트도 명령을 적어 직접 더할 수 있어요.
+- **꺼도 계속 도는 에이전트**: 에이전트와 터미널은 따로 떠 있는 프로세스(키퍼)가 붙잡고 있어요. Skein을 끄거나 다시 켜도 그대로고,
+  맥을 다시 켜면 떠 있던 에이전트를 다시 띄워요 (Claude·Codex는 같은 대화로).
+- **상태를 한눈에**: 에이전트마다 일함(노랑)·허락 기다림(빨강)·끝남(청록)·쉼(회색). 일하거나 끝나면 맥박이 뛰고, 나를 기다리면 빨간 빛이 퍼져요.
+- **사무실**: 탭을 다 닫으면 텍스트 아트 평면도가 떠요. 프로젝트는 팀 방, 에이전트는 직원이고 하는 일에 따라 걸어 다녀요
+  (웹을 찾으면 자료실, 명령을 돌리면 서버실, 허락을 기다리면 대표실 앞). 뒤에 돌려 둔 명령은 「하청」으로 앉아 있어요.
+- **에이전트 탭**: 위쪽은 도우미·도구 사용 그래프, 아래쪽은 대화창. 한글 입력, 파일 끌어 놓기, ⌘+클릭으로 링크 열기가 돼요.
+- **퇴근·깨우기**: 쉬는 Claude를 내려 메모리를 비우고, 나중에 같은 대화로 다시 띄워요.
+- **편집기와 git**: 파일 목록, `⌘P` 빠른 열기, VS Code 같은 편집기, 마크다운 미리보기, 깃 그래프(체크아웃·풀·푸시·머지·체리픽·태그)와 비교 칸.
+- **Claude 계정 전환**: 계정 전환 도구 `ccsw`가 깔려 있으면 상태 줄에 지금 계정과 한도가 보이고 눌러서 바꿀 수 있어요.
+
+### 설치
+
+아직 내려받는 판은 없어서 직접 빌드해요. [Rust](https://rustup.rs)와 [Node.js](https://nodejs.org)가 필요해요.
+
+```sh
+git clone https://github.com/NeatKYU/ggl.git
+cd ggl/office-tauri
+npm install
+sh scripts/install-app.sh          # 빌드해서 /Applications/Skein.app에 깔기
+sh scripts/install-app.sh --open   # 깔고 바로 켜기 (떠 있던 Skein은 끄고)
+```
+
+다시 깔아도 키퍼 안의 에이전트는 꺼지지 않아요.
+
+### 사용법
+
+- 처음 켜면 쓸 에이전트를 고르는 창이 떠요. 이 맥에 설치된 것은 미리 켜져 있어요. 나중에 `설정 → 에이전트`에서 바꾸거나 직접 더해요.
+- 탭 줄의 `+`를 누르면 새 터미널이나 새 에이전트를 띄워요. 지금 보는 에이전트의 폴더(없으면 지금 프로젝트)에서 켜져요.
+- 왼쪽 목록은 프로젝트 폴더별로 에이전트를 보여 줘요. 누르면 에이전트 탭이 열리고, 끌어서 순서를 바꿀 수 있어요.
+  목록 아래 「터미널」 묶음은 `+`로 띄운 터미널이에요 (탭을 닫아도 셸과 그 안의 서버는 계속 돌아요).
+- 줄 끝 `…` 메뉴에서 퇴근·종료를 해요. 퇴근한 에이전트는 목록 아래 퇴근 명부에서 깨워요.
+- 탭이 없으면 사무실이 보여요. 탭을 연 채로 사무실을 보려면 에이전트 패널 머리의 사무실 단추나 `⌃⇧A`를 눌러요 (다시 누르면 보던 탭으로).
+- 사무실 방 이름표를 두 번 누르면 팀 이름을 바꿀 수 있어요.
+- [herdr](https://github.com/herdrdev/herdr)를 쓰고 있으면 herdr 에이전트도 같이 보여요. herdr가 떠 있을 때만 상태 줄에 `herdr`가 떠요.
+
+### 단축키
+
+| 키 | 동작 |
+|---|---|
+| `⌘P` | 파일 찾기 |
+| `⌃⇧A` | 사무실 보기 ↔ 보던 탭 |
+| `⌃⇧G` | 깃 그래프 |
+| `⌘⇧A` | 에이전트 목록 |
+| `⌘⇧E` | 파일 목록 |
+| `⌘B` | 옆 패널 접기 |
+| `⌘W` | 탭 닫기 |
+| `⌃Tab` `⌃⇧Tab` | 다음 탭 · 이전 탭 |
+| `⌘S` | 저장 |
+| `⌘F` `⌥⌘F` | 찾기 · 바꾸기 |
+| `⇧⌘V` | 마크다운 미리보기 |
+| `⌥↑` `⌥↓` | 비교 칸에서 바뀐 곳 사이로 |
+| `⌘` + 클릭 | 대화창·터미널의 링크를 기본 브라우저로 열기 |
+| `⌘,` | 설정 |
+
+### 개발
+
+```sh
+cd office-tauri
+npx vite                        # 가짜 데이터로 브라우저 미리보기 (http://localhost:1420)
+npx tauri dev                   # 실제 앱
+cd src-tauri && cargo test      # Rust 시험
+```
+
+고칠 곳과 시험 방법은 [CLAUDE.md](CLAUDE.md)에 정리돼 있어요.
+
+### 빌려 온 것
+
+- 에이전트 상태 규칙: [herdr](https://github.com/herdrdev/herdr)의 감지 규칙 (Apache-2.0, `office-tauri/src-tauri/agent-rules/`)
+- 에이전트 아이콘: [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT)와 각 회사 사이트 (출처는 `office-tauri/scripts/agent-icons/README.md`)
+- 파일 아이콘: [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT)
+- 터미널 화면 해석: [vt100](https://crates.io/crates/vt100) 0.18.1 (MIT), 고친 사본은 `office-tauri/src-tauri/vendor/vt100/`
+
+---
+
+## ggl
+
 커밋 그래프를 가볍게 띄워두고 보는 macOS 앱입니다. VS Code 확장 [Git Graph](https://github.com/mhutchie/vscode-git-graph)처럼 보여줘요.
 *A lightweight commit graph viewer for macOS, inspired by the Git Graph extension for VS Code.*
 
@@ -12,7 +104,7 @@
 
 > 비공식 앱이에요. 원본 Git Graph(mhutchie)와는 관계없고, 원본 코드 없이 Rust로 새로 만들었어요.
 
-## 설치
+### 설치
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NeatKYU/ggl/main/install.sh | sh
@@ -22,7 +114,7 @@ curl -fsSL https://raw.githubusercontent.com/NeatKYU/ggl/main/install.sh | sh
 - 디스크 이미지로 받으려면 [Releases](../../releases/latest)에서 `.dmg`를 받으세요. 처음 열 때 막히면 `시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기`를 눌러요.
 - 직접 빌드하려면 [Rust](https://rustup.rs)를 설치하고 `./bundle.sh --install`을 실행해요.
 
-## 사용법
+### 사용법
 
 ```sh
 ggl-open .           # 현재 폴더의 저장소 열기
@@ -38,7 +130,7 @@ ggl-open --files .   # 파일 트리를 펼친 채로 열기
 - `.gitignore`에 걸린 파일(`.env` 등)도 파일 트리와 `⌘P`에 흐리게 나와요. `node_modules`처럼 통째로 무시된 폴더는 빠져요.
 - 버튼에 마우스를 올리면 이름과 단축키가 나와요.
 
-## 단축키
+### 단축키
 
 | 키 | 동작 |
 |---|---|
@@ -74,7 +166,7 @@ ggl-open --files .   # 파일 트리를 펼친 채로 열기
 - 괄호와 따옴표는 짝을 자동으로 닫아요. 닫는 괄호를 치면 넘어가고, 고른 글자에 치면 감싸요.
 - `Esc`를 한 번 누르면 찾기 막대가 닫히거나 편집기에서 커서가 빠지고, 한 번 더 누르면 파일이 닫혀요.
 
-## herdr에서 열기
+### herdr에서 열기
 
 ```sh
 herdr plugin link /path/to/ggl/herdr
