@@ -1,9 +1,10 @@
-// 에이전트 동그라미 (hide처럼): 안쪽 아이콘은 종류(Claude · Codex), 바깥 링 색은 상태 (herdr 색).
+// 에이전트 동그라미 (hide처럼): 안쪽 아이콘은 종류(각 회사의 공식 아이콘, 직접 추가한 것은 이름 첫 글자), 바깥 링 색은 상태 (herdr 색).
 // 일하는 중이면 링 바깥의 호가 돌고, 나를 기다리면 빨간 빛이 퍼지고 물음표가, 보고가 오면 청록 빛이 퍼지고 체크가 붙는다.
 // 도는 호와 퍼지는 빛은 공용 타이머(ticker.ts) 하나로 옮긴다. 다른 앱을 쓰는 동안은 멈춘다.
 import { useRef } from "react";
 import { monoColor, monoLetter } from "./agentKinds";
-import { ClaudeMark, CodexMark } from "./brandIcons";
+import { AGENT_ICONS } from "./agentIcons";
+import { AgentIconMark, ClaudeMark, CodexMark } from "./brandIcons";
 import { Bot } from "./icons";
 import { onFrame, reducedMotion } from "./ticker";
 import type { Kind, Status } from "./types";
@@ -42,7 +43,9 @@ export function KindMark({ kind, size }: { kind: Kind; size: number }) {
   if (kind === "claude") return <ClaudeMark size={size} />;
   if (kind === "codex") return <CodexMark size={size} />;
   if (kind === "other" || !kind) return <Bot size={size} />;
-  // Claude·Codex가 아닌 에이전트: 이름 첫 글자를 종류마다 다른 색 바탕에
+  const icon = AGENT_ICONS[kind];
+  if (icon) return <AgentIconMark icon={icon} size={size} />;
+  // 직접 추가한 에이전트: 이름 첫 글자를 종류마다 다른 색 바탕에
   return (
     <svg className="brand mono" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
       <rect x="1" y="1" width="22" height="22" rx="6.5" fill={monoColor(kind)} />
