@@ -183,9 +183,17 @@ export type Floor = {
   logRow: number;
 };
 
-/** 방 하나에 책상 줄 수 (한 줄에 둘) */
-const deskRows = (seats: number) => Math.max(1, Math.ceil(seats / 2));
-const BAND_W = 32;
+/**
+ * 부서 방 책상: 한 줄에 PER_ROW자리, 한 자리는 SLOT칸 (책상 4칸 + 사이 3칸, 이름표는 번호라 이 폭이면 된다).
+ * 예전에는 한 줄에 둘, 한 자리 19칸이라 에이전트 하나가 너무 넓었다 (2026-12-09 「자리를 좀 좁게」).
+ * 한 줄에 넷이라 도우미·하청을 데린 에이전트는 셋까지 같은 줄에 붙여 앉힌다 (`OfficeFloor.tsx`의 `seatRows`).
+ */
+export const PER_ROW = 4;
+const SLOT = 7;
+/** 방 너비: 벽 둘 + 양옆 통로 한 칸씩 (이름표 줄은 못 걸어서 줄 사이를 오가는 길) + 책상 자리 */
+const ROOM_W = 2 + 2 + PER_ROW * SLOT;
+/** 방 하나에 책상 줄 수 */
+const deskRows = (seats: number) => Math.max(1, Math.ceil(seats / PER_ROW));
 /** 위쪽 띠(자료실·휴게실·대표실·서버실)의 아래쪽 벽 줄. 그 아래가 첫 복도 */
 const TOP = 10;
 const CORR = TOP + 1;
@@ -201,8 +209,9 @@ type DeptSize = { name: string; seats: number; team?: string; color?: number };
  */
 function plan(depts: DeptSize[], cols: number) {
   const C = Math.max(104, cols);
-  const per = Math.max(1, Math.min(depts.length, Math.floor((C - 5) / (BAND_W + 2))));
-  const RW = Math.min(44, Math.floor((C - 5 - 2 * (per - 1)) / per));
+  // 방은 늘 같은 너비 (책상 자리만큼). 한 띠에 들어가는 만큼 놓는다
+  const RW = ROOM_W;
+  const per = Math.max(1, Math.min(depts.length, Math.floor((C - 3) / (RW + 2))));
   const bottom = Array<number>(per).fill(CORR + 3);
   const rooms = depts.map((d, i) => {
     let j = 0;
@@ -348,12 +357,8 @@ export function buildFloor(depts: DeptSize[], cols: number, log = true): Floor {
     }
   }
 
-  // 부서 방: 책상은 두 줄씩, 이름표는 책상 아래
+  // 부서 방: 책상은 한 줄에 PER_ROW자리, 이름표(번호)는 책상 아래. 양옆 끝 한 칸은 줄 사이를 오가는 통로
   const desks: Desk[] = [];
-  // 방 안을 좌우 두 칸으로 똑같이 나누고 가운데에 통로. 책상과 이름표는 칸 가운데에
-  const AISLE = 4;
-  const slotW = Math.floor((RW - 2 - AISLE) / 2);
-  const pad = Math.floor((RW - 2 - (2 * slotW + AISLE)) / 2);
   for (const d of rooms) {
     const { x0, top } = d;
     room(top, x0, top + d.h - 1, x0 + RW - 1);
@@ -361,12 +366,12 @@ export function buildFloor(depts: DeptSize[], cols: number, log = true): Floor {
     plate(top, x0 + 2, d, RW - 13);
     for (let k = 0; k < deskRows(d.seats); k++) {
       const r = top + 2 + 5 * k;
-      for (const s0 of [x0 + 1 + pad, x0 + 1 + pad + slotW + AISLE]) {
-        const dc = s0 + Math.floor((slotW - 4) / 2);
+      for (let s0 = x0 + 2; s0 + SLOT <= x0 + RW - 2; s0 += SLOT) {
+        const dc = s0 + Math.floor((SLOT - 4) / 2);
         put(r, dc, "[  ]", "thing");
         for (let c = dc; c <= dc + 3; c++) set(r + 1, c, "▀", "wood");
-        for (let c = s0; c < s0 + slotW; c++) g[r + 3][c].walk = false;
-        desks.push({ r, c: dc, seat: { r: r + 2, c: dc + 1 }, nameRow: r + 3, nameCol: s0, nameW: slotW, dept: d.i, owner: null });
+        for (let c = s0; c < s0 + SLOT; c++) g[r + 3][c].walk = false;
+        desks.push({ r, c: dc, seat: { r: r + 2, c: dc + 1 }, nameRow: r + 3, nameCol: s0, nameW: SLOT, dept: d.i, owner: null });
       }
     }
   }
