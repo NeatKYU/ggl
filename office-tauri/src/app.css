@@ -924,6 +924,9 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 
 /* Claude 계정 (accounts.tsx): 상태 줄 단추 위에 뜨는 창 */
 .sb-item.acct-full { color: var(--danger); font-weight: 700; }
+/* 계정 옆 새로고침 (사용량만 새로 본다) */
+.sb-item.sb-refresh { padding: 0 5px; color: var(--muted); }
+button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .acct {
   position: fixed; z-index: 60; width: 380px; white-space: normal; text-align: left; max-height: calc(100vh - 80px); overflow: auto; padding: 12px 12px 10px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-lift); font-size: 12.5px;

@@ -1,9 +1,11 @@
 // 상태 줄의 Claude 계정 (ccsw, herdr의 claude-account 플러그인 대신). 지금 계정과 주간 사용량을 보이고,
 // 누르면 계정 창: 계정마다 사용량 막대와 바꾸기. 창을 열면 뒤에서 사용량을 새로 확인한다 (ccsw usage, 30초 안에 본 계정은 건너뛴다).
 // 바꾸면 떠 있는 Claude는 끄지 않고 다음 요청부터 새 계정을 쓴다 (ccsw use).
+// 상태 줄의 사용량은 오른쪽 새로고침 단추로도 새로 본다 (창을 열지 않고).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useShowBusy } from "./agents";
 import { call } from "./bridge";
-import { Spinner } from "./icons";
+import { Refresh, Spinner } from "./icons";
 import type { Account, Limit } from "./types";
 
 /** 리셋까지 남은 시간 ("5일 7시간", "3시간 12분", "40분"). 지났거나 모르면 빈 글 */
@@ -63,6 +65,19 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
       .catch((e) => setError(String(e)))
       .finally(() => setChecking(false));
   };
+
+  // 상태 줄의 새로고침 단추: 창을 열지 않고 사용량만 새로 본다 (2026-12-10 「계속 새로고침 안 하면 똑같은데」).
+  // 상태 줄 글은 ccsw가 남긴 파일이라, 창을 열거나 이 단추를 눌러야 새 값이 된다.
+  const refresh = () => {
+    if (checking) return;
+    setError(null);
+    setChecking(true);
+    call<Account[]>("account_usage")
+      .then(setList)
+      .catch((e) => say(`사용량을 확인하지 못했어요: ${e}`))
+      .finally(() => setChecking(false));
+  };
+  const spinning = useShowBusy(checking);
 
   // 상태 줄 단추 위에 연다 (오른쪽 끝이 화면을 넘으면 왼쪽으로)
   useLayoutEffect(() => {
@@ -124,6 +139,17 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
         </svg>
         {name}
         {top && ` · ${top.name} ${topUsed}%`}
+      </button>
+      <button
+        type="button"
+        className="sb-item sb-refresh"
+        onClick={refresh}
+        disabled={spinning}
+        title={spinning ? "사용량 확인 중…" : `사용량 새로 보기 (지금 값: ${(cur?.usage && ago(cur.usage.fetched_at, now)) || "방금"} 확인)`}
+        aria-label="사용량 새로 보기"
+        aria-busy={spinning}
+      >
+        {spinning ? <Spinner size={12} /> : <Refresh size={12} />}
       </button>
       {open && (
         <div className="acct" ref={box} style={pos} role="dialog" aria-label="Claude 계정">
