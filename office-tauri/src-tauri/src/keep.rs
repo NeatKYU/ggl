@@ -1441,13 +1441,25 @@ fn pump(pane: Arc<Pane>, mut reader: UnixStream) {
             _ => {}
         }
     }
+    // 홀더가 끝났다고 알리지 않고 사라졌으면(죽었다) 맥을 다시 켰을 때처럼 되살린다 (`Record::wanted`: 에이전트는 같은 대화,
+    // 셸 자리는 늘). 셸은 홀더와 함께 SIGHUP으로 끝났을 수 있어서, 폴더는 지켜보다(`follow_dirs`) 적어 둔 마지막 폴더로 한다.
+    let recorded_cwd = if exited || pane.kind != "shell" {
+        None
+    } else {
+        read_records(false).and_then(|list| list.into_iter().find(|r| r.id == pane.id)).map(|r| r.cwd)
+    };
     let k = keep();
     k.panes.lock_ok().retain(|p| p.id != pane.id);
     *pane.link.lock_ok() = None;
     let (revive, clients) = {
         let mut st = pane.state.lock_ok();
-        let revive = !exited && pane.agent_alive(&st);
-        (revive.then(|| pane_record(&pane, &st)), std::mem::take(&mut st.clients))
+        let revive = (!exited).then(|| pane_record(&pane, &st)).map(|mut r| {
+            if let Some(cwd) = recorded_cwd.filter(|_| cwd_of(pane.pid).is_none()) {
+                r.cwd = cwd;
+            }
+            r
+        });
+        (revive, std::mem::take(&mut st.clients))
     };
     for (_, tx) in clients {
         let _ = tx.try_send((EXIT, Vec::new()));
@@ -2987,6 +2999,180 @@ mod tests {
         assert!(back.kind == "shell" && !back.title.is_empty(), "{back:?}");
         assert!(shown.contains("gap-6"), "키퍼가 없는 동안 나온 글자가 없어요");
         assert!(pids.len() >= 2 && pids.iter().all(|p| *p == first[0]), "같은 셸이어야 해요: {pids:?}");
+    }
+
+    /// 셸 번호가 `n`개 보일 때까지 (`echo "pid=$$."`의 친 줄이 아니라 나온 줄)
+    fn wait_pids(id: &str, n: usize, secs: u64) -> Vec<String> {
+        let until = Instant::now() + Duration::from_secs(secs);
+        loop {
+            let pids = shell_pids(&screen(id, false).unwrap_or_default());
+            if pids.len() >= n || Instant::now() > until {
+                return pids;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// 자리의 홀더 pid (홀더는 `skein-hold --sock <소켓>`으로 뜬다)
+    fn holder_pid(id: &str) -> Option<i32> {
+        let pattern = format!("skein-hold --sock {}", hold_sock(id).display());
+        let out = Command::new("pgrep").args(["-f", &pattern]).output().ok()?;
+        String::from_utf8_lossy(&out.stdout).lines().next()?.trim().parse().ok()
+    }
+
+    /// 새 홀더가 뜰 때까지 (그 자리를 다시 띄웠다)
+    fn wait_new_holder(id: &str, old: i32, secs: u64) -> Option<i32> {
+        let until = Instant::now() + Duration::from_secs(secs);
+        while Instant::now() < until {
+            if let Some(h) = holder_pid(id).filter(|h| *h != old) {
+                return Some(h);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        None
+    }
+
+    fn parent_of(pid: i32) -> Option<i32> {
+        let out = Command::new("ps").args(["-o", "ppid=", "-p", &pid.to_string()]).output().ok()?;
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    }
+
+    /// 홀더 하나가 죽으면(SIGKILL) 그 자리만 같은 번호로 다시 뜨고 (셸 자리는 `cd`한 마지막 폴더에 새 셸), 다른 자리는 그대로다:
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test revives_a_shell_whose_holder_died -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn revives_a_shell_whose_holder_died() {
+        test_keep("holderdied");
+        let a = spawn("shell", "/tmp", &[]).expect("셸 자리");
+        let b = spawn("shell", "/tmp", &[]).expect("셸 자리");
+        std::thread::sleep(Duration::from_millis(1500));
+        write(&a, "cd /usr; echo \"pid=$$.\"\r").unwrap();
+        write(&b, "echo \"pid=$$.\"\r").unwrap();
+        let first_a = wait_pids(&a, 1, 5);
+        let first_b = wait_pids(&b, 1, 5);
+        assert!(first_a.len() == 1 && first_b.len() == 1, "셸 번호가 안 보여요");
+        // 지켜보기가 폴더를 2초마다 보고 기록에 적는다
+        std::thread::sleep(Duration::from_millis(2500));
+        let holder = holder_pid(&a).expect("홀더");
+        let t = Instant::now();
+        unsafe { libc::kill(holder, libc::SIGKILL) };
+        let back = wait_new_holder(&a, holder, 15);
+        println!("홀더가 죽고 다시 뜨기까지 {:?}", t.elapsed());
+        std::thread::sleep(Duration::from_millis(1500));
+        write(&a, "echo \"pid=$$.\" \"at=$PWD.\"\r").unwrap();
+        wait_pids(&a, 1, 5);
+        let shown_a = screen(&a, false).unwrap_or_default();
+        write(&b, "echo \"pid=$$.\"\r").unwrap();
+        let pids_b = wait_pids(&b, 2, 5);
+        let ids: Vec<String> = list().unwrap().into_iter().map(|p| p.id).collect();
+        println!("다시 뜬 자리:\n{shown_a}\n자리들: {ids:?}");
+        kill(&a).ok();
+        kill(&b).ok();
+        std::thread::sleep(Duration::from_millis(800));
+        stop();
+        assert!(back.is_some(), "같은 번호로 다시 떠야 해요");
+        let again = shell_pids(&shown_a);
+        assert!(again.len() == 1 && again[0] != first_a[0], "새 셸이어야 해요: {again:?}");
+        assert!(shown_a.contains("at=/usr."), "마지막 폴더에서 떠야 해요");
+        assert!(pids_b.len() >= 2 && pids_b.iter().all(|p| *p == first_b[0]), "다른 자리는 그대로여야 해요: {pids_b:?}");
+        assert_eq!(ids.iter().filter(|i| **i == a).count(), 1, "같은 번호가 둘이면 안 돼요");
+    }
+
+    /// 에이전트 자리의 홀더가 죽으면 같은 번호·같은 대화로 다시 뜨고, 옆 자리는 그대로다 (`GGL_KEEP_AGENT=codex`면 Codex):
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein GGL_KEEP_CWD=<믿는 폴더> cargo test revives_an_agent_whose_holder_died -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn revives_an_agent_whose_holder_died() {
+        let cwd = std::env::var("GGL_KEEP_CWD").expect("GGL_KEEP_CWD");
+        let kind = std::env::var("GGL_KEEP_AGENT").unwrap_or_else(|_| "claude".into());
+        test_keep("agentholder");
+        let started = Instant::now();
+        let mut log = Vec::new();
+        let args: &[&str] = if kind == "codex" { &CODEX_TEST_ARGS } else { &["--model", "haiku"] };
+        let (id, session) = agent_with_a_transcript(&kind, args, &cwd, &mut log, started);
+        let other = spawn("shell", "/tmp", &[]).expect("셸 자리");
+        std::thread::sleep(Duration::from_millis(1500));
+        write(&other, "echo \"pid=$$.\"\r").unwrap();
+        let first = wait_pids(&other, 1, 5);
+        let before = list().unwrap().into_iter().find(|p| p.id == id).unwrap();
+        let holder = holder_pid(&id).expect("홀더");
+        unsafe { libc::kill(holder, libc::SIGKILL) };
+        let fresh = wait_new_holder(&id, holder, 15);
+        let back = fresh.and_then(|_| wait_status(&id, &["idle", "done"], 40, &mut log, started));
+        std::thread::sleep(Duration::from_secs(3));
+        let shown = screen(&id, false).unwrap_or_default();
+        write(&other, "echo \"pid=$$.\"\r").unwrap();
+        let pids = wait_pids(&other, 2, 5);
+        println!("{}\n전: {:?}\n뒤: {back:?}\n다시 뜬 화면:\n{shown}", log.join("\n"), before.procs);
+        kill(&id).ok();
+        kill(&other).ok();
+        std::thread::sleep(Duration::from_millis(800));
+        stop();
+        let back = back.expect("같은 번호로 다시 떠야 해요");
+        assert_eq!(back.session.as_deref(), Some(session.as_str()), "같은 대화여야 해요");
+        assert_ne!(back.procs, before.procs, "새 에이전트 프로세스여야 해요");
+        assert!(shown.contains("1+1"), "같은 대화가 이어져야 해요");
+        assert!(pids.len() >= 2 && pids.iter().all(|p| *p == first[0]), "옆 자리는 그대로여야 해요: {pids:?}");
+    }
+
+    /// 키퍼를 띄운 앱이 강제로 꺼져도(SIGKILL) 키퍼·홀더·셸은 그대로 살고 키퍼는 launchd(1) 밑으로 간다.
+    /// 판 4부터는 키퍼가 떠 있는 앱의 자식이다 (앱이 새 빌드로 키퍼를 바꾼다):
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test outlives_the_app_that_started_it -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn outlives_the_app_that_started_it() {
+        let dir = std::env::temp_dir().join(format!("skein-keep-orphan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("GGL_KEEP_DIR", &dir);
+        assert!(std::env::var_os("GGL_KEEP_BIN").is_some(), "GGL_KEEP_BIN=<target/debug/skein>을 주세요");
+        let note = dir.join("stand-in.txt");
+        let mut app = Command::new(std::env::current_exe().unwrap())
+            .args(["keep::tests::app_stand_in", "--exact", "--ignored", "--nocapture"])
+            .env("GGL_KEEP_STAND_IN", &note)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("앱 대신");
+        let until = Instant::now() + Duration::from_secs(20);
+        let id = loop {
+            if let Some(id) = std::fs::read_to_string(&note).ok().filter(|t| !t.is_empty()) {
+                break id;
+            }
+            assert!(Instant::now() < until, "앱 대신이 자리를 못 띄웠어요");
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let keeper = running().expect("키퍼");
+        let parent = parent_of(keeper.pid);
+        write(&id, "echo \"pid=$$.\"\r").unwrap();
+        let first = wait_pids(&id, 1, 5);
+        unsafe { libc::kill(app.id() as i32, libc::SIGKILL) };
+        let _ = app.wait();
+        std::thread::sleep(Duration::from_secs(2));
+        let after = running();
+        let parent_after = after.as_ref().and_then(|r| parent_of(r.pid));
+        write(&id, "echo \"pid=$$.\"\r").unwrap();
+        let pids = wait_pids(&id, 2, 5);
+        println!("키퍼 {} 부모: 앱을 끄기 전 {parent:?} (앱 {}), 뒤 {parent_after:?}, 셸 {pids:?}", keeper.pid, app.id());
+        kill(&id).ok();
+        std::thread::sleep(Duration::from_millis(800));
+        stop();
+        assert_eq!(parent, Some(app.id() as i32), "키퍼는 그것을 띄운 앱의 자식이어야 해요 (실제 앱처럼)");
+        assert_eq!(after.map(|r| r.pid), Some(keeper.pid), "앱이 꺼져도 같은 키퍼가 살아 있어야 해요");
+        assert_eq!(parent_after, Some(1));
+        assert!(first.len() == 1 && pids.len() >= 2 && pids.iter().all(|p| *p == first[0]), "같은 셸이어야 해요: {pids:?}");
+    }
+
+    /// `outlives_the_app_that_started_it`가 띄우는 앱 대신: 키퍼를 띄우고 셸 자리 하나에 붙은 채 기다린다
+    #[test]
+    #[ignore]
+    fn app_stand_in() {
+        let Some(note) = std::env::var_os("GGL_KEEP_STAND_IN") else { return };
+        ensure().expect("키퍼");
+        let id = spawn("shell", "/tmp", &[]).expect("셸 자리");
+        let _a = attach(&id, 24, 80, true, |_| {}, || {}).expect("붙어요");
+        std::fs::write(note, &id).unwrap();
+        std::thread::sleep(Duration::from_secs(60));
     }
 
     /// 셸 창: `cd`한 폴더와 앞에서 도는 프로그램을 알고, 키퍼가 죽어도 같은 번호·그 폴더로 남는다 (판 4부터는 홀더 안의 같은 셸):
