@@ -493,6 +493,19 @@ const MOCK_AGENTS = (
   rules: !["omp", "mastracode"].includes(id),
 }));
 
+/** 폰 연결 (설정 › 폰 연결) */
+const MOBILE = {
+  on: true,
+  port: 47821,
+  addrs: ["192.168.0.12"],
+  mac: "sun의 MacBook Pro",
+  phones: [
+    { id: "a1b2c3d4", name: "iPhone", key: "", added: Date.now() / 1000 - 3 * 86400, last: Date.now() / 1000, online: true, viewing: "k3" },
+  ],
+  pairing: null,
+  error: null,
+};
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
   const slow = Number(new URLSearchParams(location.search).get("slow"));
@@ -587,6 +600,10 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     term_resize: null,
     term_close: null,
     end_agent: null,
+    mobile_status: MOBILE,
+    mobile_set: { ...MOBILE, on: Boolean(args?.on) },
+    mobile_pair: `skein://pair?v=1&n=sun%EC%9D%98%20MacBook%20Pro&a=192.168.0.12&p=47821&k=${"3f".repeat(32)}&c=${"a7".repeat(16)}`,
+    mobile_forget: null,
   };
   if (!(cmd in answers)) throw new Error(`가짜 데이터에 없는 명령: ${cmd}`);
   return answers[cmd] as T;

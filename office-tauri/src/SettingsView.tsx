@@ -9,6 +9,7 @@ import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
 import { Folder, FolderPlus, Minus, Plus, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
+import { ago, PairQR, useMobile } from "./MobileSettings";
 import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, type Settings } from "./settings";
 import { resetSizes } from "./split";
 
@@ -34,6 +35,7 @@ const ICONS = {
   agents: "M5 9.5A1.5 1.5 0 0 1 6.5 8h11A1.5 1.5 0 0 1 19 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 17.5zM12 4.5V8M9.5 12.5v1.5M14.5 12.5v1.5M2.5 12.5v3M21.5 12.5v3",
   editor: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15",
   projects: "M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
+  phone: "M8 2.5h8A1.5 1.5 0 0 1 17.5 4v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5zM11 18.5h2",
   keys: "M3.5 7h17a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM6.5 10.5h.01M10 10.5h.01M14 10.5h.01M17.5 10.5h.01M8 14h8",
   reset: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4.5H8",
 };
@@ -157,6 +159,13 @@ export default function SettingsView(props: Props) {
   const [q, setQ] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   const [done, setDone] = useState<Record<string, boolean>>({});
+  const mobile = useMobile();
+  const ms = mobile.st;
+  /** QR을 띄운 때의 등록된 폰 수 (폰이 늘면 등록된 것이라 QR을 닫는다). 안 띄웠으면 null */
+  const [qrFrom, setQrFrom] = useState<number | null>(null);
+  useEffect(() => {
+    if (ms && qrFrom !== null && ms.phones.length > qrFrom) setQrFrom(null);
+  }, [ms, qrFrom]);
 
   const pickTheme = (id: string) => {
     setThemeIds((t) => ({ ...t, [dark ? "dark" : "light"]: id }));
@@ -326,6 +335,49 @@ export default function SettingsView(props: Props) {
             </button>
           ),
         },
+      ],
+    },
+    {
+      id: "phone",
+      name: "폰 연결",
+      note: "같은 Wi-Fi의 폰 앱에서 에이전트를 보고, 글을 보내고, 허락해요",
+      items: [
+        {
+          key: "mobile-on",
+          title: "폰 연결 켜기",
+          words: "모바일 아이폰 안드로이드 원격",
+          desc: !ms
+            ? "읽는 중…"
+            : ms.on
+              ? `${ms.mac} · ${ms.addrs[0] ?? "주소 없음"}:${ms.port}에서 기다려요. 등록한 폰만 붙어요 (Skein이 켜져 있을 때만)`
+              : (ms.error ?? "켜면 이 맥이 같은 네트워크에 포트를 하나 열어요. 등록한 폰만 붙을 수 있어요"),
+          node: <Toggle on={!!ms?.on} onChange={(on) => void mobile.set(on)} label="폰 연결 켜기" />,
+        },
+        {
+          key: "mobile-pair",
+          title: "폰 등록하기",
+          words: "QR 큐알 페어링",
+          desc: "QR을 띄워 폰의 Skein 앱으로 찍어요. 폰은 한 대만 등록돼요: 새 폰을 등록하면 전에 등록한 폰은 지워져요",
+          node: (
+            <button type="button" className="set-btn" disabled={qrFrom !== null} onClick={() => setQrFrom(ms?.phones.length ?? 0)}>
+              QR 띄우기
+            </button>
+          ),
+          below: qrFrom !== null ? <PairQR onClose={() => setQrFrom(null)} replaces={ms?.phones[0]?.name} /> : undefined,
+        },
+        ...(ms?.phones ?? []).map((p) => ({
+          key: `ph:${p.id}`,
+          title: p.name,
+          desc: p.online ? (p.viewing ? "지금 연결됨 · 에이전트 화면을 보는 중" : "지금 연결됨") : `마지막 연결 ${ago(p.last)} · 등록 ${ago(p.added)}`,
+          node: (
+            <>
+              {p.online && <span className="set-dot good" />}
+              <button type="button" className="set-btn" onClick={() => void mobile.forget(p.id)} title="이 폰을 지워요. 다시 쓰려면 QR을 새로 찍어야 해요">
+                지우기
+              </button>
+            </>
+          ),
+        })),
       ],
     },
     {

@@ -275,6 +275,9 @@ type Props = {
 };
 
 export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) {
+  /** 지금 보는 창 (한 번만 만드는 화면 안에서 쓴다) */
+  const paneNow = useRef(pane);
+  paneNow.current = pane;
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   /** 지금 붙어 있는 attach. 다른 에이전트로 바꾸면 이것만 갈아 끼우고 화면(xterm, GPU)은 그대로 쓴다. */
@@ -327,6 +330,11 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) 
     const offs = [
       listenTo<{ id: number; data: string }>("term-output", (o) => o.id === attach.current?.id && t.write(o.data)),
       listenTo<number>("term-exit", (x) => x === attach.current?.id && setState("ended")),
+      // 폰이 이 키퍼 창에서 떨어지면 창 크기가 폰 크기로 남아 있어서 이 화면 크기를 다시 보낸다 (mobile.rs)
+      listenTo<string>("mobile-left", (id) => {
+        const a = attach.current;
+        if (id === paneNow.current && a?.opened) call("term_resize", { id: a.id, rows: t.rows, cols: t.cols }).catch(() => {});
+      }),
     ];
     listening.current = Promise.all(offs);
     const send = (d: string) => {

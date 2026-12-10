@@ -1489,6 +1489,13 @@ fn running() -> Option<(u32, i32)> {
     Some((v["version"].as_u64().unwrap_or(0) as u32, v["pid"].as_i64().unwrap_or(0) as i32))
 }
 
+/// 떠 있는 키퍼를 끈다 (안의 창도 같이 꺼진다). 연결 다리 시험(`skein bridge-test`)이 따로 띄운 키퍼를 끌 때만 쓴다.
+pub fn quit() {
+    if let Some((_, pid)) = running().filter(|(_, pid)| *pid > 0) {
+        unsafe { libc::kill(pid, libc::SIGTERM) };
+    }
+}
+
 /// 예전 판 키퍼를 끈다. 안에 에이전트가 돌고 있으면 (끄면 같이 꺼지니) 그대로 두고 false. 셸만 남은 창은 같이 닫힌다.
 fn retire(pid: i32) -> Result<bool, String> {
     if pid <= 0 || list()?.iter().any(|p| p.busy) {

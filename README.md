@@ -25,6 +25,8 @@ Claude Code, Codex 같은 코딩 에이전트 여럿을 한 창에서 띄우고,
 - **퇴근·깨우기**: 쉬는 Claude를 내려 메모리를 비우고, 나중에 같은 대화로 다시 띄워요.
 - **편집기와 git**: 파일 목록, `⌘P` 빠른 열기, VS Code 같은 편집기, 마크다운 미리보기, 깃 그래프(체크아웃·풀·푸시·머지·체리픽·태그)와 비교 칸.
 - **Claude 계정 전환**: 계정 전환 도구 `ccsw`가 깔려 있으면 상태 줄에 지금 계정과 한도가 보이고 눌러서 바꿀 수 있어요.
+- **폰 앱** (`office-tauri/mobile`, Flutter): 같은 Wi-Fi의 폰에서 에이전트 목록과 화면을 보고, 글을 보내고, 허락·거절해요.
+  처음 한 번 맥 화면의 QR을 찍어 등록해요. 중계 서버나 Tailscale 없이 폰이 맥에 바로 붙고, 주고받는 것은 모두 암호화해요.
 
 ### 설치
 
@@ -50,6 +52,9 @@ sh scripts/install-app.sh --open   # 깔고 바로 켜기 (떠 있던 Skein은 �
 - 탭이 없으면 사무실이 보여요. 탭을 연 채로 사무실을 보려면 에이전트 패널 머리의 사무실 단추나 `⌃⇧A`를 눌러요 (다시 누르면 보던 탭으로).
 - 사무실 책상 아래에는 번호만 보여요 (도우미·하청은 `3-1`처럼 팀장 번호를 붙여요). 직원이나 책상에 마우스를 올리면 제목·상태·하는 일이 떠요.
 - 사무실 방 이름표를 두 번 누르면 팀 이름을 바꿀 수 있어요.
+- 폰으로 보려면 `설정 → 폰 연결`에서 켜고 「QR 띄우기」를 누른 뒤 폰의 Skein 앱으로 찍어요. 맥과 폰이 같은 Wi-Fi에 있어야 하고,
+  Skein이 켜져 있을 때만 붙어요. 폰은 한 대만 등록돼요 (새 폰을 등록하면 전 폰은 지워져요). 등록한 폰은 같은 화면에서 지워요. 폰이 에이전트 화면을 보는 동안은 그 창 크기가 폰에 맞춰지고,
+  폰이 나가면 맥 화면 크기로 돌아와요.
 
 ### 단축키
 
@@ -79,6 +84,16 @@ npx tauri dev                   # 실제 앱
 cd src-tauri && cargo test      # Rust 시험
 ```
 
+폰 앱 (`office-tauri/mobile`, [Flutter](https://flutter.dev) 3.41 이상):
+
+```sh
+cd office-tauri/mobile
+flutter run                                   # 연결된 폰에 띄우기 (아이폰은 Xcode에서 서명 팀을 골라야 해요)
+flutter build apk --release                   # 안드로이드 설치 파일
+# 맥의 연결 다리와 진짜로 붙어 보는 시험 (먼저 src-tauri에서 cargo build)
+SKEIN_BIN=$PWD/../src-tauri/target/debug/skein flutter test
+```
+
 고칠 곳과 시험 방법은 [CLAUDE.md](CLAUDE.md)에 정리돼 있어요.
 
 ### 빌려 온 것
@@ -87,6 +102,7 @@ cd src-tauri && cargo test      # Rust 시험
 - 에이전트 아이콘: [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT)와 각 회사 사이트 (출처는 `office-tauri/scripts/agent-icons/README.md`)
 - 파일 아이콘: [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT)
 - 터미널 화면 해석: [vt100](https://crates.io/crates/vt100) 0.18.1 (MIT), 고친 사본은 `office-tauri/src-tauri/vendor/vt100/`
+- 폰 앱 터미널 글꼴: [D2Coding](https://github.com/naver/d2-coding-font) 1.4.0 (NAVER, SIL OFL 1.1), `office-tauri/mobile/assets/fonts/`
 
 ---
 

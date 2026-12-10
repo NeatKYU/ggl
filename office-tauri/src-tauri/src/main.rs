@@ -10,6 +10,7 @@ mod graph;
 mod detect;
 mod keep;
 mod lsp;
+mod mobile;
 mod office;
 mod ops;
 mod payroll;
@@ -176,6 +177,30 @@ fn term_write(terms: tauri::State<term::Terms>, id: u32, data: String) -> Result
 #[tauri::command]
 fn term_resize(terms: tauri::State<term::Terms>, id: u32, rows: u16, cols: u16) {
     terms.resize(id, rows, cols);
+}
+
+/// 폰 연결 다리 (mobile.rs)
+struct Mobile(Arc<mobile::Bridge>);
+
+#[tauri::command]
+fn mobile_status(m: tauri::State<Mobile>) -> mobile::Status {
+    m.0.status()
+}
+
+#[tauri::command]
+fn mobile_set(m: tauri::State<Mobile>, on: bool) -> Result<mobile::Status, String> {
+    m.0.set(on)
+}
+
+/// 폰을 등록할 QR 내용 (5분 동안 한 번)
+#[tauri::command]
+fn mobile_pair(m: tauri::State<Mobile>) -> Result<String, String> {
+    m.0.pair()
+}
+
+#[tauri::command]
+fn mobile_forget(m: tauri::State<Mobile>, id: String) {
+    m.0.forget(&id)
 }
 
 #[tauri::command]
@@ -577,6 +602,11 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("keep") {
         return keep::serve();
     }
+    // `skein bridge-test <폴더>`: 창 없이 연결 다리만 (폰 앱 시험용, mobile.rs의 serve_test)
+    if std::env::args().nth(1).as_deref() == Some("bridge-test") {
+        let dir = std::env::args().nth(2).map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("skein-bridge-test"));
+        return mobile::serve_test(&dir);
+    }
     tauri::Builder::default()
         .setup(|app| {
             app.set_menu(menu(app.handle())?)?;
@@ -594,6 +624,16 @@ fn main() {
             })));
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle, tx, rx));
+            let (left, changed) = (app.handle().clone(), app.handle().clone());
+            app.manage(Mobile(mobile::Bridge::new(
+                dir.join("mobile"),
+                move |pane| {
+                    let _ = left.emit("mobile-left", pane);
+                },
+                move || {
+                    let _ = changed.emit("mobile-changed", ());
+                },
+            )));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -635,7 +675,11 @@ fn main() {
             lsp_close,
             lsp_status,
             dev_query,
-            dev_log
+            dev_log,
+            mobile_status,
+            mobile_set,
+            mobile_pair,
+            mobile_forget
         ])
         .build(context)
         .expect("Skein을 띄우지 못했어요")

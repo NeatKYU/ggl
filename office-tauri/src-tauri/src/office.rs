@@ -108,7 +108,7 @@ struct Seat {
 /// 키퍼 창의 터미널 제목에서 앞의 상태 글자(Claude의 ✳·돌아가는 점)를 뗀다.
 /// Codex 제목은 `⠋ 할 일 | 폴더`, 허락을 기다리면 `[ ! ] Action Required | 할 일 | 폴더`라서 할 일만 남긴다
 /// (폴더만 있으면 빈 제목: 목록이 "폴더 · Codex"로 부른다).
-fn strip_title(kind: &str, title: &str) -> String {
+pub fn strip_title(kind: &str, title: &str) -> String {
     let t = title.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
     if kind != "codex" {
         return t.to_string();

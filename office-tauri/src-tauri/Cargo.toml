@@ -26,6 +26,8 @@ vt100 = "0.18.1"
 # 에이전트 상태 규칙 (agent-rules/*.toml, agents.rs). 둘 다 tauri가 이미 쓰는 판이라 새로 받는 것은 없다
 regex = "1"
 toml = "1"
+# 폰 연결 다리(mobile.rs)의 암호화: Noise IK (X25519 + ChaCha20-Poly1305 + SHA-256만 켠다)
+snow = { version = "0.10", default-features = false, features = ["std", "use-curve25519", "use-chacha20poly1305", "use-sha2", "use-getrandom"] }
 
 [profile.release]
 opt-level = 3
