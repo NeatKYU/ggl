@@ -199,13 +199,10 @@ pub fn build(sleepers_file: &Path) -> Office {
             .collect();
         office.rooms.push(Room { id: a.pane.clone(), done_helpers: recent_done, lead, desks });
     }
-    // 터미널에서 직접 다시 연 대화와, 일하던 폴더를 몰라서 깨울 수 없는 직원(예전 herdr 창에서 퇴근한 것)은
-    // 명부에 보이지 않는다. 파일에서는 지우지 않는다.
+    // 터미널에서 직접 다시 연 대화는 명부에 보이지 않는다. 파일에서는 지우지 않는다.
     let live_sessions: Vec<&str> = seats.iter().filter_map(|a| a.session.as_deref()).collect();
-    office.sleepers = sleep::load(sleepers_file)
-        .into_iter()
-        .filter(|s| !live_sessions.contains(&s.session.as_str()) && !s.cwd.is_empty())
-        .collect();
+    office.sleepers =
+        sleep::load(sleepers_file).into_iter().filter(|s| !live_sessions.contains(&s.session.as_str())).collect();
     office
 }
 

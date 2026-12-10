@@ -115,23 +115,15 @@ export function palette(id: string, appDark: boolean): Palette {
 /** 앱 테마에서 고를 수 있는 편집기 테마: 어둡게면 어두운 것만, 밝게면 밝은 것만 */
 export const palettesFor = (dark: boolean) => PALETTES.filter((p) => p.dark === dark);
 
-/**
- * 밝게·어둡게마다 따로 고른 편집기 테마 (localStorage `ggl.editorTheme.light`·`ggl.editorTheme.dark`).
- * 예전에는 하나(`ggl.editorTheme`)만 남겼다: 그 값이 이 쪽 테마면 이어서 쓰고, 아니면 Skein 테마.
- */
+/** 밝게·어둡게마다 따로 고른 편집기 테마 (localStorage `ggl.editorTheme.light`·`ggl.editorTheme.dark`). 없으면 Skein 테마 */
 export function savedThemeId(dark: boolean): string {
-  const read = (key: string): unknown => {
-    try {
-      const v = localStorage.getItem(key);
-      return v === null ? null : JSON.parse(v);
-    } catch {
-      return null;
-    }
-  };
-  for (const v of [read(themeKey(dark)), read("ggl.editorTheme")]) {
-    if (PALETTES.some((p) => p.id === v && p.dark === dark)) return v as string;
+  let v: unknown = null;
+  try {
+    v = JSON.parse(localStorage.getItem(themeKey(dark)) ?? "null");
+  } catch {
+    // 저장소를 못 쓰거나 망가진 값
   }
-  return fallbackId(dark);
+  return PALETTES.some((p) => p.id === v && p.dark === dark) ? (v as string) : fallbackId(dark);
 }
 
 export function saveThemeId(dark: boolean, id: string) {

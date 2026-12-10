@@ -52,7 +52,6 @@ export const DEFAULTS: Settings = {
  * far = 먼 길도 이 걸음 수 안에 닿는다 (길이 더 길면 한 걸음에 여러 칸)
  */
 export const WALK = { min: 5, max: 60, normal: 30, far: 24 };
-const OLD_WALK: Record<string, number> = { slow: 17, normal: 30, fast: 45 };
 
 /** 고르기 전(예전 Skein에서 넘어온 사람)에는 Claude·Codex만 */
 export const FIRST_AGENTS = ["claude", "codex"];
@@ -84,12 +83,15 @@ export function splitArgs(text: string): string[] {
 
 const KEY = "ggl.settings";
 
+/** 남긴 값에서 지금 있는 설정만 읽는다 (뺀 설정이 남아 다시 저장되지 않게) */
 function load(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    const s: Settings = { ...DEFAULTS, ...(saved && typeof saved === "object" ? saved : {}) };
+    const s: Settings = { ...DEFAULTS };
+    if (saved && typeof saved === "object")
+      for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (k in saved) (s as Record<string, unknown>)[k] = saved[k];
     const w: unknown = s.walk;
-    s.walk = typeof w === "number" && Number.isFinite(w) ? Math.min(WALK.max, Math.max(WALK.min, Math.round(w))) : (OLD_WALK[String(w)] ?? WALK.normal);
+    s.walk = typeof w === "number" && Number.isFinite(w) ? Math.min(WALK.max, Math.max(WALK.min, Math.round(w))) : WALK.normal;
     return s;
   } catch {
     return { ...DEFAULTS };

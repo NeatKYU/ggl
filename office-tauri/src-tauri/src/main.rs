@@ -578,24 +578,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&main, &edit, &window])
 }
 
-/// 이름을 ggl office에서 Skein으로 바꾸며 번들 식별자도 바뀌었다 (com.neatkyu.ggl.office → com.neatkyu.skein).
-/// macOS는 식별자마다 따로 저장하니, 새 자리가 아직 없으면 예전 자리를 한 번 통째로 복사해 온다:
-/// 웹뷰 저장소(`~/Library/WebKit`: localStorage의 프로젝트·테마·칸 크기·설정)와 퇴근 명부(`Application Support`의 sleepers.json).
-/// 웹뷰가 저장소를 열기 전이어야 해서 창을 만들기 전(main 맨 앞)에 부른다. 예전 자리는 지우지 않는다.
-fn carry_over_old_name(home: &Path, id: &str) {
-    const OLD_ID: &str = "com.neatkyu.ggl.office";
-    for base in ["Library/WebKit", "Library/Application Support"] {
-        let (old, new) = (home.join(base).join(OLD_ID), home.join(base).join(id));
-        if id != OLD_ID && old.is_dir() && !new.exists() {
-            let _ = std::process::Command::new("/usr/bin/ditto").arg(&old).arg(&new).status();
-        }
-    }
-}
-
 fn main() {
     let context = tauri::generate_context!();
     if let Some(home) = std::env::var_os("HOME") {
-        carry_over_old_name(Path::new(&home), &context.config().identifier);
         keep::set_dir(Path::new(&home).join("Library/Application Support").join(&context.config().identifier));
     }
     // `skein keep`: 창 없이 키퍼로만 돈다 (에이전트 터미널을 붙잡고 있는 프로세스, keep.rs)
@@ -733,34 +718,5 @@ mod costs {
             let f = time("  파일 목록 (git ls-files)", 3, || crate::files::list(&repo));
             println!("    파일 {}개", f.map(|f| f.len()).unwrap_or(0));
         }
-    }
-}
-
-#[cfg(test)]
-mod rename {
-    /// 예전 이름(ggl office)의 웹뷰 저장소와 퇴근 명부를 새 식별자 자리로 옮기고, 새 자리가 있으면 건드리지 않는다
-    #[test]
-    fn carries_over_ggl_office_data_once() {
-        let home = std::env::temp_dir().join(format!("skein-carry-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        let old = home.join("Library/WebKit/com.neatkyu.ggl.office/WebsiteData/LocalStorage");
-        std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("localstorage.sqlite3"), "예전").unwrap();
-        let support = home.join("Library/Application Support/com.neatkyu.ggl.office");
-        std::fs::create_dir_all(&support).unwrap();
-        std::fs::write(support.join("sleepers.json"), "[]").unwrap();
-
-        super::carry_over_old_name(&home, "com.neatkyu.skein");
-        let new = home.join("Library/WebKit/com.neatkyu.skein/WebsiteData/LocalStorage/localstorage.sqlite3");
-        assert_eq!(std::fs::read_to_string(&new).unwrap(), "예전");
-        let sleepers = home.join("Library/Application Support/com.neatkyu.skein/sleepers.json");
-        assert_eq!(std::fs::read_to_string(sleepers).unwrap(), "[]");
-
-        // 두 번째로 켤 때는 새 자리를 그대로 둔다 (예전 앱에서 바뀐 값으로 덮어쓰지 않는다)
-        std::fs::write(&new, "새것").unwrap();
-        std::fs::write(old.join("localstorage.sqlite3"), "다시 예전").unwrap();
-        super::carry_over_old_name(&home, "com.neatkyu.skein");
-        assert_eq!(std::fs::read_to_string(&new).unwrap(), "새것");
-        std::fs::remove_dir_all(&home).unwrap();
     }
 }

@@ -183,18 +183,3 @@ ggl-open --files .   # 파일 트리를 펼친 채로 열기
 - 괄호와 따옴표는 짝을 자동으로 닫아요. 닫는 괄호를 치면 넘어가고, 고른 글자에 치면 감싸요.
 - `Esc`를 한 번 누르면 찾기 막대가 닫히거나 편집기에서 커서가 빠지고, 한 번 더 누르면 파일이 닫혀요.
 
-### herdr에서 열기
-
-```sh
-herdr plugin link /path/to/ggl/herdr
-```
-
-`~/.config/herdr/config.toml`에 아래를 추가하고 `herdr server reload-config`를 실행해요.
-
-```toml
-[[keys.command]]
-key = "prefix+f"
-type = "plugin_action"
-command = "ggl.open-files"
-description = "ggl 파일트리 열기"
-```
