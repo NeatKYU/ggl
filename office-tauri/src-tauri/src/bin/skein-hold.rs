@@ -1,13 +1,13 @@
-//! 홀더(`skein-hold`): Skein 키퍼가 창 하나마다 띄우는 작은 프로세스. 그 창의 가짜 터미널(PTY) master 끝을 쥐고,
-//! 창의 셸을 자식으로 띄운다. 키퍼가 바뀌거나 죽어도 홀더가 master를 쥐고 있으니 창의 에이전트는 산다 (2026-12-10).
+//! 홀더(`skein-hold`): Skein 키퍼가 자리 하나마다 띄우는 작은 프로세스. 그 자리의 가짜 터미널(PTY) master 끝을 쥐고,
+//! 자리의 셸을 자식으로 띄운다. 키퍼가 바뀌거나 죽어도 홀더가 master를 쥐고 있으니 자리의 에이전트는 산다 (2026-12-10).
 //!
 //! herdr-core holder의 원칙 "No parsing, no policy"를 따른다. 하는 일은 이것뿐이다:
-//! - 창에서 나오는 글자를 늘 읽어서 최근 `TAIL`바이트를 꼬리로 남기고, 붙은 키퍼가 있으면 흘린다.
+//! - 자리에서 나오는 글자를 늘 읽어서 최근 `TAIL`바이트를 꼬리로 남기고, 붙은 키퍼가 있으면 흘린다.
 //!   아무도 안 읽으면 커널의 출력 칸(몇 KB)이 차서 프로그램이 글자를 못 쓰고 멈추니, 키퍼가 없어도 읽는다.
-//! - 키퍼가 보낸 글자를 창에 넣고, 크기를 바꾸고, 닫으라면 닫는다.
+//! - 키퍼가 보낸 글자를 자리에 넣고, 크기를 바꾸고, 닫으라면 닫는다.
 //! - 앞 프로세스 그룹(`tcgetpgrp`)이 바뀌면 알린다. master가 있어야 알 수 있는 일이라 사실만 전한다.
 //! - 셸이 끝나면 종료 코드를 키퍼가 받을 때까지 쥐고 있다가 끝난다 (키퍼가 끝내 안 오면 `LINGER` 뒤에).
-//! 화면 해석, 상태 감지, 기록 파일, 앱 연결, 다른 창은 모두 키퍼 몫이다. 규약은 `hold_proto.rs`.
+//! 화면 해석, 상태 감지, 기록 파일, 앱 연결, 다른 자리는 모두 키퍼 몫이다. 규약은 `hold_proto.rs`.
 //!
 //! 쓰는 법 (키퍼가 띄운다): `skein-hold --sock <소켓> --rows <줄> --cols <칸> --cwd <폴더> -- <셸> <인자…>`.
 //! 셸의 환경 변수는 홀더가 받은 그대로다.
@@ -30,9 +30,9 @@ use std::time::{Duration, Instant};
 const TAIL: usize = 1 << 20;
 /// 셸이 끝났는데 아무 키퍼도 종료를 받아 가지 않으면 이만큼 기다렸다가 끝난다
 const LINGER: Duration = Duration::from_secs(10 * 60);
-/// 붙은 키퍼에 보낼 틀을 쌓아 두는 수. 넘치면(키퍼가 안 읽는다) 그 연결을 끊는다. 키퍼는 다시 붙어서 자리부터 받는다.
+/// 붙은 키퍼에 보낼 틀을 쌓아 두는 수. 넘치면(키퍼가 안 읽는다) 그 연결을 끊는다. 키퍼는 다시 붙어서 받은 위치부터 받는다.
 const CLIENT_QUEUE: usize = 1024;
-/// 창에 넣을 것을 쌓아 두는 수
+/// 자리에 넣을 것을 쌓아 두는 수
 const INPUT_QUEUE: usize = 256;
 
 type Frame = (u8, Vec<u8>);
@@ -47,7 +47,7 @@ struct Client {
 
 struct Shared {
     tail: VecDeque<u8>,
-    /// 지금까지 나온 바이트 수 (꼬리 끝의 자리)
+    /// 지금까지 나온 바이트 수 (꼬리 끝의 위치)
     end: u64,
     front: i32,
     rows: u16,
@@ -88,7 +88,7 @@ impl Shared {
         self.end - self.tail.len() as u64
     }
 
-    /// 붙은 키퍼에 보낸다. 줄이 차 있으면 그 연결을 끊는다 (홀더가 막히면 창의 프로그램까지 막힌다)
+    /// 붙은 키퍼에 보낸다. 줄이 차 있으면 그 연결을 끊는다 (홀더가 막히면 자리의 프로그램까지 막힌다)
     fn send(&mut self, kind: u8, data: Vec<u8>) {
         let Some(c) = self.client.as_ref().filter(|c| c.live) else { return };
         if c.tx.try_send((kind, data)).is_err() {
@@ -138,7 +138,7 @@ fn openpty(rows: u16, cols: u16) -> std::io::Result<(OwnedFd, OwnedFd)> {
     if ok != 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // 셸이 master를 물려받으면 홀더가 죽어도 창이 안 끊겨서 아무도 안 읽는 터미널에 갇힌다
+    // 셸이 master를 물려받으면 홀더가 죽어도 자리가 안 끊겨서 아무도 안 읽는 터미널에 갇힌다
     unsafe {
         libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
         libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC);
@@ -224,7 +224,7 @@ fn main() {
         killer: Mutex::new(None),
     });
 
-    // 창에 쓰는 스레드: 프로그램이 입력을 안 읽어 막혀도 이 스레드만 기다린다
+    // 자리에 쓰는 스레드: 프로그램이 입력을 안 읽어 막혀도 이 스레드만 기다린다
     let mut out = master.try_clone().expect("master");
     std::thread::spawn(move || {
         while let Ok(data) = inbox.recv() {
@@ -274,7 +274,7 @@ fn main() {
         }
     });
 
-    // 창에서 나오는 글자를 읽는다. 셸과 그 아래 모두가 터미널을 놓으면 끝난다.
+    // 자리에서 나오는 글자를 읽는다. 셸과 그 아래 모두가 터미널을 놓으면 끝난다.
     let mut reader = master;
     let mut buf = vec![0u8; proto::CHUNK];
     loop {
@@ -328,7 +328,7 @@ impl Hold {
         }
     }
 
-    /// 붙은 키퍼 하나. 먼저 HELLO를 보내고, SUB를 받으면 그 자리부터 흘린다.
+    /// 붙은 키퍼 하나. 먼저 HELLO를 보내고, SUB를 받으면 그 위치부터 흘린다.
     fn serve(self: Arc<Self>, stream: UnixStream) {
         let Ok(mut writer) = stream.try_clone() else { return };
         let Ok(keep) = stream.try_clone() else { return };
@@ -337,7 +337,7 @@ impl Hold {
         let (tx, rx) = mpsc::sync_channel::<Frame>(CLIENT_QUEUE);
         let me = {
             let mut sh = self.shared.lock_ok();
-            // 새로 붙으면 앞에 붙어 있던 키퍼는 끊는다 (한 창은 한 키퍼만 읽는다)
+            // 새로 붙으면 앞에 붙어 있던 키퍼는 끊는다 (한 자리는 한 키퍼만 읽는다)
             if let Some(old) = sh.client.take() {
                 let _ = old.stream.shutdown(std::net::Shutdown::Both);
             }
@@ -425,7 +425,7 @@ impl Hold {
         }
     }
 
-    /// 창에 넣는다. 줄이 차 있으면(프로그램이 입력을 안 읽는다) 3초 기다려 보고 버린다.
+    /// 자리에 넣는다. 줄이 차 있으면(프로그램이 입력을 안 읽는다) 3초 기다려 보고 버린다.
     fn put(&self, mut data: Vec<u8>) {
         let until = Instant::now() + Duration::from_secs(3);
         loop {
@@ -435,13 +435,13 @@ impl Hold {
                     data = back;
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                Err(_) => return eprintln!("홀더 {}: 창이 입력을 받지 않아서 버려요", std::process::id()),
+                Err(_) => return eprintln!("홀더 {}: 자리가 입력을 받지 않아서 버려요", std::process::id()),
             }
         }
     }
 
-    /// 창을 닫는다: 앞 그룹과 셸에 HUP. HUP을 무시하는 것(`trap '' HUP`, nohup으로 띄운 서버 …)이 남으면 2초 뒤 TERM,
-    /// 그래도 남으면 KILL. 셸이 먼저 끝나 창이 사라져도 그 세션에 남은 것은 끝낸다.
+    /// 자리를 닫는다: 앞 그룹과 셸에 HUP. HUP을 무시하는 것(`trap '' HUP`, nohup으로 띄운 서버 …)이 남으면 2초 뒤 TERM,
+    /// 그래도 남으면 KILL. 셸이 먼저 끝나 자리가 사라져도 그 세션에 남은 것은 끝낸다.
     fn hangup(&self) {
         let front = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
         unsafe {
@@ -477,7 +477,7 @@ impl Hold {
     }
 }
 
-/// 그 세션의 프로세스들 (창의 셸이 우두머리인 세션 = 창에서 띄운 모든 것, `setsid`로 나간 것 빼고)
+/// 그 세션의 프로세스들 (자리의 셸이 우두머리인 세션 = 자리에서 띄운 모든 것, `setsid`로 나간 것 빼고)
 fn session(sid: i32) -> Vec<i32> {
     const PROC_ALL_PIDS: u32 = 1;
     let mut pids = vec![0i32; 8192];

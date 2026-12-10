@@ -16,7 +16,7 @@ Claude Code, Codex 같은 코딩 에이전트 여럿을 한 창에서 띄우고,
 
 - **여러 에이전트**: Claude Code, Codex와 Copilot, Gemini, Cursor, OpenCode, Amp, Droid, Grok, Qwen, Kimi, Kilo, Cline, Devin, Kiro,
   Antigravity, Hermes, Qoder, Letta, Pi, OMP, MastraCode, Maki, Muse. 목록에 없는 에이전트도 명령을 적어 직접 더할 수 있어요.
-- **꺼도 계속 도는 에이전트**: 에이전트와 터미널은 따로 떠 있는 프로세스(키퍼)가 맡고, 창마다 작은 홀더(`skein-hold`)가 그 창의
+- **꺼도 계속 도는 에이전트**: 에이전트와 터미널은 따로 떠 있는 프로세스(키퍼)가 맡고, 자리마다 작은 홀더(`skein-hold`)가 그 자리의
   터미널을 쥐고 있어요. Skein을 끄거나 다시 켜도, 새 판을 깔아 키퍼가 바뀌거나 키퍼가 죽어도 에이전트는 그대로예요.
   맥을 다시 켜면 떠 있던 에이전트를 다시 띄워요 (Claude·Codex는 같은 대화로).
 - **상태를 한눈에**: 에이전트마다 일함(노랑)·허락 기다림(빨강)·끝남(청록)·쉼(회색). 일하거나 끝나면 맥박이 뛰고, 나를 기다리면 빨간 빛이 퍼져요.
@@ -41,7 +41,7 @@ sh scripts/install-app.sh          # 빌드해서 /Applications/Skein.app에 깔
 sh scripts/install-app.sh --open   # 깔고 바로 켜기 (떠 있던 Skein은 끄고)
 ```
 
-다시 깔아도 에이전트는 꺼지지 않아요. 새로 깐 Skein이 켜지면 키퍼도 새 판으로 바꾸는데, 창은 홀더에 남아 있어서
+다시 깔아도 에이전트는 꺼지지 않아요. 새로 깐 Skein이 켜지면 키퍼도 새 판으로 바꾸는데, 에이전트는 홀더에 남아 있어서
 열린 대화창은 잠깐 끊겼다가 저절로 다시 붙어요.
 깔 때 이 맥에서만 쓰는 인증서로 늘 같은 서명을 해요 (`scripts/sign-app.sh`, 처음 한 번 만들어 Skein 데이터 폴더의 `signing/`에 둬요).
 그래서 에이전트가 바탕화면·문서·다운로드 폴더를 열 때 macOS가 묻는 허락을 한 번 하면 다시 깔아도 기억해요.

@@ -4,24 +4,24 @@
 //!
 //! - 말하는 법: 유닉스 소켓(`<앱 데이터 폴더>/keep.sock`)에 연결 하나당 요청 하나. JSON 한 줄을 보내고 JSON 한 줄을 받는다.
 //!   붙기(`attach`)는 답 다음부터 틀(frame)을 주고받는다: [종류 1바이트][길이 4바이트, 큰 끝][내용].
-//!   지켜보기(`watch`)는 창이 생기거나 끝나거나 제목·앞 프로그램이 바뀔 때마다 한 줄씩 받는다.
-//! - 화면: 창마다 터미널 해석기(vt100)가 나온 글자를 모두 읽어 둔다. 다시 붙으면 지금 화면(셸이면 위로 넘어간 줄도)을
+//!   지켜보기(`watch`)는 자리가 생기거나 끝나거나 제목·앞 프로그램이 바뀔 때마다 한 줄씩 받는다.
+//! - 화면: 자리마다 터미널 해석기(vt100)가 나온 글자를 모두 읽어 둔다. 다시 붙으면 지금 화면(셸이면 위로 넘어간 줄도)을
 //!   그려 보내고, 그 뒤로는 나오는 글자를 그대로 흘린다. Claude·Codex는 대체 화면(1049)에 다 그려서 화면 하나면 된다.
 //! - 터미널에 묻는 말(커서 위치, 터미널 종류, 글자·바탕 색)은 키퍼가 답한다. 아무도 붙어 있지 않아도 에이전트가
 //!   기다리지 않게. 그래서 붙은 화면(xterm.js)은 같은 물음에 답하지 않는다 (`AgentTerminal.tsx`의 `muteQueries`).
-//! - 에이전트는 로그인 셸 안에서 띄우고, 에이전트가 끝나면 그 자리에 셸이 남는다 (herdr 창처럼). 셸이 끝나면 창도 없어진다.
+//! - 에이전트는 로그인 셸 안에서 띄우고, 에이전트가 끝나면 그 자리에 셸이 남는다 (herdr 창처럼). 셸이 끝나면 자리도 없어진다.
 //! - 상태(일함·허락·쉼)는 화면이 바뀔 때 터미널 제목과 화면 아래쪽으로 매긴다 (`detect.rs`). 일하다 쉬면 끝남(done)이고,
 //!   Skein에서 그 에이전트를 보면(`seen`) 쉼이 된다. Claude는 켤 때 그 실행에만 SessionStart 훅을 붙여서(`--settings`)
 //!   `/clear`·이어 하기로 대화 번호가 바뀌면 키퍼에 알린다 (`report`). Codex는 대화 기록 파일(`~/.codex/sessions`)에서 찾는다.
-//! - 되살리기: 띄운 에이전트(창 번호, 종류, 폴더, 실행 옵션, 대화 번호)를 `panes.json`에 적어 둔다. 키퍼가 새로 뜰 때
-//!   (맥을 다시 켰거나 키퍼가 죽었을 때) 남은 기록이 있으면 같은 창 번호로 같은 대화를 이어서 띄운다.
-//!   셸 창(탭 줄 + → 새 터미널)은 안에서 돌던 프로그램은 되살릴 수 없어서, 같은 창 번호로 마지막 폴더에 새 셸을 띄운다.
-//! - 홀더 (판 4, 2026-12-10): PTY는 키퍼가 아니라 창마다 하나씩 뜨는 홀더(`skein-hold`, `src/bin/skein-hold.rs`)가 쥔다.
-//!   키퍼는 홀더 소켓(`holders/<창 번호>.sock`, 규약 `hold_proto.rs`)에 붙어 글자를 받고 넣는다. 그래서 키퍼를 바꾸거나
-//!   키퍼가 죽어도 에이전트는 산다. 새 판 Skein이 키퍼를 보면 물러나라고 하고(`retire`), 옛 키퍼는 창마다 화면 사진과
-//!   "몇 번째 바이트까지 반영했나"를 `holders/<창 번호>.snap`에 남기고 끝난다. 새 키퍼는 켜질 때 살아 있는 홀더마다 붙어
+//! - 복구: 띄운 에이전트(자리 번호, 종류, 폴더, 실행 옵션, 대화 번호)를 `slots.json`에 적어 둔다. 키퍼가 새로 뜰 때
+//!   (맥을 다시 켰거나 키퍼가 죽었을 때) 남은 기록이 있으면 같은 자리 번호로 같은 대화를 이어서 띄운다.
+//!   셸 자리(탭 줄 + → 새 터미널)는 안에서 돌던 프로그램은 복구할 수 없어서, 같은 자리 번호로 마지막 폴더에 새 셸을 띄운다.
+//! - 홀더 (판 4, 2026-12-10): PTY는 키퍼가 아니라 자리마다 하나씩 뜨는 홀더(`skein-hold`, `src/bin/skein-hold.rs`)가 쥔다.
+//!   키퍼는 홀더 소켓(`holders/<자리 번호>.sock`, 규약 `hold_proto.rs`)에 붙어 글자를 받고 넣는다. 그래서 키퍼를 바꾸거나
+//!   키퍼가 죽어도 에이전트는 산다. 새 판 Skein이 키퍼를 보면 물러나라고 하고(`retire`), 옛 키퍼는 자리마다 화면 사진과
+//!   "몇 번째 바이트까지 반영했나"를 `holders/<자리 번호>.snap`에 남기고 끝난다. 새 키퍼는 켜질 때 살아 있는 홀더마다 붙어
 //!   (`adopt`) 사진을 불러오고 그 뒤의 꼬리만 받아 잇는다. 사진이 없으면(키퍼가 죽었다) 꼬리 1MB를 통째로 다시 읽고
-//!   창 크기를 한 번 흔들어 다시 그리게 한다. 붙어 있던 화면(`attach`)은 키퍼가 바뀌면 저절로 다시 붙는다.
+//!   자리 크기를 한 번 흔들어 다시 그리게 한다. 붙어 있던 화면(`attach`)은 키퍼가 바뀌면 저절로 다시 붙는다.
 //!   키퍼는 전처럼 Skein이 setsid로 바로 띄운다 (launchd로 띄우면 macOS 개인정보 보호가 키퍼를 Skein 소속으로 보지 않을 수 있다).
 //!   홀더는 키퍼의 자식이라 같은 소속이고, 키퍼가 먼저 끝나면 launchd(1번)가 부모를 맡는다.
 use std::collections::{HashMap, HashSet};
@@ -43,7 +43,7 @@ use serde_json::{json, Value};
 use crate::hold_proto as proto;
 
 /// 말하는 법이 바뀌면 올린다.
-/// 2: 같은 대화·같은 창 번호로 띄우기(`spawn`의 session·id), 되살리기 기록(panes.json)
+/// 2: 같은 대화·같은 자리 번호로 띄우기(`spawn`의 session·id), 복구 기록(slots.json)
 /// 3: 목록의 다른 에이전트, 직접 추가한 에이전트
 /// 4: PTY를 홀더가 쥔다. 판 4부터는 키퍼를 바꿔도 에이전트가 안 꺼져서, 판이 오르거나 실행 파일이 새것이면 바로 바꾼다.
 ///    판 3까지(PTY를 키퍼가 쥔다)는 안에 도는 에이전트가 없을 때만 새 판으로 바꾼다 (`ensure`).
@@ -52,9 +52,9 @@ pub const VERSION: u32 = 4;
 const HOLDERS: u32 = 4;
 /// 셸 화면에서 위로 넘어간 줄을 이만큼 기억한다 (다시 붙어도 올려 볼 수 있게). 한 줄 = 칸 수 × 32바이트.
 const SCROLLBACK: usize = 500;
-/// 화면이 바뀐 창의 상태를 이만큼마다 다시 매긴다 (일하는 동안 Claude는 계속 그려서 매번 매기면 낭비다)
+/// 화면이 바뀐 자리의 상태를 이만큼마다 다시 매긴다 (일하는 동안 Claude는 계속 그려서 매번 매기면 낭비다)
 const DETECT_EVERY: Duration = Duration::from_millis(250);
-/// 창도 없고 지켜보는 Skein도 없으면 이만큼 뒤에 스스로 끝난다
+/// 자리도 없고 지켜보는 Skein도 없으면 이만큼 뒤에 스스로 끝난다
 const IDLE_EXIT: Duration = Duration::from_secs(10 * 60);
 /// 틀 하나의 가장 큰 길이 (그보다 크면 말이 어긋난 것)
 const MAX_FRAME: usize = 16 << 20;
@@ -70,7 +70,7 @@ const RESIZE: u8 = 3;
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// 소켓과 기록을 둘 폴더 (앱 데이터 폴더). `main`이 창을 만들기 전에 정한다.
+/// 소켓과 기록을 둘 폴더 (앱 데이터 폴더). `main`이 자리를 만들기 전에 정한다.
 pub fn set_dir(dir: PathBuf) {
     let _ = DIR.set(dir);
 }
@@ -99,12 +99,12 @@ fn hold_sock(id: &str) -> PathBuf {
     holders_dir().join(format!("{id}.sock"))
 }
 
-/// 물러나는 키퍼가 남기는 그 창의 화면 사진 (`Snap`)
+/// 물러나는 키퍼가 남기는 그 자리의 화면 사진 (`Snap`)
 fn snap_file(id: &str) -> PathBuf {
     holders_dir().join(format!("{id}.snap"))
 }
 
-/// 짧은 해시 (FNV-1a 64). 홀더 실행 파일 복사본의 자리 이름에 쓴다.
+/// 짧은 해시 (FNV-1a 64). 홀더 실행 파일 복사본의 폴더 이름에 쓴다.
 fn fnv(bytes: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for b in bytes {
@@ -130,7 +130,7 @@ fn hold_bin() -> Result<PathBuf, String> {
         let dest = here.join("skein-hold");
         if std::fs::metadata(&dest).map(|m| m.len()).ok() != Some(bytes.len() as u64) {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::create_dir_all(&here).map_err(|e| format!("홀더 자리를 만들지 못했어요: {e}"))?;
+            std::fs::create_dir_all(&here).map_err(|e| format!("홀더 폴더를 만들지 못했어요: {e}"))?;
             let tmp = here.join(format!("skein-hold.{}.tmp", std::process::id()));
             std::fs::write(&tmp, &bytes).map_err(|e| format!("홀더를 복사하지 못했어요: {e}"))?;
             let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
@@ -162,22 +162,22 @@ fn my_build() -> u64 {
     *BUILD.get_or_init(|| std::env::current_exe().map(|p| built_at(&p)).unwrap_or(0))
 }
 
-/// 물러나는 중이다: 홀더 연결이 끊겨도 창이 끝난 것으로 치지 않는다
+/// 물러나는 중이다: 홀더 연결이 끊겨도 자리가 끝난 것으로 치지 않는다
 static RETIRING: AtomicBool = AtomicBool::new(false);
 
-/// 키퍼가 맡은 창 id인가 (`k3`). Skein 안의 셸 탭(`term:…`)이나 예전 herdr 창(`w1:p3`)이 아니다.
+/// 키퍼가 맡은 자리 id인가 (`k3`). Skein 안의 셸 탭(`term:…`)이나 예전 herdr 창(`w1:p3`)이 아니다.
 pub fn is_keep(id: &str) -> bool {
     id.strip_prefix('k').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-// ── 창 하나의 정보 (list의 답) ──
+// ── 자리 하나의 정보 (list의 답) ──
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Info {
     pub id: String,
     /// claude | codex | shell (띄운 것)
     pub kind: String,
-    /// 에이전트는 띄운 폴더, 셸(셸 창이나 에이전트가 끝나고 남은 셸)은 지금 셸이 있는 폴더 (`cd`를 따라간다)
+    /// 에이전트는 띄운 폴더, 셸(셸 자리나 에이전트가 끝나고 남은 셸)은 지금 셸이 있는 폴더 (`cd`를 따라간다)
     pub cwd: String,
     /// 프로그램이 정한 터미널 제목 (Claude는 대화 제목)
     pub title: String,
@@ -191,7 +191,7 @@ pub struct Info {
     pub session: Option<String>,
     /// working | blocked | done | idle | unknown (`detect.rs`)
     pub status: String,
-    /// 사람이 준 실행 옵션 (대화 번호·키퍼 설정은 뺀 것). 퇴근·되살리기 때 그대로 붙인다.
+    /// 사람이 준 실행 옵션 (대화 번호·키퍼 설정은 뺀 것). 퇴근·복구 때 그대로 붙인다.
     #[serde(default)]
     pub args: Vec<String>,
     /// 셸 앞에서 돌고 있는 프로그램 이름 (claude, npm, cargo …). 셸만 있으면 없음.
@@ -234,7 +234,7 @@ fn read_frame(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
 // ── 키퍼 쪽 ──
 
 /// 잠금을 쥔 스레드가 panic해도 잠금은 계속 쓴다 (`lock().unwrap()`이면 그 뒤 모든 요청이 panic해서
-/// 창 하나의 문제로 키퍼 전체가 답하지 않았다, 2026-12-09 시험)
+/// 자리 하나의 문제로 키퍼 전체가 답하지 않았다, 2026-12-09 시험)
 trait LockOk<T> {
     fn lock_ok(&self) -> MutexGuard<'_, T>;
 }
@@ -262,7 +262,7 @@ fn title_key(title: &str) -> String {
         .join(" ")
 }
 
-/// 창 크기 한도 (화면 해석기 메모리 = 줄 × 칸 × 셀. 65535×65535를 달라는 요청에 수십 GB를 잡으려 했다)
+/// 자리 크기 한도 (화면 해석기 메모리 = 줄 × 칸 × 셀. 65535×65535를 달라는 요청에 수십 GB를 잡으려 했다)
 const MAX_ROWS: u16 = 500;
 const MAX_COLS: u16 = 1000;
 
@@ -273,10 +273,10 @@ fn clamp_size(rows: u64, cols: u64) -> (u16, u16) {
 /// 붙은 화면 하나에 쌓아 둘 수 있는 조각 수 (조각은 64KB까지). 화면이 읽지 않아 넘치면 그 화면을 끊는다
 /// (다시 붙으면 지금 화면부터 받는다). 끝없이 쌓으면 키퍼 메모리가 초당 수 MB씩 늘었다.
 const CLIENT_QUEUE: usize = 512;
-/// 창에 넣을 것(사람이 친 것, 물음에 대한 답)을 쌓아 둘 수 있는 조각 수
+/// 자리에 넣을 것(사람이 친 것, 물음에 대한 답)을 쌓아 둘 수 있는 조각 수
 const INPUT_QUEUE: usize = 256;
 
-/// 해석기가 모르는 것 가운데 챙기는 것: 묻는 말에 답하기, 창 제목, 포커스 알림(1004)
+/// 해석기가 모르는 것 가운데 챙기는 것: 묻는 말에 답하기, 자리 제목, 포커스 알림(1004)
 #[derive(Default)]
 struct Answers {
     replies: Vec<u8>,
@@ -362,14 +362,14 @@ struct State {
     status: String,
     /// 마지막으로 상태를 매긴 뒤 화면이 바뀌었다
     dirty: bool,
-    /// 에이전트가 한 번이라도 앞에 떴다 (그 뒤 셸이 앞이면 에이전트가 끝난 것: 되살리지 않는다)
+    /// 에이전트가 한 번이라도 앞에 떴다 (그 뒤 셸이 앞이면 에이전트가 끝난 것: 복구하지 않는다)
     agent_seen: bool,
     /// 사람이 Enter로 일을 시켰다 (일하다 쉬면 끝남으로 친다). Codex는 켤 때도 잠깐 일하는 표시를 띄워서,
     /// 이것 없이 매기면 막 띄운 에이전트가 끝남이 됐다.
     asked: bool,
-    /// 마지막으로 창에서 글자가 나온 때 (규칙이 없는 에이전트는 이것으로만 일함·쉼을 본다)
+    /// 마지막으로 자리에서 글자가 나온 때 (규칙이 없는 에이전트는 이것으로만 일함·쉼을 본다)
     last_out: Instant,
-    /// 해석기에 넣은 바이트 수 (홀더의 자리와 같은 셈. 다시 붙거나 키퍼가 바뀌면 여기부터 받는다)
+    /// 해석기에 넣은 바이트 수 (홀더의 바이트 위치와 같은 셈. 다시 붙거나 키퍼가 바뀌면 여기부터 받는다)
     offset: u64,
     /// 여기까지는 물음에 답하지 않는다: 키퍼가 죽은 뒤 꼬리를 다시 읽을 때 (지난 키퍼가 이미 답했다)
     quiet_until: u64,
@@ -377,7 +377,7 @@ struct State {
     meta_sent: Vec<u8>,
 }
 
-/// 홀더에 맡겨 두는 창 정보. 키퍼가 죽거나 바뀐 뒤 새 키퍼가 이것으로 창을 다시 세운다 (`adopt`).
+/// 홀더에 맡겨 두는 자리 정보. 키퍼가 죽거나 바뀐 뒤 새 키퍼가 이것으로 자리를 다시 세운다 (`adopt`).
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 struct Meta {
     kind: String,
@@ -396,7 +396,7 @@ struct Meta {
     session: Option<String>,
 }
 
-/// 물러나는 키퍼가 남기는 화면 사진 (`holders/<창 번호>.snap`). `offset`까지 반영한 화면이라, 새 키퍼는 그 뒤만 받는다.
+/// 물러나는 키퍼가 남기는 화면 사진 (`holders/<자리 번호>.snap`). `offset`까지 반영한 화면이라, 새 키퍼는 그 뒤만 받는다.
 #[derive(Serialize, Deserialize)]
 struct Snap {
     offset: u64,
@@ -411,7 +411,7 @@ struct Snap {
     agent_seen: bool,
 }
 
-struct Pane {
+struct Slot {
     id: String,
     /// claude | codex | shell | 목록(`agents.rs`)의 다른 에이전트 | 직접 추가한 에이전트 (`custom-…`)
     kind: String,
@@ -429,21 +429,21 @@ struct Pane {
     pid: i32,
     /// 홀더와 이은 소켓 (쓰는 쪽). 읽는 쪽은 `pump`가 들고 있다. 다시 붙으면 바뀐다.
     link: Mutex<Option<UnixStream>>,
-    /// 창에 쓸 것은 이 줄로 보낸다 (쓰는 스레드 하나가 홀더에 보낸다). 홀더가 늦게 받아도
-    /// 글자를 읽는 쪽(pump)과 요청 스레드는 멈추지 않는다 (예전에는 둘 다 막혀서 창이 영원히 멈추고 끌 수도 없었다)
+    /// 자리에 쓸 것은 이 줄로 보낸다 (쓰는 스레드 하나가 홀더에 보낸다). 홀더가 늦게 받아도
+    /// 글자를 읽는 쪽(pump)과 요청 스레드는 멈추지 않는다 (예전에는 둘 다 막혀서 자리가 영원히 멈추고 끌 수도 없었다)
     writer: mpsc::SyncSender<Vec<u8>>,
     state: Mutex<State>,
 }
 
-impl Pane {
+impl Slot {
     /// 홀더에 틀 하나를 보낸다 (5초 안에 못 보내면 실패)
     fn send(&self, kind: u8, data: &[u8]) -> Result<(), String> {
         let mut link = self.link.lock_ok();
-        let s = link.as_mut().ok_or_else(|| format!("{} 창의 홀더와 끊겼어요", self.id))?;
-        proto::write_frame(s, kind, data).map_err(|e| format!("{} 창의 홀더에 보내지 못했어요: {e}", self.id))
+        let s = link.as_mut().ok_or_else(|| format!("{} 자리의 홀더와 끊겼어요", self.id))?;
+        proto::write_frame(s, kind, data).map_err(|e| format!("{} 자리의 홀더에 보내지 못했어요: {e}", self.id))
     }
 
-    /// 홀더에 맡겨 둘 창 정보
+    /// 홀더에 맡겨 둘 자리 정보
     fn meta(&self, st: &State) -> Vec<u8> {
         let m = Meta {
             kind: self.kind.clone(),
@@ -458,7 +458,7 @@ impl Pane {
         serde_json::to_vec(&m).unwrap_or_default()
     }
 
-    /// 맡겨 둔 창 정보가 바뀌었으면 (대화 번호) 홀더에 다시 맡긴다
+    /// 맡겨 둔 자리 정보가 바뀌었으면 (대화 번호) 홀더에 다시 맡긴다
     fn send_meta(&self) {
         let mut st = self.state.lock_ok();
         let meta = self.meta(&st);
@@ -500,7 +500,7 @@ impl Pane {
         cwd_of(self.pid).unwrap_or_else(|| self.cwd.clone())
     }
 
-    /// 되살릴 에이전트인가: 아직 뜨기 전이거나 앞에 떠 있다 (끝나고 셸만 남았으면 아니다)
+    /// 복구할 에이전트인가: 아직 뜨기 전이거나 앞에 떠 있다 (끝나고 셸만 남았으면 아니다)
     fn agent_alive(&self, st: &State) -> bool {
         self.kind != "shell" && (!st.agent_seen || (st.front > 0 && st.front != self.pid))
     }
@@ -539,7 +539,7 @@ impl Pane {
         changed
     }
 
-    /// 화면(사람)이 친 것을 창에 넣는다. Enter면 일을 시킨 것으로 친다.
+    /// 화면(사람)이 친 것을 자리에 넣는다. Enter면 일을 시킨 것으로 친다.
     fn input(&self, data: &[u8]) -> Result<(), String> {
         if data.contains(&b'\r') {
             self.state.lock_ok().asked = true;
@@ -554,7 +554,7 @@ impl Pane {
                     data = back;
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                Err(_) => return Err(format!("{} 창이 입력을 받지 않아요", self.id)),
+                Err(_) => return Err(format!("{} 자리가 입력을 받지 않아요", self.id)),
             }
         }
     }
@@ -572,7 +572,7 @@ impl Pane {
     }
 
     /// 홀더에서 온 글자 (`at`번째 바이트부터): 해석기에 먹이고, 물음에 답하고, 붙은 화면들에 흘린다.
-    /// 다시 붙어서 이미 넣은 자리가 또 오면 그 부분은 건너뛴다.
+    /// 다시 붙어서 이미 넣은 부분이 또 오면 그 부분은 건너뛴다.
     fn output(&self, at: u64, bytes: &[u8]) {
         let (replies, titled) = {
             let mut st = self.state.lock_ok();
@@ -581,14 +581,14 @@ impl Pane {
                 return;
             }
             if at > st.offset {
-                eprintln!("{} 창에서 글자 {}바이트를 놓쳤어요 (홀더 꼬리보다 늦게 붙었다)", self.id, at - st.offset);
+                eprintln!("{} 자리에서 글자 {}바이트를 놓쳤어요 (홀더 꼬리보다 늦게 붙었다)", self.id, at - st.offset);
             }
             let chunk = &bytes[st.offset.saturating_sub(at) as usize..];
             st.offset = end;
-            // 해석기(vt100)가 panic하면 그 창의 해석기만 새로 만든다 (화면은 비지만 창과 프로그램은 산다)
+            // 해석기(vt100)가 panic하면 그 자리의 해석기만 새로 만든다 (화면은 비지만 자리와 프로그램은 산다)
             let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| st.vt.process(chunk)));
             if parsed.is_err() {
-                eprintln!("{} 창의 화면을 읽다 멈춰서 화면 해석기를 새로 만들어요", self.id);
+                eprintln!("{} 자리의 화면을 읽다 멈춰서 화면 해석기를 새로 만들어요", self.id);
                 let (rows, cols) = st.vt.screen().size();
                 let dark = st.vt.callbacks().dark;
                 st.vt = vt100::Parser::new_with_callbacks(rows, cols, SCROLLBACK, Answers { dark, ..Default::default() });
@@ -603,7 +603,7 @@ impl Pane {
             st.clients.retain(|(_, tx)| match tx.try_send((OUTPUT, chunk.to_vec())) {
                 Ok(()) => true,
                 Err(mpsc::TrySendError::Full(_)) => {
-                    eprintln!("{id} 창을 읽지 않는 화면을 끊었어요");
+                    eprintln!("{id} 자리를 읽지 않는 화면을 끊었어요");
                     false
                 }
                 Err(_) => false,
@@ -634,8 +634,8 @@ impl Pane {
         if moved {
             keep().changed();
         }
-        // 되살리기 기록은 에이전트가 뜨거나 나갈 때만 고친다 (셸에서 명령을 칠 때마다 다시 쓰지 않는다).
-        // 나간 것은 늦게 적는다: 로그아웃처럼 에이전트가 키퍼보다 먼저 꺼지면 "떠 있었다"는 기록이 남아야 되살린다.
+        // 복구 기록은 에이전트가 뜨거나 나갈 때만 고친다 (셸에서 명령을 칠 때마다 다시 쓰지 않는다).
+        // 나간 것은 늦게 적는다: 로그아웃처럼 에이전트가 키퍼보다 먼저 꺼지면 "떠 있었다"는 기록이 남아야 복구한다.
         if alive && !was_alive {
             record();
         } else if was_alive && !alive {
@@ -643,7 +643,7 @@ impl Pane {
         }
     }
 
-    /// 홀더와 끊겼을 때: 홀더가 살아 있으면 다시 붙어서 넣은 자리부터 받는다 (홀더는 못 따라오는 키퍼를 끊는다)
+    /// 홀더와 끊겼을 때: 홀더가 살아 있으면 다시 붙어서 넣은 위치부터 받는다 (홀더는 못 따라오는 키퍼를 끊는다)
     fn relink(&self) -> Option<UnixStream> {
         for _ in 0..3 {
             if let Ok((stream, hello)) = dial(&hold_sock(&self.id)) {
@@ -655,7 +655,7 @@ impl Pane {
                 let offset = self.state.lock_ok().offset;
                 proto::write_frame(&mut w, proto::SUB, &offset.to_be_bytes()).ok()?;
                 *self.link.lock_ok() = Some(w);
-                eprintln!("{} 창의 홀더에 다시 붙었어요", self.id);
+                eprintln!("{} 자리의 홀더에 다시 붙었어요", self.id);
                 return Some(stream);
             }
             std::thread::sleep(Duration::from_millis(200));
@@ -748,14 +748,14 @@ fn restore(vt: &mut vt100::Parser<Answers>) -> Vec<u8> {
 
 #[derive(Default)]
 struct Keep {
-    panes: Mutex<Vec<Arc<Pane>>>,
-    /// 띄우는 중인 창 번호 (확인과 넣기 사이에 같은 번호로 둘이 뜨지 않게)
+    slots: Mutex<Vec<Arc<Slot>>>,
+    /// 띄우는 중인 자리 번호 (확인과 넣기 사이에 같은 번호로 둘이 뜨지 않게)
     reserved: Mutex<HashSet<String>>,
-    next_pane: Mutex<u32>,
+    next_slot: Mutex<u32>,
     next_client: Mutex<u64>,
     /// 지켜보는 연결 (번호, 알릴 곳). 연결이 끊기면 그 연결의 스레드가 뺀다.
     watchers: Mutex<Vec<(u64, mpsc::SyncSender<()>)>>,
-    /// 마지막으로 창이 있거나 누가 지켜보던 때
+    /// 마지막으로 자리가 있거나 누가 지켜보던 때
     busy_at: Mutex<Option<Instant>>,
 }
 
@@ -765,8 +765,8 @@ fn keep() -> &'static Keep {
 }
 
 impl Keep {
-    fn find(&self, id: &str) -> Result<Arc<Pane>, String> {
-        self.panes.lock_ok().iter().find(|p| p.id == id).cloned().ok_or_else(|| format!("{id} 창이 없어요"))
+    fn find(&self, id: &str) -> Result<Arc<Slot>, String> {
+        self.slots.lock_ok().iter().find(|p| p.id == id).cloned().ok_or_else(|| format!("{id} 자리가 없어요"))
     }
 
     fn changed(&self) {
@@ -830,7 +830,7 @@ fn base_args(args: &[String]) -> Vec<String> {
     out
 }
 
-/// 되살리기 기록 하나 (`panes.json`)
+/// 복구 기록 하나 (`slots.json`)
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct Record {
     id: String,
@@ -840,13 +840,13 @@ struct Record {
     #[serde(default)]
     args: Vec<String>,
     session: Option<String>,
-    /// 에이전트가 떠 있었다 (끝나고 셸만 남은 창은 되살리지 않는다)
+    /// 에이전트가 떠 있었다 (끝나고 셸만 남은 자리는 복구하지 않는다)
     #[serde(default)]
     agent: bool,
-    /// 셸 창이다 (같은 번호로 마지막 폴더에 새 셸을 띄운다)
+    /// 셸 자리다 (같은 번호로 마지막 폴더에 새 셸을 띄운다)
     #[serde(default)]
     shell: bool,
-    /// 직접 추가한 에이전트 (`Pane`의 같은 이름)
+    /// 직접 추가한 에이전트 (`Slot`의 같은 이름)
     #[serde(default)]
     command: Option<String>,
     #[serde(default)]
@@ -856,16 +856,16 @@ struct Record {
 }
 
 impl Record {
-    /// 새 키퍼가 다시 띄울 창인가. Claude·Codex는 같은 대화로 잇는다 (대화 번호를 모르면 되살리지 않는다).
-    /// 다른 에이전트는 대화 번호를 몰라서 같은 폴더에 새로 띄운다 (그 에이전트의 이어 하기로 지난 대화를 고를 수 있다). 셸 창은 늘.
-    /// 판 2 키퍼의 기록에는 `shell`이 없어서 종류로도 본다 (2026-12-10 판 4로 옮길 때 셸 창 3개가 안 돌아왔다).
+    /// 새 키퍼가 다시 띄울 자리인가. Claude·Codex는 같은 대화로 잇는다 (대화 번호를 모르면 복구하지 않는다).
+    /// 다른 에이전트는 대화 번호를 몰라서 같은 폴더에 새로 띄운다 (그 에이전트의 이어 하기로 지난 대화를 고를 수 있다). 셸 자리는 늘.
+    /// 판 2 키퍼의 기록에는 `shell`이 없어서 종류로도 본다 (2026-12-10 판 4로 옮길 때 셸 자리 3개가 안 돌아왔다).
     fn wanted(&self) -> bool {
         self.shell || self.kind == "shell" || (self.agent && (self.session.is_some() || !matches!(self.kind.as_str(), "claude" | "codex" | "shell")))
     }
 }
 
 impl Record {
-    /// 이 기록대로 같은 창 번호로 다시 띄우는 요청 (되살리기)
+    /// 이 기록대로 같은 자리 번호로 다시 띄우는 요청 (복구)
     fn into_req(self) -> SpawnReq {
         SpawnReq {
             kind: self.kind,
@@ -883,8 +883,8 @@ impl Record {
     }
 }
 
-/// 창 하나의 되살리기 기록
-fn pane_record(p: &Pane, st: &State) -> Record {
+/// 자리 하나의 복구 기록
+fn slot_record(p: &Slot, st: &State) -> Record {
     Record {
         id: p.id.clone(),
         kind: p.kind.clone(),
@@ -900,50 +900,56 @@ fn pane_record(p: &Pane, st: &State) -> Record {
 }
 
 fn records_file() -> PathBuf {
+    dir().join("slots.json")
+}
+
+/// 2026-12-10 이름을 바꾸기 전의 기록 파일. 새 파일이 없을 때만 읽고, 새 파일을 쓰면 지운다.
+fn old_records_file() -> PathBuf {
     dir().join("panes.json")
 }
 
-/// 지금 창들을 `panes.json`에 적는다 (창이 생기거나 끝나거나, 에이전트가 뜨거나 나가거나, 대화 번호가 바뀔 때).
-/// 바뀐 창 정보(대화 번호)는 홀더에도 다시 맡긴다.
+/// 지금 자리들을 `slots.json`에 적는다 (자리가 생기거나 끝나거나, 에이전트가 뜨거나 나가거나, 대화 번호가 바뀔 때).
+/// 바뀐 자리 정보(대화 번호)는 홀더에도 다시 맡긴다.
 fn record() {
     if RETIRING.load(Ordering::SeqCst) {
         return;
     }
-    let panes: Vec<Arc<Pane>> = keep().panes.lock_ok().clone();
-    for p in &panes {
+    let slots: Vec<Arc<Slot>> = keep().slots.lock_ok().clone();
+    for p in &slots {
         p.send_meta();
     }
-    let list: Vec<Record> = panes.iter().map(|p| pane_record(p, &p.state.lock_ok())).collect();
+    let list: Vec<Record> = slots.iter().map(|p| slot_record(p, &p.state.lock_ok())).collect();
     let Ok(text) = serde_json::to_string_pretty(&list) else { return };
     // 반쯤 쓴 파일이 남지 않게 옆에 쓰고 바꿔 끼운다
-    let tmp = dir().join("panes.json.tmp");
-    if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, records_file());
+    let tmp = dir().join("slots.json.tmp");
+    if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, records_file()).is_ok() {
+        let _ = std::fs::remove_file(old_records_file());
     }
 }
 
-/// 되살리기 기록을 읽는다. 하나가 망가져도 나머지는 살린다 (예전에는 하나 때문에 다 버리고, 다음 기록이 그 파일을 덮었다).
-/// `keep`이면 통째로 못 읽은 파일을 옆에 `panes.json.bad`로 남긴다.
+/// 복구 기록을 읽는다. 하나가 망가져도 나머지는 살린다 (예전에는 하나 때문에 다 버리고, 다음 기록이 그 파일을 덮었다).
+/// `keep`이면 통째로 못 읽은 파일을 옆에 `slots.json.bad`로 남긴다.
 fn read_records(keep_bad: bool) -> Option<Vec<Record>> {
-    let text = std::fs::read_to_string(records_file()).ok()?;
+    let file = if records_file().exists() { records_file() } else { old_records_file() };
+    let text = std::fs::read_to_string(&file).ok()?;
     match serde_json::from_str::<Vec<Value>>(&text) {
         Ok(list) => Some(
             list.into_iter()
-                .filter_map(|v| serde_json::from_value::<Record>(v).map_err(|e| eprintln!("되살리기 기록 하나를 못 읽었어요: {e}")).ok())
+                .filter_map(|v| serde_json::from_value::<Record>(v).map_err(|e| eprintln!("복구 기록 하나를 못 읽었어요: {e}")).ok())
                 .collect(),
         ),
         Err(e) => {
             if keep_bad {
-                eprintln!("되살리기 기록을 못 읽어서 panes.json.bad로 남겨요: {e}");
-                let _ = std::fs::copy(records_file(), dir().join("panes.json.bad"));
+                eprintln!("복구 기록을 못 읽어서 slots.json.bad로 남겨요: {e}");
+                let _ = std::fs::copy(&file, dir().join("slots.json.bad"));
             }
             None
         }
     }
 }
 
-/// 키퍼가 새로 떴을 때: 지난 키퍼가 남긴 기록에서 떠 있던 에이전트를 같은 창 번호, 같은 대화로 다시 띄운다.
-/// 홀더가 살아 있던 창(`held`, 이어 받은 창)은 빼고 (맥을 다시 켰거나 판 3 키퍼에서 왔을 때만 되살릴 게 있다).
+/// 키퍼가 새로 떴을 때: 지난 키퍼가 남긴 기록에서 떠 있던 에이전트를 같은 자리 번호, 같은 대화로 다시 띄운다.
+/// 홀더가 살아 있던 자리(`held`, 이어 받은 자리)는 빼고 (맥을 다시 켰거나 판 3 키퍼에서 왔을 때만 복구할 게 있다).
 fn revive(records: Option<Vec<Record>>, held: &HashSet<String>) {
     let Some(list) = records else {
         if !held.is_empty() {
@@ -951,10 +957,10 @@ fn revive(records: Option<Vec<Record>>, held: &HashSet<String>) {
         }
         return;
     };
-    // 새 창 번호는 지난 번호 다음부터 (열려 있던 탭이 다른 에이전트를 가리키지 않게)
-    let top = list.iter().filter_map(|r| pane_number(&r.id)).max().unwrap_or(0);
+    // 새 자리 번호는 지난 번호 다음부터 (열려 있던 탭이 다른 에이전트를 가리키지 않게)
+    let top = list.iter().filter_map(|r| slot_number(&r.id)).max().unwrap_or(0);
     {
-        let mut n = keep().next_pane.lock_ok();
+        let mut n = keep().next_slot.lock_ok();
         *n = (*n).max(top);
     }
     let mut back = 0;
@@ -963,22 +969,22 @@ fn revive(records: Option<Vec<Record>>, held: &HashSet<String>) {
             continue;
         }
         let id = r.id.clone();
-        match spawn_pane(r.into_req()) {
+        match spawn_slot(r.into_req()) {
             Ok(_) => back += 1,
-            Err(e) => eprintln!("{id} 창을 되살리지 못했어요: {e}"),
+            Err(e) => eprintln!("{id} 자리를 복구하지 못했어요: {e}"),
         }
     }
     if back > 0 {
-        eprintln!("지난 키퍼의 에이전트 {back}개를 되살렸어요");
+        eprintln!("지난 키퍼의 에이전트 {back}개를 복구했어요");
     }
     record();
 }
 
-impl Pane {
-    /// Codex 대화 번호: 이 창 폴더에서 이 창을 띄운 뒤 생긴 대화 기록(`~/.codex/sessions/년/월/일/rollout-*.jsonl`) 가운데
-    /// 다른 창이 쓰지 않는 것, 가장 최근에 쓴 것. 기록 첫 줄(session_meta)에 대화 번호와 폴더가 있다.
-    fn find_codex_session(&self, panes: &[Arc<Pane>]) {
-        let taken: Vec<String> = panes
+impl Slot {
+    /// Codex 대화 번호: 이 자리 폴더에서 이 자리를 띄운 뒤 생긴 대화 기록(`~/.codex/sessions/년/월/일/rollout-*.jsonl`) 가운데
+    /// 다른 자리가 쓰지 않는 것, 가장 최근에 쓴 것. 기록 첫 줄(session_meta)에 대화 번호와 폴더가 있다.
+    fn find_codex_session(&self, slots: &[Arc<Slot>]) {
+        let taken: Vec<String> = slots
             .iter()
             .filter(|p| p.id != self.id)
             .filter_map(|p| p.state.lock_ok().session.clone())
@@ -1039,13 +1045,13 @@ fn codex_session(cwd: &str, since: u64, taken: &[String]) -> Option<String> {
     best.map(|(_, id)| id)
 }
 
-/// 셸 창의 지금 폴더가 지난번과 다르면 되살리기 기록을 고치고 지켜보는 쪽에 알린다 (`dirs`: 창 번호 → 지난번 폴더)
+/// 셸 자리의 지금 폴더가 지난번과 다르면 복구 기록을 고치고 지켜보는 쪽에 알린다 (`dirs`: 자리 번호 → 지난번 폴더)
 fn follow_dirs(dirs: &mut HashMap<String, String>) {
-    let shells: Vec<Arc<Pane>> = keep().panes.lock_ok().iter().filter(|p| p.kind == "shell").cloned().collect();
+    let shells: Vec<Arc<Slot>> = keep().slots.lock_ok().iter().filter(|p| p.kind == "shell").cloned().collect();
     let mut moved = false;
     for p in &shells {
         let now = p.shell_cwd();
-        // 처음 보는 창은 띄운 폴더와 견준다 (뜨자마자 `cd`한 것도 기록되게)
+        // 처음 보는 자리는 띄운 폴더와 견준다 (뜨자마자 `cd`한 것도 기록되게)
         let before = dirs.get(&p.id).unwrap_or(&p.cwd);
         if *before != now {
             moved = true;
@@ -1122,7 +1128,7 @@ struct SpawnReq {
     cwd: String,
     #[serde(default)]
     args: Vec<String>,
-    /// 직접 추가한 에이전트의 명령 (`Pane.command`)
+    /// 직접 추가한 에이전트의 명령 (`Slot.command`)
     #[serde(default)]
     command: Option<String>,
     #[serde(default)]
@@ -1132,19 +1138,19 @@ struct SpawnReq {
     /// 이 대화를 이어서 연다 (Claude `--resume`, Codex `resume`)
     #[serde(default)]
     session: Option<String>,
-    /// 이 창 번호로 (깨우기·되살리기: 열려 있던 탭이 그대로 이어지게). 비어 있어야 한다.
+    /// 이 자리 번호로 (깨우기·복구: 열려 있던 탭이 그대로 이어지게). 비어 있어야 한다.
     #[serde(default)]
     id: Option<String>,
     #[serde(default = "default_rows")]
     rows: u16,
     #[serde(default = "default_cols")]
     cols: u16,
-    /// 되살리기: 폴더가 없어졌으면 집 폴더에서 띄운다 (요청으로 오는 것은 폴더가 없으면 거절)
+    /// 복구: 폴더가 없어졌으면 집 폴더에서 띄운다 (요청으로 오는 것은 폴더가 없으면 거절)
     #[serde(skip)]
     revive: bool,
 }
 
-/// 창 번호를 잡는다: 이미 있거나 다른 요청이 띄우는 중이면 거절. 다 띄우면(또는 실패하면) `Reserved`가 놓는다.
+/// 자리 번호를 잡는다: 이미 있거나 다른 요청이 띄우는 중이면 거절. 다 띄우면(또는 실패하면) `Reserved`가 놓는다.
 struct Reserved(String);
 
 impl Drop for Reserved {
@@ -1155,24 +1161,24 @@ impl Drop for Reserved {
 
 fn reserve(want: Option<&str>) -> Result<Reserved, String> {
     let k = keep();
-    // 창 목록 → 잡아 둔 번호 순서로만 잠근다
-    let panes = k.panes.lock_ok();
+    // 자리 목록 → 잡아 둔 번호 순서로만 잠근다
+    let slots = k.slots.lock_ok();
     let mut reserved = k.reserved.lock_ok();
-    let taken = |id: &str| panes.iter().any(|p| p.id == id) || reserved.contains(id);
+    let taken = |id: &str| slots.iter().any(|p| p.id == id) || reserved.contains(id);
     let id = match want {
         Some(want) => {
-            let Some(n) = pane_number(want) else { return Err(format!("창 번호가 이상해요: {want}")) };
+            let Some(n) = slot_number(want) else { return Err(format!("자리 번호가 이상해요: {want}")) };
             if taken(want) {
-                return Err(format!("{want} 창이 이미 있어요"));
+                return Err(format!("{want} 자리가 이미 있어요"));
             }
-            let mut next = k.next_pane.lock_ok();
+            let mut next = k.next_slot.lock_ok();
             *next = (*next).max(n);
             want.to_string()
         }
         None => {
-            let mut next = k.next_pane.lock_ok();
+            let mut next = k.next_slot.lock_ok();
             loop {
-                *next = next.checked_add(1).ok_or("창 번호를 다 썼어요")?;
+                *next = next.checked_add(1).ok_or("자리 번호를 다 썼어요")?;
                 let id = format!("k{next}");
                 if !taken(&id) {
                     break id;
@@ -1184,8 +1190,8 @@ fn reserve(want: Option<&str>) -> Result<Reserved, String> {
     Ok(Reserved(id))
 }
 
-/// 창 번호의 숫자: `k` + 0으로 시작하지 않는 숫자, 10억 아래 (k050과 k50이 같이 있거나, 번호가 넘쳐 새 창을 못 띄우지 않게)
-fn pane_number(id: &str) -> Option<u32> {
+/// 자리 번호의 숫자: `k` + 0으로 시작하지 않는 숫자, 10억 아래 (k050과 k50이 같이 있거나, 번호가 넘쳐 새 자리를 못 띄우지 않게)
+fn slot_number(id: &str) -> Option<u32> {
     id.strip_prefix('k').and_then(|n| n.parse::<u32>().ok()).filter(|n| *n < 1_000_000_000 && id == format!("k{n}"))
 }
 
@@ -1202,7 +1208,7 @@ fn default_cols() -> u16 {
     120
 }
 
-fn spawn_pane(req: SpawnReq) -> Result<Arc<Pane>, String> {
+fn spawn_slot(req: SpawnReq) -> Result<Arc<Slot>, String> {
     let k = keep();
     // 대화 번호·키퍼 설정을 빼는 건 Claude·Codex만 (다른 에이전트의 `-r` 같은 옵션은 뜻이 다르다)
     let base = if matches!(req.kind.as_str(), "claude" | "codex") { base_args(&req.args) } else { req.args.clone() };
@@ -1233,7 +1239,7 @@ fn spawn_pane(req: SpawnReq) -> Result<Arc<Pane>, String> {
     let (rows, cols) = clamp_size(req.rows as u64, req.cols as u64);
     let shell = std::env::var("SHELL").ok().filter(|s| s.starts_with('/')).unwrap_or_else(|| "/bin/zsh".into());
     let mut session = req.session.clone();
-    // 창의 셸에 줄 인자 (홀더가 이대로 띄운다)
+    // 자리의 셸에 줄 인자 (홀더가 이대로 띄운다)
     let mut line_args: Vec<String> = Vec::new();
     match req.kind.as_str() {
         "shell" => {
@@ -1273,7 +1279,7 @@ fn spawn_pane(req: SpawnReq) -> Result<Arc<Pane>, String> {
     let hold = start_holder(&id, &cwd, rows, cols, &program)?;
     let (stream, hello) = hold;
     let custom = !matches!(req.kind.as_str(), "shell" | "claude" | "codex") && crate::agents::find(&req.kind).is_none();
-    let pane = new_pane(
+    let slot = new_slot(
         id,
         Meta {
             kind: req.kind,
@@ -1289,23 +1295,23 @@ fn spawn_pane(req: SpawnReq) -> Result<Arc<Pane>, String> {
         &stream,
     )?;
     {
-        let mut st = pane.state.lock_ok();
+        let mut st = slot.state.lock_ok();
         st.agent_seen = false;
-        let meta = pane.meta(&st);
-        pane.send(proto::META, &meta)?;
+        let meta = slot.meta(&st);
+        slot.send(proto::META, &meta)?;
         st.meta_sent = meta;
     }
-    pane.send(proto::SUB, &0u64.to_be_bytes())?;
-    k.panes.lock_ok().push(pane.clone());
+    slot.send(proto::SUB, &0u64.to_be_bytes())?;
+    k.slots.lock_ok().push(slot.clone());
     drop(held);
-    let p = pane.clone();
+    let p = slot.clone();
     std::thread::spawn(move || pump(p, stream));
     k.changed();
     record();
-    Ok(pane)
+    Ok(slot)
 }
 
-/// 창 하나의 홀더를 띄우고 붙는다. 홀더가 셸을 띄우고 PTY를 쥔다. 셸의 환경 변수는 홀더가 받은 그대로다.
+/// 자리 하나의 홀더를 띄우고 붙는다. 홀더가 셸을 띄우고 PTY를 쥔다. 셸의 환경 변수는 홀더가 받은 그대로다.
 fn start_holder(id: &str, cwd: &str, rows: u16, cols: u16, program: &[String]) -> Result<(UnixStream, proto::Hello), String> {
     let path = hold_sock(id);
     std::fs::create_dir_all(holders_dir()).map_err(|e| format!("홀더 폴더를 만들지 못했어요: {e}"))?;
@@ -1349,8 +1355,8 @@ fn start_holder(id: &str, cwd: &str, rows: u16, cols: u16, program: &[String]) -
     Ok(linked)
 }
 
-/// 홀더에 붙은 창 하나를 만든다 (아직 목록에 넣지 않는다)
-fn new_pane(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> Result<Arc<Pane>, String> {
+/// 홀더에 붙은 자리 하나를 만든다 (아직 목록에 넣지 않는다)
+fn new_slot(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> Result<Arc<Slot>, String> {
     let (rows, cols) = clamp_size(hello.rows as u64, hello.cols as u64);
     let vt = vt100::Parser::new_with_callbacks(
         NonZeroU16::new(rows).unwrap(),
@@ -1361,7 +1367,7 @@ fn new_pane(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> R
     let link = stream.try_clone().map_err(|e| e.to_string())?;
     let _ = link.set_write_timeout(Some(Duration::from_secs(5)));
     let (writer, inbox) = mpsc::sync_channel::<Vec<u8>>(INPUT_QUEUE);
-    let pane = Arc::new(Pane {
+    let slot = Arc::new(Slot {
         id,
         kind: m.kind,
         command: m.command,
@@ -1388,30 +1394,30 @@ fn new_pane(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> R
             meta_sent: hello.meta.clone(),
         }),
     });
-    // 창에 쓰는 스레드: 홀더에 INPUT으로 보낸다. 창이 없어지면(마지막 Arc가 사라지면) 줄이 닫혀 끝난다.
-    let weak: Weak<Pane> = Arc::downgrade(&pane);
+    // 자리에 쓰는 스레드: 홀더에 INPUT으로 보낸다. 자리가 없어지면(마지막 Arc가 사라지면) 줄이 닫혀 끝난다.
+    let weak: Weak<Slot> = Arc::downgrade(&slot);
     std::thread::spawn(move || {
         while let Ok(data) = inbox.recv() {
             let Some(p) = weak.upgrade() else { break };
             let _ = p.send(proto::INPUT, &data);
         }
     });
-    Ok(pane)
+    Ok(slot)
 }
 
-/// 홀더에서 오는 틀을 받는다. 셸이 끝나면(EXIT) 창을 치운다. 홀더가 사라졌으면(죽었다) 창을 치우고,
-/// 에이전트가 떠 있던 창이면 같은 번호·같은 대화로 다시 띄운다.
-fn pump(pane: Arc<Pane>, mut reader: UnixStream) {
+/// 홀더에서 오는 틀을 받는다. 셸이 끝나면(EXIT) 자리를 치운다. 홀더가 사라졌으면(죽었다) 자리를 치우고,
+/// 에이전트가 떠 있던 자리면 같은 번호·같은 대화로 다시 띄운다.
+fn pump(slot: Arc<Slot>, mut reader: UnixStream) {
     let mut exited = false;
     loop {
         let (kind, data) = match proto::read_frame(&mut reader) {
             Ok(f) => f,
             Err(_) => {
-                // 물러나는 키퍼는 창을 그대로 둔다 (새 키퍼가 이어 받는다)
+                // 물러나는 키퍼는 자리를 그대로 둔다 (새 키퍼가 이어 받는다)
                 if RETIRING.load(Ordering::SeqCst) {
                     return;
                 }
-                match pane.relink() {
+                match slot.relink() {
                     Some(r) => {
                         reader = r;
                         continue;
@@ -1426,12 +1432,12 @@ fn pump(pane: Arc<Pane>, mut reader: UnixStream) {
         match kind {
             proto::OUTPUT => {
                 if let Some((at, bytes)) = proto::split_output(&data) {
-                    pane.output(at, bytes);
+                    slot.output(at, bytes);
                 }
             }
             proto::FRONT => {
                 if let Some(front) = proto::int(&data) {
-                    pane.front_moved(front);
+                    slot.front_moved(front);
                 }
             }
             proto::EXIT => {
@@ -1441,20 +1447,20 @@ fn pump(pane: Arc<Pane>, mut reader: UnixStream) {
             _ => {}
         }
     }
-    // 홀더가 끝났다고 알리지 않고 사라졌으면(죽었다) 맥을 다시 켰을 때처럼 되살린다 (`Record::wanted`: 에이전트는 같은 대화,
+    // 홀더가 끝났다고 알리지 않고 사라졌으면(죽었다) 맥을 다시 켰을 때처럼 복구한다 (`Record::wanted`: 에이전트는 같은 대화,
     // 셸 자리는 늘). 셸은 홀더와 함께 SIGHUP으로 끝났을 수 있어서, 폴더는 지켜보다(`follow_dirs`) 적어 둔 마지막 폴더로 한다.
-    let recorded_cwd = if exited || pane.kind != "shell" {
+    let recorded_cwd = if exited || slot.kind != "shell" {
         None
     } else {
-        read_records(false).and_then(|list| list.into_iter().find(|r| r.id == pane.id)).map(|r| r.cwd)
+        read_records(false).and_then(|list| list.into_iter().find(|r| r.id == slot.id)).map(|r| r.cwd)
     };
     let k = keep();
-    k.panes.lock_ok().retain(|p| p.id != pane.id);
-    *pane.link.lock_ok() = None;
+    k.slots.lock_ok().retain(|p| p.id != slot.id);
+    *slot.link.lock_ok() = None;
     let (revive, clients) = {
-        let mut st = pane.state.lock_ok();
-        let revive = (!exited).then(|| pane_record(&pane, &st)).map(|mut r| {
-            if let Some(cwd) = recorded_cwd.filter(|_| cwd_of(pane.pid).is_none()) {
+        let mut st = slot.state.lock_ok();
+        let revive = (!exited).then(|| slot_record(&slot, &st)).map(|mut r| {
+            if let Some(cwd) = recorded_cwd.filter(|_| cwd_of(slot.pid).is_none()) {
                 r.cwd = cwd;
             }
             r
@@ -1465,17 +1471,17 @@ fn pump(pane: Arc<Pane>, mut reader: UnixStream) {
         let _ = tx.try_send((EXIT, Vec::new()));
     }
     k.changed();
-    let _ = std::fs::remove_file(snap_file(&pane.id));
+    let _ = std::fs::remove_file(snap_file(&slot.id));
     // 홀더가 정말 사라졌을 때만 다시 띄운다: 셸이 아직 살아 있으면 홀더도 살아 있을 수 있다 (같은 번호 홀더가 둘이 되지 않게).
     // 홀더가 죽으면 PTY가 닫혀 셸이 SIGHUP을 받고 곧 끝난다.
-    let gone = wait_gone(pane.pid, 2);
+    let gone = wait_gone(slot.pid, 2);
     if !gone {
-        eprintln!("{} 창의 홀더에 붙지 못했는데 셸({})은 살아 있어서 그대로 둬요", pane.id, pane.pid);
+        eprintln!("{} 자리의 홀더에 붙지 못했는데 셸({})은 살아 있어서 그대로 둬요", slot.id, slot.pid);
     }
     if let Some(r) = revive.filter(|r| gone && r.wanted()) {
-        eprintln!("{} 창의 홀더가 사라져서 같은 번호로 다시 띄워요", r.id);
+        eprintln!("{} 자리의 홀더가 사라져서 같은 번호로 다시 띄워요", r.id);
         let _ = std::fs::remove_file(hold_sock(&r.id));
-        if let Err(e) = spawn_pane(r.into_req()) {
+        if let Err(e) = spawn_slot(r.into_req()) {
             eprintln!("다시 띄우지 못했어요: {e}");
         }
     }
@@ -1494,26 +1500,26 @@ fn record_soon() {
     }
 }
 
-/// 창을 닫는다: 홀더가 앞 그룹과 셸에 HUP, 남은 것에 TERM·KILL을 보낸다. 홀더와 끊겼으면 셸 그룹에 바로 HUP.
-fn kill_pane(pane: &Arc<Pane>) {
-    if pane.send(proto::KILL, &[]).is_err() {
+/// 자리를 닫는다: 홀더가 앞 그룹과 셸에 HUP, 남은 것에 TERM·KILL을 보낸다. 홀더와 끊겼으면 셸 그룹에 바로 HUP.
+fn kill_slot(slot: &Arc<Slot>) {
+    if slot.send(proto::KILL, &[]).is_err() {
         unsafe {
-            libc::killpg(pane.pid, libc::SIGHUP);
-            libc::killpg(pane.pid, libc::SIGCONT);
+            libc::killpg(slot.pid, libc::SIGHUP);
+            libc::killpg(slot.pid, libc::SIGCONT);
         }
     }
 }
 
-/// 붙기: 지금 화면을 보내고, 그 뒤로는 나오는 글자를 흘린다. 화면이 보낸 키는 창에 넣는다.
-fn serve_attach(mut reader: BufReader<UnixStream>, pane: Arc<Pane>, rows: u16, cols: u16, dark: bool) {
+/// 붙기: 지금 화면을 보내고, 그 뒤로는 나오는 글자를 흘린다. 화면이 보낸 키는 자리에 넣는다.
+fn serve_attach(mut reader: BufReader<UnixStream>, slot: Arc<Slot>, rows: u16, cols: u16, dark: bool) {
     let Ok(mut writer) = reader.get_ref().try_clone() else { return };
     // 화면이 30초 동안 하나도 받지 않으면 끊는다 (이 스레드가 영원히 쓰기에 막혀 있지 않게)
     let _ = writer.set_write_timeout(Some(Duration::from_secs(30)));
     let me = keep().next_client();
     let (tx, rx) = mpsc::sync_channel::<Frame>(CLIENT_QUEUE);
     {
-        let mut st = pane.state.lock_ok();
-        pane.resize(&mut st, rows, cols);
+        let mut st = slot.state.lock_ok();
+        slot.resize(&mut st, rows, cols);
         st.vt.callbacks_mut().dark = dark;
         let first = restore(&mut st.vt);
         let _ = tx.try_send((OUTPUT, first));
@@ -1530,18 +1536,18 @@ fn serve_attach(mut reader: BufReader<UnixStream>, pane: Arc<Pane>, rows: u16, c
     while let Ok((kind, data)) = read_frame(&mut reader) {
         match kind {
             INPUT => {
-                let _ = pane.input(&data);
+                let _ = slot.input(&data);
             }
             RESIZE if data.len() == 4 => {
                 let rows = u16::from_be_bytes([data[0], data[1]]);
                 let cols = u16::from_be_bytes([data[2], data[3]]);
-                let mut st = pane.state.lock_ok();
-                pane.resize(&mut st, rows, cols);
+                let mut st = slot.state.lock_ok();
+                slot.resize(&mut st, rows, cols);
             }
             _ => {}
         }
     }
-    pane.state.lock_ok().clients.retain(|(id, _)| *id != me);
+    slot.state.lock_ok().clients.retain(|(id, _)| *id != me);
 }
 
 fn reply(stream: &mut UnixStream, v: Value) {
@@ -1567,7 +1573,7 @@ fn handle(stream: UnixStream) {
     let id = req["id"].as_str().unwrap_or_default();
     let result: Result<Value, String> = match req["op"].as_str().unwrap_or_default() {
         "hello" => Ok(json!({ "version": VERSION, "pid": std::process::id(), "build": my_build() })),
-        // 새 판 Skein이 물러나라고 한다: 창마다 화면 사진을 남기고 홀더와 끊은 뒤 끝난다 (에이전트는 홀더 안에서 그대로)
+        // 새 판 Skein이 물러나라고 한다: 자리마다 화면 사진을 남기고 홀더와 끊은 뒤 끝난다 (에이전트는 홀더 안에서 그대로)
         "retire" => {
             retire_now();
             reply(&mut out, json!({ "ok": true }));
@@ -1576,12 +1582,13 @@ fn handle(stream: UnixStream) {
             std::process::exit(0);
         }
         "list" => {
-            let panes: Vec<Info> = k.panes.lock_ok().iter().map(|p| p.info()).collect();
-            Ok(json!({ "panes": panes }))
+            let slots: Vec<Info> = k.slots.lock_ok().iter().map(|p| p.info()).collect();
+            // 옛 이름 `panes`도 같이: 판 4까지의 Skein(시험용 빌드 포함)이 읽는다
+            Ok(json!({ "slots": slots, "panes": slots }))
         }
         "spawn" => serde_json::from_value::<SpawnReq>(req.clone())
             .map_err(|e| e.to_string())
-            .and_then(spawn_pane)
+            .and_then(spawn_slot)
             .map(|p| json!({ "id": p.id, "session": p.state.lock_ok().session })),
         "write" => k.find(id).and_then(|p| p.input(req["data"].as_str().unwrap_or_default().as_bytes()).map(|_| json!({}))),
         "screen" => k.find(id).map(|p| {
@@ -1619,7 +1626,7 @@ fn handle(stream: UnixStream) {
             json!({})
         }),
         "kill" => k.find(id).map(|p| {
-            kill_pane(&p);
+            kill_slot(&p);
             json!({})
         }),
         "attach" => match k.find(id) {
@@ -1664,12 +1671,12 @@ fn handle(stream: UnixStream) {
     }
 }
 
-/// 물러나기: 창마다 화면 사진(`Snap`)을 남기고 홀더와 끊는다. 홀더는 그동안 나온 글자를 꼬리에 쌓아 두었다가
-/// 새 키퍼에 사진의 자리 뒤부터 준다. 사진을 찍는 동안 그 창의 잠금을 쥐고 있어서 사진과 자리가 어긋나지 않는다.
+/// 물러나기: 자리마다 화면 사진(`Snap`)을 남기고 홀더와 끊는다. 홀더는 그동안 나온 글자를 꼬리에 쌓아 두었다가
+/// 새 키퍼에 사진의 위치 뒤부터 준다. 사진을 찍는 동안 그 자리의 잠금을 쥐고 있어서 사진과 위치가 어긋나지 않는다.
 fn retire_now() {
     RETIRING.store(true, Ordering::SeqCst);
-    let panes: Vec<Arc<Pane>> = keep().panes.lock_ok().clone();
-    for p in panes {
+    let slots: Vec<Arc<Slot>> = keep().slots.lock_ok().clone();
+    for p in slots {
         let mut st = p.state.lock_ok();
         let cb = st.vt.callbacks();
         let (title, progress, focus, dark) = (cb.title.clone(), cb.progress.clone(), cb.focus_events, cb.dark);
@@ -1711,9 +1718,9 @@ fn take_snap(id: &str) -> Option<Snap> {
     serde_json::from_slice(&text).ok()
 }
 
-/// 키퍼가 켜질 때: 살아 있는 홀더마다 붙어서 창을 다시 세운다 (키퍼가 바뀌었거나 죽었다). 이어 받은 창 번호를 돌려준다.
-/// 창 정보는 홀더에 맡겨 둔 것(`Meta`)으로, 없으면 되살리기 기록으로 세운다.
-/// 돌려주는 것은 홀더가 살아 있던 창 번호 전부다 (이어 받지 못했거나 그사이 끝난 창도): 되살리기가 그 창을 또 띄우면
+/// 키퍼가 켜질 때: 살아 있는 홀더마다 붙어서 자리를 다시 세운다 (키퍼가 바뀌었거나 죽었다). 이어 받은 자리 번호를 돌려준다.
+/// 자리 정보는 홀더에 맡겨 둔 것(`Meta`)으로, 없으면 복구 기록으로 세운다.
+/// 돌려주는 것은 홀더가 살아 있던 자리 번호 전부다 (이어 받지 못했거나 그사이 끝난 자리도): 복구가 그 자리를 또 띄우면
 /// 같은 대화의 에이전트가 둘이 된다.
 fn adopt(records: &[Record]) -> HashSet<String> {
     let mut adopted = HashSet::new();
@@ -1727,7 +1734,7 @@ fn adopt(records: &[Record]) -> HashSet<String> {
         .collect();
     socks.sort();
     for path in socks {
-        let Some(id) = path.file_stem().and_then(|s| s.to_str()).filter(|s| pane_number(s).is_some()) else { continue };
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()).filter(|s| slot_number(s).is_some()) else { continue };
         let id = id.to_string();
         let snap = take_snap(&id);
         let (stream, hello) = match dial(&path) {
@@ -1740,11 +1747,11 @@ fn adopt(records: &[Record]) -> HashSet<String> {
         };
         held.insert(id.clone());
         if hello.proto != proto::PROTO {
-            eprintln!("{id} 창의 홀더는 말하는 법이 달라서(규약 {}) 이어 받지 못해요", hello.proto);
+            eprintln!("{id} 자리의 홀더는 말하는 법이 달라서(규약 {}) 이어 받지 못해요", hello.proto);
             continue;
         }
         if hello.exit != proto::RUNNING {
-            // 키퍼가 없는 동안 끝난 창: 종료를 받아 가야 홀더가 끝난다
+            // 키퍼가 없는 동안 끝난 자리: 종료를 받아 가야 홀더가 끝난다
             take_exit(stream, hello.end);
             continue;
         }
@@ -1769,7 +1776,7 @@ fn adopt(records: &[Record]) -> HashSet<String> {
             Ok(()) => {
                 adopted.insert(id);
             }
-            Err(e) => eprintln!("{id} 창의 홀더를 이어 받지 못했어요: {e}"),
+            Err(e) => eprintln!("{id} 자리의 홀더를 이어 받지 못했어요: {e}"),
         }
     }
     if !adopted.is_empty() {
@@ -1784,7 +1791,7 @@ fn adopt(records: &[Record]) -> HashSet<String> {
     held
 }
 
-/// 끝난 창의 홀더에서 종료를 받아 간다 (그래야 홀더도 끝난다)
+/// 끝난 자리의 홀더에서 종료를 받아 간다 (그래야 홀더도 끝난다)
 fn take_exit(mut stream: UnixStream, end: u64) {
     let _ = proto::write_frame(&mut stream, proto::SUB, &end.to_be_bytes());
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
@@ -1796,12 +1803,12 @@ fn take_exit(mut stream: UnixStream, end: u64) {
 }
 
 /// 홀더 하나를 이어 받는다. 사진이 있으면(물러난 키퍼) 사진을 불러오고 그 뒤만 받는다. 없으면(키퍼가 죽었다)
-/// 꼬리 전체를 다시 읽고 창 크기를 한 번 흔들어 프로그램이 화면을 새로 그리게 한다 (꼬리보다 앞에 정한 화면 상태를 맞추려고).
+/// 꼬리 전체를 다시 읽고 자리 크기를 한 번 흔들어 프로그램이 화면을 새로 그리게 한다 (꼬리보다 앞에 정한 화면 상태를 맞추려고).
 /// 지금까지 나온 것을 다 읽은 뒤에 목록에 넣는다 (그 사이 붙는 화면이 반쯤 그린 화면을 받지 않게).
 fn adopt_one(id: String, meta: Meta, hello: &proto::Hello, stream: UnixStream, snap: Option<Snap>) -> Result<(), String> {
-    let pane = new_pane(id, meta, hello, &stream)?;
+    let slot = new_slot(id, meta, hello, &stream)?;
     let fresh = {
-        let mut st = pane.state.lock_ok();
+        let mut st = slot.state.lock_ok();
         match snap.filter(|s| s.offset >= hello.start && s.offset <= hello.end) {
             Some(s) => {
                 st.vt.process(s.screen.as_bytes());
@@ -1825,50 +1832,50 @@ fn adopt_one(id: String, meta: Meta, hello: &proto::Hello, stream: UnixStream, s
             }
         }
     };
-    let from = pane.state.lock_ok().offset;
-    pane.send(proto::SUB, &from.to_be_bytes())?;
+    let from = slot.state.lock_ok().offset;
+    slot.send(proto::SUB, &from.to_be_bytes())?;
     let mut reader = stream;
     reader.set_read_timeout(Some(Duration::from_secs(5))).ok();
-    while pane.state.lock_ok().offset < hello.end {
+    while slot.state.lock_ok().offset < hello.end {
         let (kind, data) = proto::read_frame(&mut reader).map_err(|e| format!("꼬리를 받지 못했어요: {e}"))?;
         match kind {
             proto::OUTPUT => {
                 if let Some((at, bytes)) = proto::split_output(&data) {
-                    pane.output(at, bytes);
+                    slot.output(at, bytes);
                 }
             }
             // 기록(record)은 다 이어 받은 뒤에 한다
             proto::FRONT => {
                 if let Some(front) = proto::int(&data) {
-                    pane.state.lock_ok().front = front;
+                    slot.state.lock_ok().front = front;
                 }
             }
-            proto::EXIT => return Err("이어 받는 사이에 창이 끝났어요".into()),
+            proto::EXIT => return Err("이어 받는 사이에 자리가 끝났어요".into()),
             _ => {}
         }
     }
     reader.set_read_timeout(None).ok();
     {
-        let mut st = pane.state.lock_ok();
+        let mut st = slot.state.lock_ok();
         st.vt.callbacks_mut().title_changed = false;
         st.dirty = true;
-        if fresh && pane.kind != "shell" {
+        if fresh && slot.kind != "shell" {
             let (rows, cols) = st.vt.screen().size();
             drop(st);
             for c in [cols.get().saturating_sub(1).max(10), cols.get()] {
                 let mut size = rows.get().to_be_bytes().to_vec();
                 size.extend_from_slice(&c.to_be_bytes());
-                let _ = pane.send(proto::RESIZE, &size);
+                let _ = slot.send(proto::RESIZE, &size);
             }
         }
     }
     let k = keep();
-    if let Some(n) = pane_number(&pane.id) {
-        let mut next = k.next_pane.lock_ok();
+    if let Some(n) = slot_number(&slot.id) {
+        let mut next = k.next_slot.lock_ok();
         *next = (*next).max(n);
     }
-    k.panes.lock_ok().push(pane.clone());
-    std::thread::spawn(move || pump(pane, reader));
+    k.slots.lock_ok().push(slot.clone());
+    std::thread::spawn(move || pump(slot, reader));
     Ok(())
 }
 
@@ -1884,7 +1891,7 @@ pub fn serve() {
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return;
     }
-    // 열 수 있는 파일 수를 늘린다 (launchd 기본 256: 창 하나에 3~4개, 연결마다 하나)
+    // 열 수 있는 파일 수를 늘린다 (launchd 기본 256: 자리 하나에 3~4개, 연결마다 하나)
     unsafe {
         let mut lim: libc::rlimit = std::mem::zeroed();
         if libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) == 0 && lim.rlim_cur < 10240 {
@@ -1905,7 +1912,7 @@ pub fn serve() {
     if let Err(e) = hold_bin() {
         eprintln!("{e}");
     }
-    // 누가 키퍼 폴더나 소켓을 지우면 다시 만든다 (그대로면 창은 살아 있는데 아무도 닿지 못하고, 새 키퍼도 잠금 때문에 못 뜬다)
+    // 누가 키퍼 폴더나 소켓을 지우면 다시 만든다 (그대로면 자리는 살아 있는데 아무도 닿지 못하고, 새 키퍼도 잠금 때문에 못 뜬다)
     std::thread::spawn(|| {
         let mut locks = Vec::new();
         loop {
@@ -1929,7 +1936,7 @@ pub fn serve() {
             }
         }
     });
-    // 화면이 바뀐 창의 상태를 다시 매긴다. 셸 창의 폴더가 바뀌면 (2초마다 본다) 되살리기 기록을 고친다.
+    // 화면이 바뀐 자리의 상태를 다시 매긴다. 셸 자리의 폴더가 바뀌면 (2초마다 본다) 복구 기록을 고친다.
     std::thread::spawn(|| {
         let mut dirs = HashMap::new();
         for tick in 0u64.. {
@@ -1938,14 +1945,14 @@ pub fn serve() {
                 follow_dirs(&mut dirs);
             }
             let k = keep();
-            let panes: Vec<Arc<Pane>> = k.panes.lock_ok().clone();
+            let slots: Vec<Arc<Slot>> = k.slots.lock_ok().clone();
             let mut any = false;
-            for p in &panes {
+            for p in &slots {
                 if p.detect() {
                     any = true;
                     // Codex는 한 차례가 끝날 때마다 대화 기록 파일로 대화 번호를 맞춘다 (`/new`로 새 대화를 열어도 따라간다)
                     if p.kind == "codex" && matches!(p.state.lock_ok().status.as_str(), "done" | "idle") {
-                        p.find_codex_session(&panes);
+                        p.find_codex_session(&slots);
                     }
                 }
             }
@@ -1958,7 +1965,7 @@ pub fn serve() {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(30));
         let k = keep();
-        let idle = k.panes.lock_ok().is_empty() && k.watchers.lock_ok().is_empty();
+        let idle = k.slots.lock_ok().is_empty() && k.watchers.lock_ok().is_empty();
         let mut at = k.busy_at.lock_ok();
         if !idle {
             *at = None;
@@ -2039,8 +2046,8 @@ fn running() -> Option<Running> {
     })
 }
 
-/// 떠 있는 키퍼를 창까지 모두 끈다. 판 4부터는 키퍼만 끄면 창(홀더)이 남으니 창을 먼저 닫는다.
-/// 연결 다리 시험(`skein bridge-test`)이 따로 띄운 키퍼를 끌 때만 쓴다.
+/// 떠 있는 키퍼를 자리까지 모두 끈다. 판 4부터는 키퍼만 끄면 자리(홀더)가 남으니 자리를 먼저 닫는다.
+/// 브리지 시험(`skein bridge-test`)이 따로 띄운 키퍼를 끌 때만 쓴다.
 pub fn quit() {
     let Some(k) = running().filter(|k| k.pid > 0) else { return };
     let ids: Vec<String> = list().unwrap_or_default().into_iter().map(|p| p.id).collect();
@@ -2072,7 +2079,7 @@ fn needs_swap(k: &Running) -> bool {
     k.version < VERSION || (k.version >= HOLDERS && bin().map(|b| built_at(&b)).unwrap_or(0) > k.build)
 }
 
-/// 예전 판 키퍼를 내린다. 판 4부터는 물러나라고 해서(`retire`) 창은 홀더에 남기고 키퍼만 끝낸다.
+/// 예전 판 키퍼를 내린다. 판 4부터는 물러나라고 해서(`retire`) 자리는 홀더에 남기고 키퍼만 끝낸다.
 /// 판 3까지는 PTY를 키퍼가 쥐고 있어서 끄면 안의 에이전트가 같이 꺼진다: 도는 에이전트가 있으면 그대로 두고 false.
 fn retire(k: &Running) -> Result<bool, String> {
     if k.pid <= 0 {
@@ -2155,8 +2162,8 @@ fn start() -> Result<(), String> {
     Err("키퍼가 답하지 않아요".into())
 }
 
-/// Skein을 켤 때: 키퍼가 없는데 지난 키퍼가 남긴 에이전트·셸 창 기록이 있거나 홀더가 살아 있으면
-/// (맥을 다시 켰거나 키퍼가 죽었다) 키퍼를 띄운다. 새 키퍼가 뜨면서 홀더를 이어 받고 나머지는 되살린다.
+/// Skein을 켤 때: 키퍼가 없는데 지난 키퍼가 남긴 에이전트·셸 자리 기록이 있거나 홀더가 살아 있으면
+/// (맥을 다시 켰거나 키퍼가 죽었다) 키퍼를 띄운다. 새 키퍼가 뜨면서 홀더를 이어 받고 나머지는 복구한다.
 pub fn revive_if_needed() -> Result<bool, String> {
     if let Some(k) = running() {
         // 판 4부터는 바꿔도 에이전트가 안 꺼지니, 새로 깐 Skein이 켜지면 키퍼도 바로 새 빌드로 바꾼다
@@ -2177,13 +2184,15 @@ pub fn revive_if_needed() -> Result<bool, String> {
     ensure().map(|_| true)
 }
 
-/// 떠 있는 창들. 키퍼가 없으면 빈 목록 (띄우지 않는다).
+/// 떠 있는 자리들. 키퍼가 없으면 빈 목록 (띄우지 않는다).
 pub fn list() -> Result<Vec<Info>, String> {
     let v = request(json!({ "op": "list" }), Duration::from_secs(3))?;
-    serde_json::from_value(v["panes"].clone()).map_err(|e| e.to_string())
+    // 2026-12-10 이름을 바꾸기 전의 키퍼는 `panes`로만 답한다
+    let slots = if v["slots"].is_null() { &v["panes"] } else { &v["slots"] };
+    serde_json::from_value(slots.clone()).map_err(|e| e.to_string())
 }
 
-/// 새 창에서 에이전트(claude, codex)나 셸(shell)을 띄우고 창 id를 돌려준다
+/// 새 자리에서 에이전트(claude, codex)나 셸(shell)을 띄우고 자리 id를 돌려준다
 pub fn spawn(kind: &str, cwd: &str, args: &[String]) -> Result<String, String> {
     spawn_with(kind, cwd, args, None, None)
 }
@@ -2193,14 +2202,14 @@ pub fn spawn(kind: &str, cwd: &str, args: &[String]) -> Result<String, String> {
 pub fn spawn_agent(kind: &str, cwd: &str, args: &[String], command: Option<&str>, name: Option<&str>, rules: Option<&str>) -> Result<String, String> {
     ensure()?;
     if !matches!(kind, "claude" | "codex" | "shell") && running().is_none_or(|k| k.version < 3) {
-        return Err("키퍼가 예전 판이라 Claude·Codex만 띄울 수 있어요. 키퍼가 새로 켜지면(맥을 다시 켜거나 키퍼의 창이 모두 끝나면) 돼요".into());
+        return Err("키퍼가 예전 판이라 Claude·Codex만 띄울 수 있어요. 키퍼가 새로 켜지면(맥을 다시 켜거나 키퍼의 자리가 모두 끝나면) 돼요".into());
     }
     let req = json!({ "op": "spawn", "kind": kind, "cwd": cwd, "args": args, "command": command, "name": name, "rules": rules });
     let v = request(req, Duration::from_secs(10))?;
-    v["id"].as_str().map(str::to_string).ok_or_else(|| "키퍼가 창 id를 주지 않았어요".into())
+    v["id"].as_str().map(str::to_string).ok_or_else(|| "키퍼가 자리 id를 주지 않았어요".into())
 }
 
-/// 같은 대화·같은 창 번호로 띄울 수 있는 키퍼(판 2부터)가 떠 있게 한다. 예전 판에 에이전트가 돌고 있으면 에러:
+/// 같은 대화·같은 자리 번호로 띄울 수 있는 키퍼(판 2부터)가 떠 있게 한다. 예전 판에 에이전트가 돌고 있으면 에러:
 /// 예전 판은 대화 번호를 몰라서 새 대화로 열어 버린다.
 pub fn ensure_resumable() -> Result<(), String> {
     ensure()?;
@@ -2210,7 +2219,7 @@ pub fn ensure_resumable() -> Result<(), String> {
     }
 }
 
-/// `session`이면 그 대화를 이어서, `id`면 그 창 번호로 (깨우기)
+/// `session`이면 그 대화를 이어서, `id`면 그 자리 번호로 (깨우기)
 pub fn spawn_with(kind: &str, cwd: &str, args: &[String], session: Option<&str>, id: Option<&str>) -> Result<String, String> {
     if session.is_some() || id.is_some() {
         ensure_resumable()?;
@@ -2219,10 +2228,10 @@ pub fn spawn_with(kind: &str, cwd: &str, args: &[String], session: Option<&str>,
     }
     let req = json!({ "op": "spawn", "kind": kind, "cwd": cwd, "args": args, "session": session, "id": id });
     let v = request(req, Duration::from_secs(10))?;
-    v["id"].as_str().map(str::to_string).ok_or_else(|| "키퍼가 창 id를 주지 않았어요".into())
+    v["id"].as_str().map(str::to_string).ok_or_else(|| "키퍼가 자리 id를 주지 않았어요".into())
 }
 
-/// 창에 글자나 키를 넣는다 (Ctrl+C = "\u{3}"). 퇴근·깨우기를 키퍼 창으로 옮길 때 쓴다.
+/// 자리에 글자나 키를 넣는다 (Ctrl+C = "\u{3}"). 퇴근·깨우기를 키퍼 자리로 옮길 때 쓴다.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn write(id: &str, data: &str) -> Result<(), String> {
     request(json!({ "op": "write", "id": id, "data": data }), Duration::from_secs(3)).map(|_| ())
@@ -2240,12 +2249,12 @@ pub fn seen(id: &str) -> Result<(), String> {
     request(json!({ "op": "seen", "id": id }), Duration::from_secs(3)).map(|_| ())
 }
 
-/// 창을 닫는다 (셸과 에이전트에 SIGHUP)
+/// 자리를 닫는다 (셸과 에이전트에 SIGHUP)
 pub fn kill(id: &str) -> Result<(), String> {
     request(json!({ "op": "kill", "id": id }), Duration::from_secs(3)).map(|_| ())
 }
 
-/// 창이 생기거나 끝나거나 제목·앞 프로그램이 바뀔 때마다 `changed`를 부른다. 연결이 끊기면 돌아온다.
+/// 자리가 생기거나 끝나거나 제목·앞 프로그램이 바뀔 때마다 `changed`를 부른다. 연결이 끊기면 돌아온다.
 pub fn watch(changed: &dyn Fn()) -> Result<(), String> {
     let mut stream = connect()?;
     writeln!(stream, "{}", json!({ "op": "watch" })).map_err(|e| e.to_string())?;
@@ -2259,7 +2268,7 @@ pub fn watch(changed: &dyn Fn()) -> Result<(), String> {
 }
 
 /// 붙은 연결. 보내는 쪽만 들고, 받는 쪽은 `attach`가 넘긴 콜백이 받는다.
-/// 키퍼가 바뀌거나 죽어서 끊기면 (창은 홀더에 살아 있다) 저절로 다시 붙는다. 그동안 친 것은 버린다.
+/// 키퍼가 바뀌거나 죽어서 끊기면 (자리는 홀더에 살아 있다) 저절로 다시 붙는다. 그동안 친 것은 버린다.
 pub struct Attached {
     link: Arc<Link>,
 }
@@ -2305,7 +2314,7 @@ fn open_attach(id: &str, rows: u16, cols: u16, dark: bool) -> Result<(UnixStream
     Ok((stream, reader))
 }
 
-/// 창에 붙는다. 나오는 글자(처음엔 지금 화면)는 `output`으로, 창이 끝나거나 다시 붙지 못하면 `ended`를 한 번 부른다.
+/// 자리에 붙는다. 나오는 글자(처음엔 지금 화면)는 `output`으로, 자리가 끝나거나 다시 붙지 못하면 `ended`를 한 번 부른다.
 pub fn attach(
     id: &str,
     rows: u16,
@@ -2327,7 +2336,7 @@ pub fn attach(
                     _ => {}
                 }
             }
-            // 창이 끝난 게 아니라 연결이 끊겼다: 키퍼가 바뀌는 중이거나 죽었다. 새 키퍼가 뜨면 다시 붙는다
+            // 자리가 끝난 게 아니라 연결이 끊겼다: 키퍼가 바뀌는 중이거나 죽었다. 새 키퍼가 뜨면 다시 붙는다
             // (새 키퍼는 Skein의 지켜보기가 `revive_if_needed`로 띄운다). 다시 붙으면 키퍼가 지금 화면부터 다시 보낸다.
             let until = Instant::now() + Duration::from_secs(20);
             loop {
@@ -2346,8 +2355,9 @@ pub fn attach(
                         reader = r;
                         continue 'read;
                     }
-                    // 새 키퍼가 떴는데 그 창이 없다 (그동안 끝났다)
-                    Err(e) if e.ends_with("창이 없어요") => break 'read,
+                    // 새 키퍼가 떴는데 그 자리가 없다 (그동안 끝났다)
+                    // 판 4까지의 키퍼는 "창이 없어요"라고 답한다
+                    Err(e) if e.ends_with("자리가 없어요") || e.ends_with("창이 없어요") => break 'read,
                     Err(_) => {}
                 }
             }
@@ -2391,13 +2401,13 @@ mod tests {
         assert_eq!(title_key("a - b"), "a b");
     }
 
-    /// 망나니 요청 (2026-12-09 시험): 이상한 창 번호·대화 번호·크기
+    /// 망나니 요청 (2026-12-09 시험): 이상한 자리 번호·대화 번호·크기
     #[test]
     fn refuses_odd_requests() {
-        assert_eq!(pane_number("k50"), Some(50));
-        assert_eq!(pane_number("k0"), Some(0));
+        assert_eq!(slot_number("k50"), Some(50));
+        assert_eq!(slot_number("k0"), Some(0));
         for bad in ["k050", "k", "kx", "w1:p2", "k4294967295", "k99999999999", "k-1", "k+1"] {
-            assert_eq!(pane_number(bad), None, "{bad}");
+            assert_eq!(slot_number(bad), None, "{bad}");
         }
         assert!(valid_session("fce799e2-c659-4c06-8585-421b50f86aa8"));
         for bad in ["", "--dangerously-skip-permissions", "-x", "a b", "a;rm", &"a".repeat(81)] {
@@ -2408,7 +2418,7 @@ mod tests {
         assert_eq!(clamp_size(u64::MAX, 80), (MAX_ROWS, 80));
     }
 
-    /// 판 2 키퍼가 남긴 기록(`shell` 없음)의 셸 창도 되살린다
+    /// 판 2 키퍼가 남긴 기록(`shell` 없음)의 셸 자리도 복구한다
     #[test]
     fn revives_shells_from_old_records() {
         let old: Record =
@@ -2447,7 +2457,7 @@ mod tests {
         dir
     }
 
-    /// 시험용 키퍼를 창(홀더)까지 끈다 (판 4부터는 키퍼만 끄면 홀더 안의 셸이 남는다)
+    /// 시험용 키퍼를 자리(홀더)까지 끈다 (판 4부터는 키퍼만 끄면 홀더 안의 셸이 남는다)
     fn stop() {
         quit();
     }
@@ -2479,13 +2489,13 @@ mod tests {
         vt.screen().contents()
     }
 
-    /// 진짜 키퍼에 셸 창을 띄우고, 붙어서 친 것이 떨어진 동안 친 것과 함께 다시 붙었을 때 그대로 보이는지:
+    /// 진짜 키퍼에 셸 자리를 띄우고, 붙어서 친 것이 떨어진 동안 친 것과 함께 다시 붙었을 때 그대로 보이는지:
     /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test keeps_a_shell_between_attaches -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn keeps_a_shell_between_attaches() {
         test_keep("shell");
-        let id = spawn("shell", "/tmp", &[]).expect("셸 창");
+        let id = spawn("shell", "/tmp", &[]).expect("셸 자리");
         let (mut a, seen) = attach_and_collect(&id, 24, 80);
         std::thread::sleep(Duration::from_millis(1500));
         a.input(b"echo keep-$((40+2))\r").unwrap();
@@ -2508,7 +2518,7 @@ mod tests {
         while list().unwrap().iter().any(|p| p.id == id) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(100));
         }
-        assert!(!list().unwrap().iter().any(|p| p.id == id), "닫은 창이 남았어요");
+        assert!(!list().unwrap().iter().any(|p| p.id == id), "닫은 자리가 남았어요");
         stop();
     }
 
@@ -2522,7 +2532,7 @@ mod tests {
         let kind = std::env::var("GGL_KEEP_AGENT").unwrap_or_else(|_| "claude".into());
         test_keep("agent");
         let started = Instant::now();
-        let id = spawn(&kind, &cwd, &[]).expect("에이전트 창");
+        let id = spawn(&kind, &cwd, &[]).expect("에이전트 자리");
         // 붙지 않고 화면만 본다 (물음에 키퍼가 답해야 첫 화면까지 간다)
         let mark = if kind == "claude" { "for agents" } else { "Codex" };
         let until = Instant::now() + Duration::from_secs(30);
@@ -2548,7 +2558,7 @@ mod tests {
         assert_eq!(shown, kept, "붙은 화면이 키퍼 화면과 달라요");
     }
 
-    /// 목록에서 그 창의 상태가 `want` 중 하나가 될 때까지 기다리며 바뀐 것을 적는다
+    /// 목록에서 그 자리의 상태가 `want` 중 하나가 될 때까지 기다리며 바뀐 것을 적는다
     fn wait_status(id: &str, want: &[&str], secs: u64, log: &mut Vec<String>, started: Instant) -> Option<Info> {
         let until = Instant::now() + Duration::from_secs(secs);
         let mut last = String::new();
@@ -2567,7 +2577,7 @@ mod tests {
         None
     }
 
-    /// 목록에 없는 에이전트(직접 추가): 화면을 흉내 내는 python 스크립트 둘로 상태와 되살리기를 본다.
+    /// 목록에 없는 에이전트(직접 추가): 화면을 흉내 내는 python 스크립트 둘로 상태와 복구를 본다.
     /// 하나는 OpenCode 규칙으로 읽고(쉼 → 일함 → 허락 기다림 → 끝남), 하나는 규칙 없이 화면 움직임으로 읽는다(쉼 → 일함 → 끝남).
     /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test runs_custom_agents -- --ignored --nocapture`
     #[test]
@@ -2597,12 +2607,12 @@ mod tests {
         let cwd = dir.to_string_lossy().into_owned();
         let started = Instant::now();
         let mut log = Vec::new();
-        // 이상한 종류는 창 번호를 쓰지 않고 거절한다
+        // 이상한 종류는 자리 번호를 쓰지 않고 거절한다
         assert!(spawn_agent("Bad Kind", &cwd, &[], Some("true"), None, None).is_err());
         assert!(spawn_agent("no-such-agent", &cwd, &[], None, None, None).is_err());
         let a = spawn_agent("custom-fake", &cwd, &[], Some(&format!("python3 {}", quote(&fake.to_string_lossy()))), Some("가짜"), Some("opencode")).unwrap();
         let b = spawn_agent("custom-plain", &cwd, &[], Some(&format!("python3 {}", quote(&plain.to_string_lossy()))), Some("Plain"), None).unwrap();
-        assert_eq!(a, "k1", "거절한 요청이 창 번호를 쓰면 안 돼요");
+        assert_eq!(a, "k1", "거절한 요청이 자리 번호를 쓰면 안 돼요");
         let info = wait_status(&a, &["idle"], 10, &mut log, started).expect("a 쉼");
         assert_eq!((info.name.as_deref(), info.rules.as_deref()), (Some("가짜"), Some("opencode")));
         write(&a, "\r").unwrap();
@@ -2618,13 +2628,13 @@ mod tests {
         let pid = request(json!({ "op": "hello" }), Duration::from_secs(2)).unwrap()["pid"].as_i64().unwrap() as i32;
         unsafe { libc::kill(pid, libc::SIGKILL) };
         std::thread::sleep(Duration::from_secs(1));
-        assert!(revive_if_needed().expect("되살리기"), "직접 추가한 에이전트만 있어도 키퍼를 다시 띄워야 해요");
+        assert!(revive_if_needed().expect("복구"), "직접 추가한 에이전트만 있어도 키퍼를 다시 띄워야 해요");
         std::thread::sleep(Duration::from_secs(2));
         let back = list().unwrap();
         println!("{}", log.join("\n"));
         for id in [&a, &b] {
-            let p = back.iter().find(|p| &p.id == id).expect("같은 번호로 되살아나야 해요");
-            println!("되살림 {id}: {:?} {:?} {:?}", p.kind, p.name, p.command);
+            let p = back.iter().find(|p| &p.id == id).expect("같은 번호로 복구돼야 해요");
+            println!("복구 {id}: {:?} {:?} {:?}", p.kind, p.name, p.command);
             assert!(p.busy && p.command.is_some());
         }
         for p in back {
@@ -2649,7 +2659,7 @@ mod tests {
         let ask = std::env::var("GGL_KEEP_ASK").unwrap_or_else(|_| "1+1은? 숫자만 답해".into());
         test_keep("status");
         let started = Instant::now();
-        let id = spawn(&kind, &cwd, &args).expect("에이전트 창");
+        let id = spawn(&kind, &cwd, &args).expect("에이전트 자리");
         let mut log = Vec::new();
         let say = |text: &str| {
             write(&id, text).unwrap();
@@ -2721,7 +2731,7 @@ mod tests {
         }
     }
 
-    /// 키퍼에 Claude를 띄우고 짧은 일을 시켜 대화 기록을 만든다 (퇴근·깨우기·되살리기 시험의 준비)
+    /// 키퍼에 Claude를 띄우고 짧은 일을 시켜 대화 기록을 만든다 (퇴근·깨우기·복구 시험의 준비)
     fn claude_with_a_transcript(cwd: &str, log: &mut Vec<String>, started: Instant) -> (String, String) {
         agent_with_a_transcript("claude", &["--model", "haiku"], cwd, log, started)
     }
@@ -2732,7 +2742,7 @@ mod tests {
 
     fn agent_with_a_transcript(kind: &str, args: &[&str], cwd: &str, log: &mut Vec<String>, started: Instant) -> (String, String) {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-        let id = spawn(kind, cwd, &args).expect("에이전트 창");
+        let id = spawn(kind, cwd, &args).expect("에이전트 자리");
         assert!(wait_status(&id, &["idle"], 40, log, started).is_some(), "에이전트가 안 떴어요");
         std::thread::sleep(Duration::from_secs(2));
         let shown = screen(&id, false).unwrap_or_default();
@@ -2754,7 +2764,7 @@ mod tests {
         (id, session.expect("대화 번호"))
     }
 
-    /// 키퍼 창의 Claude를 퇴근시키면 창이 닫히고, 깨우면 같은 창 번호·같은 대화로 다시 뜬다:
+    /// 키퍼 자리의 Claude를 퇴근시키면 자리가 닫히고, 깨우면 같은 자리 번호·같은 대화로 다시 뜬다:
     /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein GGL_KEEP_CWD=<믿는 폴더> cargo test sleeps_and_wakes_a_kept_claude -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -2771,9 +2781,9 @@ mod tests {
         assert_eq!((s.session.as_str(), s.cwd.as_str()), (session.as_str(), cwd.as_str()));
         assert!(s.options.contains(&"--model".to_string()), "실행 옵션을 기억해야 해요: {:?}", s.options);
         std::thread::sleep(Duration::from_millis(800));
-        assert!(!list().unwrap().iter().any(|p| p.id == id), "퇴근하면 창도 닫혀야 해요");
+        assert!(!list().unwrap().iter().any(|p| p.id == id), "퇴근하면 자리도 닫혀야 해요");
         crate::sleep::wake(&s).expect("깨우기");
-        let back = list().unwrap().into_iter().find(|p| p.id == id).expect("같은 창 번호로 다시 떠야 해요");
+        let back = list().unwrap().into_iter().find(|p| p.id == id).expect("같은 자리 번호로 다시 떠야 해요");
         println!("깨운 뒤: busy={} session={:?} args={:?}", back.busy, back.session, back.args);
         assert!(back.busy);
         std::thread::sleep(Duration::from_secs(3));
@@ -2785,7 +2795,7 @@ mod tests {
         assert!(shown.contains("1+1"), "같은 대화가 이어져야 해요");
     }
 
-    /// 판 4: 키퍼가 죽어도 에이전트는 홀더 안에서 살고, 다시 뜬 키퍼가 같은 창 번호·같은 대화로 이어 받는다 (`GGL_KEEP_AGENT=codex`면 Codex):
+    /// 판 4: 키퍼가 죽어도 에이전트는 홀더 안에서 살고, 다시 뜬 키퍼가 같은 자리 번호·같은 대화로 이어 받는다 (`GGL_KEEP_AGENT=codex`면 Codex):
     /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein GGL_KEEP_CWD=<믿는 폴더> cargo test revives_after_the_keeper_dies -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -2798,19 +2808,19 @@ mod tests {
         let args: &[&str] = if kind == "codex" { &CODEX_TEST_ARGS } else { &["--model", "haiku"] };
         let (id, session) = agent_with_a_transcript(&kind, args, &cwd, &mut log, started);
         let before = list().unwrap().into_iter().find(|p| p.id == id).unwrap();
-        println!("{}\n기록: {}", log.join("\n"), std::fs::read_to_string(dir.join("panes.json")).unwrap_or_default());
+        println!("{}\n기록: {}", log.join("\n"), std::fs::read_to_string(dir.join("slots.json")).unwrap_or_default());
         // 키퍼를 강제로 끈다 (맥을 다시 켠 것처럼)
         let pid = request(json!({ "op": "hello" }), Duration::from_secs(2)).unwrap()["pid"].as_i64().unwrap() as i32;
         unsafe { libc::kill(pid, libc::SIGKILL) };
         std::thread::sleep(Duration::from_secs(2));
         let alive: Vec<i32> = before.procs.iter().copied().filter(|p| unsafe { libc::kill(*p, 0) } == 0).collect();
         println!("키퍼를 끈 뒤 남은 에이전트 프로세스: {alive:?} (전: {:?})", before.procs);
-        assert!(revive_if_needed().expect("되살리기"), "기록이 있으면 키퍼를 띄워야 해요");
-        let back = wait_status(&id, &["idle", "done", "working"], 40, &mut log, started).expect("같은 창 번호로 되살아나야 해요");
-        println!("되살린 뒤: session={:?} args={:?}", back.session, back.args);
+        assert!(revive_if_needed().expect("복구"), "기록이 있으면 키퍼를 띄워야 해요");
+        let back = wait_status(&id, &["idle", "done", "working"], 40, &mut log, started).expect("같은 자리 번호로 복구돼야 해요");
+        println!("복구한 뒤: session={:?} args={:?}", back.session, back.args);
         std::thread::sleep(Duration::from_secs(3));
         let shown = screen(&id, false).unwrap_or_default();
-        println!("되살린 화면:\n{shown}");
+        println!("복구한 화면:\n{shown}");
         kill(&id).unwrap();
         std::thread::sleep(Duration::from_millis(800));
         stop();
@@ -2840,7 +2850,7 @@ mod tests {
         let old = running().unwrap();
         assert!(retire(&old).expect("물러나기"));
         ensure().expect("새 키퍼");
-        let after = list().unwrap().into_iter().find(|p| p.id == id).expect("같은 창");
+        let after = list().unwrap().into_iter().find(|p| p.id == id).expect("같은 자리");
         let shown_after = screen(&id, false).unwrap_or_default();
         let until = Instant::now() + Duration::from_secs(10);
         while seen.lock_ok().len() <= got && Instant::now() < until {
@@ -2914,14 +2924,14 @@ mod tests {
         }
     }
 
-    /// 판 4: 키퍼를 새 빌드로 바꿔도 창의 셸이 그대로 살고 (같은 프로세스), 바뀌는 동안 나온 글자도 잃지 않고,
-    /// 붙어 있던 화면은 저절로 다시 붙는다. 창을 닫으면 홀더도 끝난다:
+    /// 판 4: 키퍼를 새 빌드로 바꿔도 자리의 셸이 그대로 살고 (같은 프로세스), 바뀌는 동안 나온 글자도 잃지 않고,
+    /// 붙어 있던 화면은 저절로 다시 붙는다. 자리를 닫으면 홀더도 끝난다:
     /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test swaps_keepers_without_losing_shells -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn swaps_keepers_without_losing_shells() {
         test_keep("swap");
-        let id = spawn("shell", "/tmp", &[]).expect("셸 창");
+        let id = spawn("shell", "/tmp", &[]).expect("셸 자리");
         let (mut a, seen) = attach_and_collect(&id, 24, 80);
         std::thread::sleep(Duration::from_millis(1500));
         a.input(b"echo \"pid=$$.\"\r").unwrap();
@@ -2963,7 +2973,7 @@ mod tests {
         }
         let left = sock.exists();
         stop();
-        assert!(!left, "창을 닫으면 홀더도 끝나야 해요");
+        assert!(!left, "자리를 닫으면 홀더도 끝나야 해요");
     }
 
     /// 판 4: 키퍼가 죽어도(SIGKILL) 셸은 홀더 안에서 살고, 새 키퍼가 홀더를 이어 받아 꼬리 1MB로 화면·제목을 되찾는다:
@@ -2972,7 +2982,7 @@ mod tests {
     #[ignore]
     fn adopts_holders_after_a_keeper_crash() {
         test_keep("crash");
-        let id = spawn("shell", "/tmp", &[]).expect("셸 창");
+        let id = spawn("shell", "/tmp", &[]).expect("셸 자리");
         std::thread::sleep(Duration::from_millis(1500));
         write(&id, "echo \"pid=$$.\"\r").unwrap();
         let shown = wait_screen(&id, "pid=", 5);
@@ -2987,7 +2997,7 @@ mod tests {
         assert!(revive_if_needed().expect("이어 받기"), "홀더가 살아 있으면 키퍼를 띄워야 해요");
         let back = list().unwrap().into_iter().find(|p| p.id == id);
         let shown = wait_screen(&id, "gap-6", 5);
-        println!("이어 받은 창: {back:?}\n화면:\n{shown}");
+        println!("이어 받은 자리: {back:?}\n화면:\n{shown}");
         write(&id, "echo \"pid=$$.\"\r").unwrap();
         std::thread::sleep(Duration::from_millis(800));
         let pids = shell_pids(&screen(&id, false).unwrap_or_default());
@@ -3163,6 +3173,76 @@ mod tests {
         assert!(first.len() == 1 && pids.len() >= 2 && pids.iter().all(|p| *p == first[0]), "같은 셸이어야 해요: {pids:?}");
     }
 
+    /// 이름을 바꾸기 전(2026-12-10) 키퍼가 남긴 `panes.json`으로도 복구하고, 새 기록(`slots.json`)을 쓰면 옛 파일은 지운다:
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test revives_from_the_old_records_file -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn revives_from_the_old_records_file() {
+        let dir = std::env::temp_dir().join(format!("skein-keep-oldrec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("GGL_KEEP_DIR", &dir);
+        assert!(std::env::var_os("GGL_KEEP_BIN").is_some(), "GGL_KEEP_BIN=<target/debug/skein>을 주세요");
+        let old = r#"[{"id":"k7","kind":"shell","cwd":"/usr","args":[],"session":null,"agent":false}]"#;
+        std::fs::write(dir.join("panes.json"), old).unwrap();
+        assert!(revive_if_needed().expect("복구"), "옛 기록이 있으면 키퍼를 띄워야 해요");
+        let back = list().unwrap().into_iter().find(|p| p.id == "k7");
+        let until = Instant::now() + Duration::from_secs(5);
+        while dir.join("panes.json").exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let (new, left) = (dir.join("slots.json").exists(), dir.join("panes.json").exists());
+        println!("복구한 자리: {back:?}\n새 기록 {new}, 옛 기록 남음 {left}");
+        kill("k7").ok();
+        std::thread::sleep(Duration::from_millis(800));
+        stop();
+        let back = back.expect("옛 기록의 자리를 같은 번호로 복구해야 해요");
+        assert_eq!(back.cwd, "/usr");
+        assert!(new && !left, "새 기록을 쓰고 옛 기록은 지워야 해요");
+    }
+
+    /// 이름을 바꾸기 전(`panes`로 답하는) 키퍼에 붙어 목록을 읽고, 그 키퍼를 새 빌드로 바꿔도 자리가 그대로다
+    /// (`GGL_KEEP_OLD_BIN`에 깔려 있는 판 4 Skein):
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein GGL_KEEP_OLD_BIN=/Applications/Skein.app/Contents/MacOS/skein cargo test swaps_from_a_keeper_with_old_names -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn swaps_from_a_keeper_with_old_names() {
+        let old = std::env::var("GGL_KEEP_OLD_BIN").expect("GGL_KEEP_OLD_BIN");
+        let dir = std::env::temp_dir().join(format!("skein-keep-oldname-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("GGL_KEEP_DIR", &dir);
+        let mut child = Command::new(&old).arg("keep").env("GGL_KEEP_DIR", &dir).spawn().expect("예전 키퍼");
+        // 앱의 `start`처럼 끝나면 거둔다 (안 거두면 좀비로 남아 물러나기가 끝나기를 못 본다)
+        std::thread::spawn(move || child.wait());
+        let until = Instant::now() + Duration::from_secs(5);
+        while running().is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let first_keeper = running().expect("예전 키퍼가 답해요");
+        // `spawn`은 먼저 키퍼를 새 빌드로 바꾸니 예전 키퍼에 바로 청한다
+        let made = request(json!({ "op": "spawn", "kind": "shell", "cwd": "/tmp", "args": [] }), Duration::from_secs(10)).expect("셸 자리");
+        let id = made["id"].as_str().expect("자리 번호").to_string();
+        std::thread::sleep(Duration::from_millis(1500));
+        write(&id, "echo \"pid=$$.\"\r").unwrap();
+        let first = wait_pids(&id, 1, 5);
+        let listed_old = list().unwrap().iter().any(|p| p.id == id);
+        assert_eq!(running().map(|k| k.pid), Some(first_keeper.pid), "아직 예전 키퍼여야 해요");
+        ensure().expect("새 키퍼로 바꾸기");
+        let new_keeper = running().expect("새 키퍼");
+        let listed_new = list().unwrap().iter().any(|p| p.id == id);
+        write(&id, "echo \"pid=$$.\"\r").unwrap();
+        let pids = wait_pids(&id, 2, 5);
+        println!("예전 키퍼 {} (판 {}) → 새 키퍼 {} (판 {}), 셸 {pids:?}", first_keeper.pid, first_keeper.version, new_keeper.pid, new_keeper.version);
+        kill(&id).ok();
+        std::thread::sleep(Duration::from_millis(800));
+        stop();
+        assert!(listed_old, "예전 키퍼의 목록(`panes`)을 읽어야 해요");
+        assert_ne!(first_keeper.pid, new_keeper.pid, "새 빌드면 키퍼를 바꿔야 해요");
+        assert!(listed_new, "새 키퍼의 목록(`slots`)을 읽어야 해요");
+        assert!(first.len() == 1 && pids.len() >= 2 && pids.iter().all(|p| *p == first[0]), "같은 셸이어야 해요: {pids:?}");
+    }
+
     /// `outlives_the_app_that_started_it`가 띄우는 앱 대신: 키퍼를 띄우고 셸 자리 하나에 붙은 채 기다린다
     #[test]
     #[ignore]
@@ -3175,7 +3255,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(60));
     }
 
-    /// 셸 창: `cd`한 폴더와 앞에서 도는 프로그램을 알고, 키퍼가 죽어도 같은 번호·그 폴더로 남는다 (판 4부터는 홀더 안의 같은 셸):
+    /// 셸 자리: `cd`한 폴더와 앞에서 도는 프로그램을 알고, 키퍼가 죽어도 같은 번호·그 폴더로 남는다 (판 4부터는 홀더 안의 같은 셸):
     /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test keeps_shells_in_their_folder -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -3184,7 +3264,7 @@ mod tests {
         let sub = dir.join("안쪽 폴더");
         std::fs::create_dir_all(&sub).unwrap();
         let sub = sub.canonicalize().unwrap().to_string_lossy().into_owned();
-        let id = spawn("shell", "/tmp", &[]).expect("셸 창");
+        let id = spawn("shell", "/tmp", &[]).expect("셸 자리");
         std::thread::sleep(Duration::from_millis(1500));
         write(&id, &format!("cd {}\r", quote(&sub))).unwrap();
         std::thread::sleep(Duration::from_millis(500));
@@ -3193,16 +3273,16 @@ mod tests {
         let seen_busy = list().unwrap().into_iter().find(|p| p.id == id).unwrap();
         println!("도는 중: cwd={:?} program={:?} busy={}", seen_busy.cwd, seen_busy.program, seen_busy.busy);
         write(&id, "\u{3}").unwrap();
-        // 폴더가 바뀐 것을 되살리기 기록에 적을 때까지 (2초마다 본다)
+        // 폴더가 바뀐 것을 복구 기록에 적을 때까지 (2초마다 본다)
         std::thread::sleep(Duration::from_secs(3));
-        let record = std::fs::read_to_string(dir.join("panes.json")).unwrap_or_default();
+        let record = std::fs::read_to_string(dir.join("slots.json")).unwrap_or_default();
         let pid = running().unwrap().pid;
         unsafe { libc::kill(pid, libc::SIGKILL) };
         std::thread::sleep(Duration::from_secs(1));
-        assert!(revive_if_needed().expect("되살리기"), "셸 기록이 있으면 키퍼를 띄워야 해요");
+        assert!(revive_if_needed().expect("복구"), "셸 기록이 있으면 키퍼를 띄워야 해요");
         std::thread::sleep(Duration::from_millis(1500));
         let back = list().unwrap().into_iter().find(|p| p.id == id);
-        println!("기록: {record}\n되살린 셸: {back:?}");
+        println!("기록: {record}\n복구한 셸: {back:?}");
         kill(&id).ok();
         std::thread::sleep(Duration::from_millis(500));
         stop();
@@ -3223,9 +3303,9 @@ mod tests {
         assert_eq!(base_args(&a(&["--session-id=1", "--continue", "-a", "never"])), a(&["-a", "never"]));
     }
 
-    /// Codex 대화 기록에서 이 폴더, 이 창을 띄운 뒤의 대화 번호를 찾는다 (다른 창이 쓰는 것은 빼고)
+    /// Codex 대화 기록에서 이 폴더, 이 자리를 띄운 뒤의 대화 번호를 찾는다 (다른 자리가 쓰는 것은 빼고)
     #[test]
-    fn finds_the_codex_session_of_a_pane() {
+    fn finds_the_codex_session_of_a_slot() {
         let home = std::env::temp_dir().join(format!("skein-codex-{}", std::process::id()));
         let day = home.join("sessions/2026/12/08");
         std::fs::create_dir_all(&day).unwrap();

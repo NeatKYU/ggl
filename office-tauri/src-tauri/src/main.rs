@@ -1,4 +1,4 @@
-//! Skein (예전 이름 ggl office): 편집기 옆에 키퍼(keep.rs)가 띄운 에이전트와 Claude 도우미를 보여 준다.
+//! Skein (예전 이름 ggl office): 편집기 옆에 키퍼(keep.rs)가 띄운 에이전트와 Claude 팀원을 보여 준다.
 //! 화면은 바뀔 때만 다시 그린다. 키퍼 지켜보기와 파일 감시가 깨우고, 그 사이에는 아무것도 하지 않는다.
 mod account;
 mod activity;
@@ -68,7 +68,7 @@ fn office(current: tauri::State<Current>) -> office::Office {
     current.0.lock().unwrap().clone()
 }
 
-/// 탭 줄의 + 단추: 키퍼(keep.rs)에 새 창을 만들어 에이전트(Claude·Codex)나 셸(`agent`가 없을 때)을 띄우고 그 창 id를 돌려준다.
+/// 탭 줄의 + 단추: 키퍼(keep.rs)에 새 자리를 만들어 에이전트(Claude·Codex)나 셸(`agent`가 없을 때)을 띄우고 그 자리 id를 돌려준다.
 /// Skein을 꺼도 키퍼 안에서 계속 돈다. 폴더를 안 주면 홈 폴더에서 연다.
 #[tauri::command]
 async fn new_tab(
@@ -147,7 +147,7 @@ async fn seen(pane: String) -> Result<(), String> {
     blocking(move || keep::seen(&pane)).await
 }
 
-/// 에이전트 대화창을 연다 (키퍼 창에 붙는다). 글자는 "term-output", 끝나면 "term-exit"로 알린다.
+/// 에이전트 대화창을 연다 (키퍼 자리에 붙는다). 글자는 "term-output", 끝나면 "term-exit"로 알린다.
 /// `cwd`를 주면 키퍼 대신 Skein 안에서 그 폴더의 셸을 띄운다 (키퍼를 못 쓸 때의 새 터미널). 없는 폴더면 홈.
 #[tauri::command]
 fn term_open(
@@ -166,7 +166,7 @@ fn term_open(
     let target = match &dir {
         Some(d) => term::Target::Shell(d),
         None if keep::is_keep(&pane) => term::Target::Keep(&pane, dark.unwrap_or(true)),
-        None => return Err(format!("에이전트 창을 찾지 못했어요: {pane}")),
+        None => return Err(format!("에이전트 자리를 찾지 못했어요: {pane}")),
     };
     terms.open(
         id,
@@ -192,7 +192,7 @@ fn term_resize(terms: tauri::State<term::Terms>, id: u32, rows: u16, cols: u16) 
     terms.resize(id, rows, cols);
 }
 
-/// 폰 연결 다리 (mobile.rs)
+/// 폰 브리지 (mobile.rs)
 struct Mobile(Arc<mobile::Bridge>);
 
 #[tauri::command]
@@ -286,7 +286,7 @@ async fn file_at(root: String, rev: String, path: String) -> Result<Option<Strin
     blocking(move || files::text_at(&root, &rev, &path)).await
 }
 
-/// 에이전트가 최근에 시킨 일, 답, 도구 사용, 도우미. 대화 기록 끝부분만 읽는다.
+/// 에이전트가 최근에 시킨 일, 답, 도구 사용, 팀원. 대화 기록 끝부분만 읽는다.
 #[tauri::command]
 async fn agent_activity(current: tauri::State<'_, Current>, pane: String) -> Result<activity::Activity, String> {
     let lead = {
@@ -448,7 +448,7 @@ async fn sleep_agents(app: AppHandle, panes: Vec<String>) -> Vec<Outcome> {
 #[tauri::command]
 async fn end_agent(app: AppHandle, pane: String) -> Result<(), String> {
     let job = tauri::async_runtime::spawn_blocking(move || {
-        // 창째 닫는다 (셸과 에이전트에 SIGHUP)
+        // 자리째 닫는다 (셸과 에이전트에 SIGHUP)
         let result = keep::kill(&pane);
         app.state::<Kick>().send();
         result
@@ -482,7 +482,7 @@ async fn wake(app: AppHandle, pane: String) -> Result<(), String> {
         let mut list = sleep::load(&file);
         let s = list.iter().find(|s| s.pane == pane).cloned().ok_or("퇴근 명부에 없어요")?;
         let result = sleep::wake(&s);
-        if result.is_ok() || result.as_ref().is_err_and(|e| e.contains("이미 다른 창")) {
+        if result.is_ok() || result.as_ref().is_err_and(|e| e.contains("이미 다른 자리") || e.contains("이미 다른 창")) {
             list.retain(|x| x.session != s.session);
             sleep::save(&file, &list)?;
         }
@@ -495,20 +495,20 @@ async fn wake(app: AppHandle, pane: String) -> Result<(), String> {
 /// 바뀐 신호를 모아서 사무실을 다시 만들고, 달라졌을 때만 화면에 알린다.
 /// "조용함"과 메모리는 시간이 지나며 바뀌므로 1분에 한 번은 다시 본다.
 fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
-    // 키퍼 창이 생기거나 끝나거나 제목이 바뀔 때. 키퍼가 아직 없으면 (에이전트를 띄운 적이 없으면) 가끔 다시 본다.
-    // 켤 때 키퍼가 없는데 지난 키퍼의 에이전트 기록이 남아 있으면 (맥을 다시 켰다) 키퍼를 띄워서 되살린다.
+    // 키퍼 자리가 생기거나 끝나거나 제목이 바뀔 때. 키퍼가 아직 없으면 (에이전트를 띄운 적이 없으면) 가끔 다시 본다.
+    // 켤 때 키퍼가 없는데 지난 키퍼의 에이전트 기록이 남아 있으면 (맥을 다시 켰다) 키퍼를 띄워서 복구한다.
     let keep_tx = tx.clone();
     std::thread::spawn(move || {
         if let Err(e) = keep::revive_if_needed() {
-            eprintln!("키퍼 에이전트를 되살리지 못했어요: {e}");
+            eprintln!("키퍼 에이전트를 복구하지 못했어요: {e}");
         }
         loop {
             let changed = || {
                 let _ = keep_tx.send(());
             };
             if keep::watch(&changed).is_err() {
-                // 키퍼가 죽었으면 (기록이 남았거나 홀더가 살아 있으면) 새 키퍼를 띄워 홀더를 이어 받고 나머지는 되살린다.
-                // 새 판으로 바뀐 것이면 (판 4부터, 창은 그대로) 새 키퍼를 바로 다시 지켜본다.
+                // 키퍼가 죽었으면 (기록이 남았거나 홀더가 살아 있으면) 새 키퍼를 띄워 홀더를 이어 받고 나머지는 복구한다.
+                // 새 판으로 바뀐 것이면 (판 4부터, 자리는 그대로) 새 키퍼를 바로 다시 지켜본다.
                 std::thread::sleep(Duration::from_millis(200));
                 if let Err(e) = keep::revive_if_needed() {
                     eprintln!("키퍼를 다시 띄우지 못했어요: {e}");
@@ -604,7 +604,7 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("keep") {
         return keep::serve();
     }
-    // `skein bridge-test <폴더>`: 창 없이 연결 다리만 (폰 앱 시험용, mobile.rs의 serve_test)
+    // `skein bridge-test <폴더>`: 창 없이 브리지만 (폰 앱 시험용, mobile.rs의 serve_test)
     if std::env::args().nth(1).as_deref() == Some("bridge-test") {
         let dir = std::env::args().nth(2).map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("skein-bridge-test"));
         return mobile::serve_test(&dir);
@@ -723,7 +723,7 @@ mod costs {
         println!("  에이전트 {agents}명");
         let projects = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".claude/projects");
         println!("  Claude 프로젝트 폴더 {}개", std::fs::read_dir(&projects).map(|d| d.count()).unwrap_or(0));
-        let _ = time("  키퍼 창 목록 한 번", 5, || crate::keep::list().map(|l| l.len()));
+        let _ = time("  키퍼 자리 목록 한 번", 5, || crate::keep::list().map(|l| l.len()));
         for repo in [std::env::var("GGL_COST_REPO").unwrap_or_default(), env!("CARGO_MANIFEST_DIR").to_string()] {
             if repo.is_empty() {
                 continue;
