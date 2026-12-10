@@ -3,7 +3,7 @@
 // 보지 않아서 2026-12-10에 뺐다 (hide처럼 사람에게는 나를 기다리는 것만).
 import { lazy, Suspense } from "react";
 import { IconButton, kindLabel, mb, STATUS_TEXT } from "./agents";
-import { Bot, Files, GitGraph, Zzz } from "./icons";
+import { Bot, Files, GitGraph, Leave } from "./icons";
 import type { Agent } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
@@ -51,7 +51,7 @@ export default function AgentTab(props: Props) {
               onClick={() => props.onSleep([pane])}
               disabled={props.leaving.length > 0}
             >
-              <Zzz size={16} />
+              <Leave size={16} />
             </IconButton>
           )}
         </header>

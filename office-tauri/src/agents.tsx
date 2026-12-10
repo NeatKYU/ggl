@@ -22,7 +22,7 @@ import {
   Power,
   Sparkles,
   Terminal,
-  Zzz,
+  Leave,
   Spinner,
 } from "./icons";
 import type { Activity, Agent, Desk, Kind, Office, Shell, Sleeper, Status, ToolGroup, ToolUse } from "./types";
@@ -454,7 +454,7 @@ export function AgentsPanel(props: PanelProps) {
           onClick={() => setConfirm((c) => !c)}
           disabled={leaving.length > 0 || sleepable.length === 0}
         >
-          <Zzz size={15} />
+          <Leave size={15} />
         </IconButton>
       </header>
 
@@ -472,7 +472,7 @@ export function AgentsPanel(props: PanelProps) {
                 onSleep(sleepable.map((d) => d.pane!));
               }}
             >
-              <Zzz size={13} /> 퇴근
+              <Leave size={13} /> 퇴근
             </button>
             <button type="button" className="pill" onClick={() => setConfirm(false)}>
               그만두기
@@ -563,7 +563,7 @@ export function AgentsPanel(props: PanelProps) {
               aria-expanded={showSleepers}
             >
               {showSleepers ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              <Zzz size={13} />
+              <Leave size={13} />
               <span className="group-name">퇴근</span>
               <span className="count">{office.sleepers.length}</span>
             </button>
@@ -805,7 +805,7 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
               onClick={run(() => props.onSleep([pane]))}
               title="Ctrl+C로 닫고, 퇴근 목록에서 같은 대화로 다시 깨울 수 있어요"
             >
-              <Zzz size={14} /> 퇴근시키기
+              <Leave size={14} /> 퇴근시키기
             </button>
           )}
           <hr />

@@ -32,7 +32,7 @@ import {
   PanelLeft,
   Plus,
   Terminal,
-  Zzz,
+  Leave,
 } from "./icons";
 import type { Activity, Agent, FileFlags, FileRef, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
 
@@ -901,7 +901,7 @@ export default function App() {
         </span>
         {office.sleepers.length > 0 && (
           <span className="sb-item" title="퇴근한 에이전트">
-            <Zzz size={12} /> {office.sleepers.length}
+            <Leave size={12} /> {office.sleepers.length}
           </span>
         )}
         {project && (
