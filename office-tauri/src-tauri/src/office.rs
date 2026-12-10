@@ -26,6 +26,8 @@ pub struct Office {
     pub shells: Vec<Shell>,
     /// 깨어 있는 에이전트가 쓰는 메모리 합 (MB)
     pub payroll_mb: u32,
+    /// 이 맥의 메모리 (MB). 에이전트 메모리가 4분의 1을 넘으면 상태 줄에서 칠한다
+    pub ram_mb: u32,
 }
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -137,7 +139,7 @@ pub fn build(sleepers_file: &Path) -> Office {
         .collect();
     let projects = claude_projects();
     let now = SystemTime::now();
-    let mut office = Office { shells: office_shells(&kept), ..Default::default() };
+    let mut office = Office { shells: office_shells(&kept), ram_mb: payroll::ram_mb(), ..Default::default() };
     for a in &seats {
         let (kind, cwd) = (a.kind.as_str(), &a.cwd);
         // 대화에 제목이 생기기 전 (막 띄웠을 때)은 터미널 제목이 비었거나 "Claude Code", 셸이 띄운 명령 그대로다.

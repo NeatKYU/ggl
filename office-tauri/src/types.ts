@@ -82,6 +82,8 @@ export type Office = {
   shells: Shell[];
   /** 깨어 있는 에이전트가 쓰는 메모리 합 (MB) */
   payroll_mb: number;
+  /** 이 맥의 메모리 (MB). 에이전트 메모리가 4분의 1을 넘으면 상태 줄에서 칠한다 */
+  ram_mb: number;
 };
 
 /** 화면에서 쓰는 모양: 에이전트 하나와 그 도우미 */

@@ -19,19 +19,6 @@ function Svg({ size = 16, children }: Props & { children: React.ReactNode }) {
   );
 }
 
-export const Sun = (p: Props) => (
-  <Svg {...p}>
-    <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-  </Svg>
-);
-
-export const Moon = (p: Props) => (
-  <Svg {...p}>
-    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-  </Svg>
-);
-
 export const Branch = (p: Props) => (
   <Svg {...p}>
     <circle cx="6" cy="5" r="2" />
@@ -180,29 +167,6 @@ export const ChevronRight = (p: Props) => (
 export const ChevronDown = (p: Props) => (
   <Svg {...p}>
     <path d="M6 9l6 6 6-6" />
-  </Svg>
-);
-
-/** 허락을 기다림 */
-export const Hand = (p: Props) => (
-  <Svg {...p}>
-    <path d="M18 11V6.5a1.5 1.5 0 0 0-3 0V11M15 10.5v-6a1.5 1.5 0 0 0-3 0v6M12 10V5.5a1.5 1.5 0 0 0-3 0V12" />
-    <path d="M18 8.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1.5a7 7 0 0 1-5.6-2.8L4 14.5a1.6 1.6 0 0 1 2.4-2l2.6 2.2V12" />
-  </Svg>
-);
-
-/** 보고 (끝남) */
-export const Inbox = (p: Props) => (
-  <Svg {...p}>
-    <path d="M3 13l2.5-7.5A2 2 0 0 1 7.4 4h9.2a2 2 0 0 1 1.9 1.5L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-    <path d="M3 13h5l1.5 2.5h5L16 13h5" />
-  </Svg>
-);
-
-/** 일하는 중 */
-export const Pulse = (p: Props) => (
-  <Svg {...p}>
-    <path d="M3 12h4l2.5-6 5 12 2.5-6H21" />
   </Svg>
 );
 

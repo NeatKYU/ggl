@@ -81,6 +81,7 @@ const OFFICE: Office = {
     { pane: "k21", cwd: `${HOME}/dev/client/Sun-Onboarding`, program: null, left_by: "claude", mem_mb: null },
   ],
   payroll_mb: 5080,
+  ram_mb: 16384,
 };
 
 const PROJECT: Project = {

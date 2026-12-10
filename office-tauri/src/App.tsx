@@ -29,13 +29,8 @@ import {
   FolderPlus,
   Gear,
   GitGraph as GitIcon,
-  Hand,
-  Inbox,
-  Moon,
   PanelLeft,
   Plus,
-  Pulse,
-  Sun,
   Terminal,
   Zzz,
 } from "./icons";
@@ -589,7 +584,8 @@ export default function App() {
       </div>
     );
 
-  const working = desks.filter((d) => d.status === "working").length;
+  /** 에이전트 메모리가 맥 메모리의 4분의 1을 넘으면 상태 줄에서 칠한다 (16GB 맥이면 4GB) */
+  const heavy = office.ram_mb > 0 && office.payroll_mb * 4 >= office.ram_mb;
   const waiting = agents.filter((a) => a.lead.status === "blocked");
   const reports = agents.filter((a) => a.lead.status === "done");
   const activeFile = activeTab?.kind === "file" ? activeTab.key : null;
@@ -635,7 +631,11 @@ export default function App() {
     <div className={`frame${view ? "" : " no-side"}`} style={view ? { gridTemplateColumns: `56px ${side.size}px minmax(0, 1fr)` } : undefined}>
       <nav className="actbar" aria-label="화면 고르기">
         <img className="logo" src={theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />
-        <ActButton on={view === "agents"} label="에이전트 (⌘⇧A)" onClick={() => showView("agents")}>
+        <ActButton
+          on={view === "agents"}
+          label={["에이전트 (⌘⇧A)", waiting.length && `허락 기다림 ${waiting.length}`, reports.length && `보고 ${reports.length}`].filter(Boolean).join(" · ")}
+          onClick={() => showView("agents")}
+        >
           <Bot size={21} />
           {(waiting.length > 0 || reports.length > 0) && (
             <i className={`badge ${waiting.length ? "ask" : "report"}`}>{waiting.length || reports.length}</i>
@@ -653,12 +653,6 @@ export default function App() {
         </ActButton>
         <ActButton label={view ? "옆 패널 접기 (⌘B)" : "옆 패널 펴기 (⌘B)"} onClick={() => setView((v) => (v ? null : "agents"))}>
           <PanelLeft size={19} />
-        </ActButton>
-        <ActButton
-          label={theme === "light" ? "어두운 테마로" : "밝은 테마로"}
-          onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-        >
-          {theme === "light" ? <Moon size={19} /> : <Sun size={19} />}
         </ActButton>
       </nav>
 
@@ -888,16 +882,15 @@ export default function App() {
       </main>
 
       <footer className="statusbar">
-        <span className="sb-item" title="일하는 에이전트 (도우미 포함)">
-          <Pulse size={12} /> {working}
-        </span>
-        <span className={`sb-item${waiting.length ? " ask" : ""}`} title="허락을 기다리는 에이전트">
-          <Hand size={12} /> {waiting.length}
-        </span>
-        <span className={`sb-item${reports.length ? " report" : ""}`} title="끝내고 보고를 기다리는 에이전트">
-          <Inbox size={12} /> {reports.length}
-        </span>
-        <span className="sb-item" title="깨어 있는 에이전트가 쓰는 메모리 (Activity Monitor와 같은 값)">
+        {/* 나를 기다리는 것(허락·보고)은 아이콘 줄의 에이전트 배지 한 곳에만. 여기는 맥 사정만 */}
+        <span
+          className={`sb-item${heavy ? " heavy" : ""}`}
+          title={
+            heavy
+              ? `깨어 있는 에이전트가 이 맥 메모리(${mb(office.ram_mb)})의 4분의 1을 넘게 써요. 쉬는 에이전트를 퇴근시키면 줄어요`
+              : "깨어 있는 에이전트가 쓰는 메모리 (Activity Monitor와 같은 값)"
+          }
+        >
           <Chip size={12} /> {mb(office.payroll_mb)}
         </span>
         {office.sleepers.length > 0 && (

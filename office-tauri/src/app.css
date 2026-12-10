@@ -403,8 +403,8 @@ svg { flex: 0 0 auto; }
 .sb-item { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px; background: transparent; font-variant-numeric: tabular-nums; }
 button.sb-item { cursor: pointer; }
 button.sb-item:hover { background: var(--hover); color: var(--text); }
-.sb-item.ask { color: var(--st-ask-ink); font-weight: 700; }
-.sb-item.report { color: var(--st-done-ink); font-weight: 700; }
+/* 에이전트 메모리가 맥 메모리의 4분의 1을 넘었다 */
+.sb-item.heavy { color: var(--ask); font-weight: 700; }
 .dot { width: 7px; height: 7px; border-radius: 50%; }
 .dot.good { background: var(--work); }
 .dot.bad { background: var(--danger); }
