@@ -20,6 +20,8 @@ type Props = {
   onFiles: (cwd: string) => void;
   leaving: string[];
   error?: string;
+  /** 바뀌면 대화창에 포커스 (옆 패널·탭 줄에서 이 탭을 연 것, App.tsx의 `focusTerm`) */
+  focusKey: number;
 };
 
 export default function AgentTab(props: Props) {
@@ -70,7 +72,7 @@ export default function AgentTab(props: Props) {
       {pane ? (
         <div className="ag-term">
           <Suspense fallback={<div className="agt-note">대화창 여는 중…</div>}>
-            <AgentTerminal pane={pane} dark={props.dark} alive={!!lead} />
+            <AgentTerminal pane={pane} dark={props.dark} alive={!!lead} focusKey={props.focusKey} />
           </Suspense>
         </div>
       ) : (

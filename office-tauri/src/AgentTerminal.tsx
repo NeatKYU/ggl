@@ -163,6 +163,9 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
   t.attachCustomKeyEventHandler((e) => {
     if (e.type === "keypress") return false;
     if (e.type !== "keydown") return true;
+    // ⌃Tab은 앱의 탭 넘기기 (App.tsx 단축키). xterm은 Tab으로 바꿔 에이전트에 보내고 이벤트를 막아서, 대화창에 포커스가
+    // 있으면 탭이 안 넘어갔다 (옆 패널에서 열면 포커스가 대화창으로 오니 더 자주 걸린다, 2026-12-10)
+    if (e.ctrlKey && !e.metaKey && e.code === "Tab") return false;
     // Shift+Enter는 줄바꿈: xterm은 그냥 Enter(\r)로 보내서 Claude가 바로 보내 버렸다.
     // kitty 키보드 규약의 Shift+Enter를 보낸다 (Claude가 줄바꿈으로 받는다).
     if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -272,9 +275,11 @@ type Props = {
   alive?: boolean;
   /** 키퍼의 셸 창이다 (끝나면 "셸이 끝났어요") */
   shell?: boolean;
+  /** 바뀌면(그리고 처음 뜰 때 0이 아니면) 입력칸에 포커스: 옆 패널·탭 줄 등에서 이 창을 연 것 (App.tsx의 `focusTerm`) */
+  focusKey?: number;
 };
 
-export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) {
+export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey }: Props) {
   /** 지금 보는 창 (한 번만 만드는 화면 안에서 쓴다) */
   const paneNow = useRef(pane);
   paneNow.current = pane;
@@ -473,6 +478,14 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell }: Props) 
     t.options.fontSize = termFontSize;
     box.current?.dispatchEvent(new Event("ggl-refit"));
   }, [termFontSize]);
+
+  // 옆 패널·탭 줄에서 이 창을 열었으면 바로 칠 수 있게 입력칸에 포커스 (2026-12-10 「사이드에서 탭을 클릭해서 열었으면
+  // 포커싱이 가도록, 탭 클릭하고 터미널 또 클릭해야함」). 탭이 막 그려지는 중이면 숨은 칸이 포커스를 못 받아서 다음 그림에서
+  useEffect(() => {
+    if (!focusKey) return;
+    const id = requestAnimationFrame(() => term.current?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [focusKey]);
 
   return (
     <div className={`agt${focused ? " focused" : ""}`}>

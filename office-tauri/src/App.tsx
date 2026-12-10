@@ -155,6 +155,12 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(query.get("pick"));
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
+  /**
+   * 대화창에 포커스를 보내 달라는 부탁 수. 사람이 에이전트·터미널 탭을 열 때(옆 패널·탭 줄·사무실을 누르거나 + 로 새로 띄울 때)
+   * 하나 늘리면 그 대화창이 입력칸에 포커스를 준다 (2026-12-10 「탭 클릭하고 터미널 또 클릭해야함」, `AgentTerminal`의 `focusKey`)
+   */
+  const [termFocus, setTermFocus] = useState(0);
+  const focusTerm = () => setTermFocus((n) => n + 1);
   const [flags, setFlags] = useState<Record<string, FileFlags>>({});
   const [request, setRequest] = useState<OpenRequest | null>(null);
   const [editorWanted, setEditorWanted] = useState(false);
@@ -563,6 +569,7 @@ export default function App() {
   const select = async (id: string, pin: boolean) => {
     setSelected(id);
     openAgent(id.split("/")[0], pin);
+    focusTerm();
     const d = desks.find((x) => x.id === id);
     const r = d && (await rootOf(d.cwd));
     if (r) setRoot(r);
@@ -624,9 +631,11 @@ export default function App() {
       // 셸도 키퍼에 띄운다 (Skein을 꺼도 남는다). 키퍼를 못 쓰면 예전처럼 Skein 안에서 연다
       try {
         openShell(await call<string>("new_tab", { cwd }), cwd ?? "");
+        focusTerm();
       } catch (e) {
         const key = `term:${Date.now()}`;
         addTab({ key, kind: "term", pane: key, cwd: cwd ?? "", title: `${cwd ? base(cwd) : "~"} · 터미널` });
+        focusTerm();
         say(`키퍼에 못 띄워서 Skein 안에서 열었어요 (Skein을 끄면 같이 꺼져요): ${e}`);
       }
       return;
@@ -643,6 +652,7 @@ export default function App() {
         rules: custom?.rules ?? null,
       });
       openAgent(id, true);
+      focusTerm();
     } catch (e) {
       say(`열지 못했어요: ${e}`);
     }
@@ -692,7 +702,10 @@ export default function App() {
               onSleep={sleep}
               onEnd={end}
               onWake={wake}
-              onOpenShell={(s) => openShell(s.pane, s.cwd)}
+              onOpenShell={(s) => {
+                openShell(s.pane, s.cwd);
+                focusTerm();
+              }}
               leaving={leaving}
               ending={ending}
               waking={waking}
@@ -763,6 +776,7 @@ export default function App() {
                   type="button"
                   className="tab-name"
                   onClick={() => {
+                    if (t.kind === "agent" || t.kind === "term") focusTerm();
                     if (t.key === active) followTab(t);
                     else setActive(t.key);
                   }}
@@ -850,6 +864,7 @@ export default function App() {
               onFiles={filesOf}
               leaving={leaving}
               error={pane ? errors[pane] : undefined}
+              focusKey={termFocus}
             />
           )}
           {activeTab?.kind === "term" && (
@@ -860,6 +875,7 @@ export default function App() {
                   cwd={isKeep(activeTab.pane) ? undefined : activeTab.cwd}
                   shell={isKeep(activeTab.pane)}
                   dark={theme === "dark"}
+                  focusKey={termFocus}
                 />
               </Suspense>
             </div>
@@ -899,7 +915,17 @@ export default function App() {
               ),
           )}
           {/* 고른 탭이 없으면(탭이 없거나 사무실 단추·⌃⇧A로 비웠으면) 바탕에 사무실 */}
-          {!activeTab && <OfficeFloor agents={agents} activities={activities} onOpen={openAgent} selected={selected} />}
+          {!activeTab && (
+            <OfficeFloor
+              agents={agents}
+              activities={activities}
+              onOpen={(id, pin) => {
+                openAgent(id, pin);
+                focusTerm();
+              }}
+              selected={selected}
+            />
+          )}
           {toast && <div className="toast">{toast}</div>}
         </div>
       </main>
