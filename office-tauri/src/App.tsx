@@ -1,6 +1,6 @@
 // 화면 뼈대 (편집기 바탕): 왼쪽 끝 아이콘 줄, 옆 패널(에이전트 목록 | 파일), 가운데 탭(파일 · 에이전트 대화창 · 깃 그래프),
 // 아래 상태 줄. 편집기(CodeMirror)는 파일을 처음 열 때만 불러온다.
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import AgentTab from "./AgentTab";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
@@ -26,7 +26,6 @@ import {
   Chip,
   Close,
   Files,
-  FolderPlus,
   Gear,
   GitGraph as GitIcon,
   PanelLeft,
@@ -181,6 +180,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   /** 탭 줄 + 메뉴가 열렸다 (단추 자리) */
   const [addMenu, setAddMenu] = useState<DOMRect | null>(null);
+  /** 에이전트 목록의 프로젝트 + 로 연 메뉴면 그 폴더에서 띄운다 (탭 줄 + 는 null = 보고 있는 곳) */
+  const [addFolder, setAddFolder] = useState<string | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   const ws = useRef<WorkspaceHandle>(null);
   const tabsRef = useRef<Tab[]>([]);
@@ -317,14 +318,27 @@ export default function App() {
     setProjects(ps);
     remember("ggl.projects", JSON.stringify(ps));
   };
-  /** 폴더 고르기 창으로 프로젝트를 더하고 `then`으로 연다 */
-  const addProject = async (then: (r: string) => void) => {
+  /** 폴더 고르기 창(⌘·⇧로 여러 개)으로 프로젝트를 더하고 고른 첫 저장소를 `then`으로 연다.
+   * 프로젝트는 한 목록(`ggl.projects`)이라 어디서 더해도 에이전트 목록·파일·깃 그래프에 같이 보인다 */
+  const addProject = async (then?: (r: string) => void) => {
     try {
-      const r = await call<string | null>("pick_project", { start: root ?? undefined });
-      if (!r) return;
-      if (!projects.includes(r)) saveProjects([...projects, r]);
-      then(r);
-      say(`${base(r)} 프로젝트를 더했어요`);
+      const { roots: picked, skipped } = await call<{ roots: string[]; skipped: string[] }>("pick_projects", {
+        start: root ?? undefined,
+      });
+      if (!picked.length && !skipped.length) return;
+      const fresh = picked.filter((r) => !projects.includes(r));
+      if (fresh.length) saveProjects([...projects, ...fresh]);
+      if (picked.length) then?.(picked[0]);
+      const names = (rs: string[]) => rs.map(base).join(", ");
+      say(
+        [
+          fresh.length && `${names(fresh)} 프로젝트를 더했어요`,
+          picked.length > fresh.length && `${names(picked.filter((r) => !fresh.includes(r)))}는 이미 있어요`,
+          skipped.length && `git 저장소가 아니라 못 더했어요: ${names(skipped)}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
     } catch (e) {
       say(String(e));
     }
@@ -605,13 +619,14 @@ export default function App() {
   const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${shellName(cwd)} · 터미널` });
   const newTab = async (agent: string | null) => {
     setAddMenu(null);
+    const cwd = addFolder ?? newTabCwd;
     if (!agent) {
       // 셸도 키퍼에 띄운다 (Skein을 꺼도 남는다). 키퍼를 못 쓰면 예전처럼 Skein 안에서 연다
       try {
-        openShell(await call<string>("new_tab", { cwd: newTabCwd }), newTabCwd ?? "");
+        openShell(await call<string>("new_tab", { cwd }), cwd ?? "");
       } catch (e) {
         const key = `term:${Date.now()}`;
-        addTab({ key, kind: "term", pane: key, cwd: newTabCwd ?? "", title: `${newTabCwd ? base(newTabCwd) : "~"} · 터미널` });
+        addTab({ key, kind: "term", pane: key, cwd: cwd ?? "", title: `${cwd ? base(cwd) : "~"} · 터미널` });
         say(`키퍼에 못 띄워서 Skein 안에서 열었어요 (Skein을 끄면 같이 꺼져요): ${e}`);
       }
       return;
@@ -620,7 +635,7 @@ export default function App() {
     say(`${agentName(agent)} 켜는 중…`);
     try {
       const id = await call<string>("new_tab", {
-        cwd: newTabCwd,
+        cwd,
         agent,
         args: launchArgs(agent),
         command: custom?.command ?? null,
@@ -637,6 +652,10 @@ export default function App() {
     <div className={`frame${view ? "" : " no-side"}`} style={view ? { gridTemplateColumns: `56px ${side.size}px minmax(0, 1fr)` } : undefined}>
       <nav className="actbar" aria-label="화면 고르기">
         <img className="logo" src={theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />
+        {/* 프로젝트 추가는 여기 한 곳 (2026-12-10 「로고와 에이전트 사이에 + 로」). 파일 패널을 보고 있으면 더한 첫 저장소를 연다 */}
+        <ActButton label="프로젝트 추가 (⌘를 누른 채 여러 폴더를 한 번에 골라도 돼요)" onClick={() => addProject(view === "files" ? setRoot : undefined)}>
+          <Plus size={20} />
+        </ActButton>
         <ActButton
           on={view === "agents"}
           label={["에이전트 (⌘⇧A)", waiting.length && `허락 기다림 ${waiting.length}`, reports.length && `보고 ${reports.length}`].filter(Boolean).join(" · ")}
@@ -681,13 +700,19 @@ export default function App() {
               officeOn={!activeTab}
               onOffice={toggleOffice}
               shellOn={activeTab?.kind === "term" ? activeTab.pane : null}
+              projects={projects}
+              onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
+              onNewIn={(folder, at) => {
+                const same = !!addMenu && addFolder === folder;
+                setAddFolder(folder);
+                setAddMenu(same ? null : at);
+              }}
             />
           ) : root ? (
             <FilesPanel
               root={root}
               roots={allRoots}
               onRoot={setRoot}
-              onAdd={() => addProject(setRoot)}
               files={files}
               project={project}
               active={activeTab?.kind === "file" && activeTab.file.root === root && !activeTab.file.rev ? activeTab.file.path : null}
@@ -700,12 +725,7 @@ export default function App() {
               refreshing={filesSpin}
             />
           ) : (
-            <div className="notice">
-              <p>에이전트가 일하는 저장소가 아직 없어요</p>
-              <button type="button" className="set-btn" onClick={() => addProject(setRoot)}>
-                <FolderPlus size={14} /> 프로젝트 추가
-              </button>
-            </div>
+            <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 아이콘 줄 맨 위의 + 로 프로젝트를 더해요</p>
           )}
           <Splitter
             dir="x"
@@ -767,12 +787,15 @@ export default function App() {
           })}
           <button
             type="button"
-            className={`tab-add${addMenu ? " open" : ""}`}
+            className={`tab-add${addMenu && !addFolder ? " open" : ""}`}
             title="새 터미널 · 새 에이전트"
             aria-label="새 터미널 또는 새 에이전트"
             aria-haspopup="menu"
-            aria-expanded={!!addMenu}
-            onClick={(e) => setAddMenu(addMenu ? null : e.currentTarget.getBoundingClientRect())}
+            aria-expanded={!!addMenu && !addFolder}
+            onClick={(e) => {
+              setAddFolder(null);
+              setAddMenu(addMenu && !addFolder ? null : e.currentTarget.getBoundingClientRect());
+            }}
           >
             <Plus size={15} />
           </button>
@@ -780,7 +803,7 @@ export default function App() {
         {addMenu && (
           <AddMenu
             at={addMenu}
-            folder={newTabCwd}
+            folder={addFolder ?? newTabCwd}
             onPick={newTab}
             onMore={() => {
               setAddMenu(null);
@@ -849,7 +872,7 @@ export default function App() {
               onResetOrder={resetAgentOrder}
               projects={projects}
               agentRoots={roots}
-              onAddProject={() => addProject(setRoot)}
+              onAddProject={() => void addProject()}
               onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
             />
           )}
@@ -866,12 +889,6 @@ export default function App() {
                       closeTab(t.key);
                       openGit(r);
                     }}
-                    onAdd={() =>
-                      addProject((r) => {
-                        closeTab(t.key);
-                        openGit(r);
-                      })
-                    }
                     onOpenFile={openFile}
                     stamp={stamp}
                     agentsHere={desks.filter((d) => d.cwd === t.root || d.cwd.startsWith(`${t.root}/`)).length}
@@ -965,7 +982,7 @@ function AddMenu(props: {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const away = (e: MouseEvent) => {
-      if ((e.target as Element).closest?.(".tab-add")) return;
+      if ((e.target as Element).closest?.(".tab-add, [data-add-menu]")) return;
       if (!box.current?.contains(e.target as Node)) props.onClose();
     };
     const key = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
@@ -977,8 +994,15 @@ function AddMenu(props: {
     };
   }, []);
   const where = props.folder ? base(props.folder) : "홈 폴더";
+  // 단추 아래에 펴고, 창 아래로 넘치면 단추 위로 (에이전트 목록 아래쪽 프로젝트의 + 에서 열 때)
+  const [top, setTop] = useState(props.at.bottom + 4);
+  useLayoutEffect(() => {
+    const h = box.current?.offsetHeight ?? 0;
+    const below = props.at.bottom + 4;
+    setTop(below + h > window.innerHeight - 8 ? Math.max(8, props.at.top - 4 - h) : below);
+  }, [props.at]);
   return (
-    <div className="menu add-menu" role="menu" ref={box} style={{ top: props.at.bottom + 4, left: Math.max(8, props.at.right - 240) }}>
+    <div className="menu add-menu" role="menu" ref={box} style={{ top, left: Math.max(8, props.at.right - 240) }}>
       <span className="menu-note">{where}에서 열어요</span>
       <button type="button" role="menuitem" onClick={() => props.onPick(null)} title="Skein 안에서 셸을 띄워요. 탭을 닫으면 셸도 끝나요">
         <Terminal size={14} /> 새 터미널

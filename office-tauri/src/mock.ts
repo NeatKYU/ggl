@@ -596,7 +596,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       agents: MOCK_AGENTS,
       extra: Object.fromEntries(((args?.extra as string[] | undefined) ?? []).map((w) => [w, w === "aider" ? "/opt/homebrew/bin/aider" : null])),
     },
-    pick_project: `${HOME}/dev/freezz-farm`,
+    pick_projects: { roots: [`${HOME}/dev/freezz-farm`, `${HOME}/dev/client/freezz-admin`], skipped: [`${HOME}/Downloads`] },
     agent_models: {
       claude: { default: "opus", effort: "high", effort_varies: true },
       codex: {

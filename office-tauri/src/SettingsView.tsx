@@ -6,7 +6,7 @@ import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
-import { Folder, FolderPlus, Minus, Plus, Search } from "./icons";
+import { Folder, Minus, Plus, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { call } from "./bridge";
@@ -25,6 +25,7 @@ type Props = {
   /** 사용자가 더한 프로젝트와 에이전트가 일하는 저장소 */
   projects: string[];
   agentRoots: string[];
+  /** 폴더 고르기 창으로 프로젝트를 더한다 (아이콘 줄의 + 와 같다) */
   onAddProject: () => void;
   onRemoveProject: (root: string) => void;
 };
@@ -452,8 +453,19 @@ export default function SettingsView(props: Props) {
     {
       id: "projects",
       name: "프로젝트",
-      note: "에이전트가 일하는 저장소는 저절로 들어가요",
+      note: "에이전트가 일하는 저장소는 더하지 않아도 저절로 들어가요",
       items: [
+        {
+          key: "p-add",
+          title: "프로젝트 추가",
+          desc: "폴더 고르기 창에서 git 저장소를 골라요 (⌘·⇧로 여러 개). 왼쪽 아이콘 줄 맨 위의 + 와 같아요",
+          words: "더하기 연결 폴더 저장소",
+          node: (
+            <button type="button" className="set-btn" onClick={props.onAddProject}>
+              <Plus size={13} /> 추가…
+            </button>
+          ),
+        },
         ...props.projects.map((r) => ({
           key: `p:${r}`,
           title: r.slice(r.lastIndexOf("/") + 1),
@@ -467,16 +479,6 @@ export default function SettingsView(props: Props) {
             </>
           ),
         })),
-        {
-          key: "add",
-          title: "프로젝트 추가",
-          desc: "폴더를 고르면 깃 그래프와 파일 목록의 저장소 고르기에 들어가요",
-          node: (
-            <button type="button" className="set-btn" onClick={props.onAddProject}>
-              <FolderPlus size={14} /> 추가
-            </button>
-          ),
-        },
       ],
     },
     {

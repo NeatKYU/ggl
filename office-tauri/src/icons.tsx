@@ -117,13 +117,6 @@ export const FileIcon = (p: Props) => (
   </Svg>
 );
 
-export const FolderPlus = (p: Props) => (
-  <Svg {...p}>
-    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-    <path d="M12 10.5v5M9.5 13h5" />
-  </Svg>
-);
-
 export const Folder = (p: Props) => (
   <Svg {...p}>
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />

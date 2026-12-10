@@ -3,12 +3,10 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { IconButton, Loading, revealIn } from "./agents";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
 import { fuzzy } from "./fuzzy";
-import { ChevronDown, ChevronRight, Folder, FolderPlus, Refresh, Search } from "./icons";
+import { ChevronDown, ChevronRight, Folder, Refresh, Search } from "./icons";
 import type { Changed, Project } from "./types";
 
 export const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-/** 저장소 고르기 목록 끝의 "프로젝트 추가" 항목 값 */
-export const ADD_PROJECT = "\u0000add";
 
 type Node = { dirs: Map<string, Node>; files: string[] };
 
@@ -86,8 +84,6 @@ type TreeProps = {
   root: string;
   roots: string[];
   onRoot: (root: string) => void;
-  /** 프로젝트 추가 (폴더 고르기 창) */
-  onAdd: () => void;
   files: string[] | null;
   project: Project | null;
   /** 지금 편집기에서 보고 있는 이 저장소 안의 파일 */
@@ -155,7 +151,7 @@ export function FilesPanel(props: TreeProps) {
           <Folder size={13} />
           <select
             value={root}
-            onChange={(e) => (e.target.value === ADD_PROJECT ? props.onAdd() : onRoot(e.target.value))}
+            onChange={(e) => onRoot(e.target.value)}
             aria-label="저장소"
           >
             {[...new Set([root, ...roots])].map((r) => (
@@ -163,12 +159,8 @@ export function FilesPanel(props: TreeProps) {
                 {base(r)}
               </option>
             ))}
-            <option value={ADD_PROJECT}>＋ 프로젝트 추가…</option>
           </select>
         </label>
-        <IconButton label="프로젝트 추가 (폴더를 골라 이 목록에 더해요)" onClick={props.onAdd}>
-          <FolderPlus size={14} />
-        </IconButton>
         <span className="grow" />
         <IconButton label="파일 찾기 (⌘P)" onClick={props.onQuick}>
           <Search size={15} />

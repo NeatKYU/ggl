@@ -19,10 +19,12 @@ import {
   More,
   Pencil,
   Plug,
+  Plus,
   Power,
   Sparkles,
   Terminal,
   Leave,
+  Minus,
   Spinner,
 } from "./icons";
 import type { Activity, Agent, Desk, Kind, Office, Shell, Sleeper, Status, ToolGroup, ToolUse } from "./types";
@@ -295,7 +297,17 @@ type PanelProps = {
   onOffice: () => void;
   /** 지금 탭이 이 터미널 창이다 (그 줄을 칠한다) */
   shellOn: string | null;
+  /** 사용자가 더한 프로젝트 (저장소 맨 위 폴더, 아이콘 줄의 + 로 더한다). 에이전트가 없어도 목록에 폴더로 보인다 */
+  projects: string[];
+  /** 더한 프로젝트를 목록에서 뺀다 (폴더는 그대로) */
+  onRemoveProject: (root: string) => void;
+  /** 그 프로젝트 폴더에서 새 에이전트·터미널 (탭 줄 + 메뉴를 그 자리에 연다) */
+  onNewIn: (folder: string, at: DOMRect) => void;
 };
+
+/** 목록의 프로젝트 이름 (office.rs의 project_name과 같게): 폴더 이름, 홈이면 홈 (~). 브랜치 작업 폴더는 원래 저장소 */
+const projectRoot = (cwd: string) => cwd.split("/.claude/worktrees/")[0];
+const projectName = (root: string) => (/^\/Users\/[^/]+\/?$/.test(root) ? "홈 (~)" : root.slice(root.lastIndexOf("/") + 1));
 
 /** 옆 패널 목록(`box`)만 굴려서 `el` 줄이 보이게 한다. 이미 보이면 그대로, 아니면 가운데쯤으로.
  * `scrollIntoView`는 바깥 화면까지 밀어 올릴 수 있어서 쓰지 않는다 */
@@ -318,6 +330,8 @@ export function AgentsPanel(props: PanelProps) {
   useEffect(() => void Object.assign(folded, { closed, sleepers: showSleepers, shells: showShells }), [closed, showSleepers, showShells]);
   /** 메뉴가 열린 에이전트 */
   const [menu, setMenu] = useState<{ desk: Desk; at: DOMRect } | null>(null);
+  /** 메뉴가 열린 프로젝트 줄 (… 단추나 오른쪽 클릭) */
+  const [groupMenu, setGroupMenu] = useState<{ name: string; at: DOMRect } | null>(null);
 
   const [order, setOrder] = useState<Order>(loadOrder);
   useEffect(() => {
@@ -348,10 +362,23 @@ export function AgentsPanel(props: PanelProps) {
   });
 
   const groups = new Map<string, Agent[]>();
+  /** 묶음 → 그 프로젝트 폴더 (+ 로 새 에이전트를 띄울 곳). 더한 프로젝트면 그 폴더, 아니면 첫 에이전트의 폴더 */
+  const folderOf = new Map<string, string>();
   for (const a of agents) {
     const g = groups.get(a.lead.project) ?? [];
     g.push(a);
     groups.set(a.lead.project, g);
+    if (!folderOf.has(a.lead.project)) folderOf.set(a.lead.project, projectRoot(a.lead.cwd));
+  }
+  // 더한 프로젝트는 에이전트가 없어도 폴더로 보인다 (거기서 + 로 새 에이전트를 띄운다)
+  /** 에이전트 없이 더한 프로젝트만 있는 묶음 → 그 폴더 (목록에서 뺄 수 있다) */
+  const added = new Map<string, string>();
+  for (const root of props.projects) {
+    const name = projectName(root);
+    folderOf.set(name, root);
+    if (groups.has(name)) continue;
+    groups.set(name, []);
+    added.set(name, root);
   }
   const groupNames = arrange([...groups.keys()], (n) => n, order.groups);
   for (const [name, list] of groups) groups.set(name, arrange(list, (a) => orderKey(a.lead), order.agents));
@@ -373,6 +400,7 @@ export function AgentsPanel(props: PanelProps) {
         active = true;
         setDragging({ what, key, group });
         setMenu(null);
+        setGroupMenu(null);
       }
       const el = (document.elementFromPoint(m.clientX, m.clientY) as Element | null)?.closest(`[${attr}]`);
       const k = el?.getAttribute(attr);
@@ -481,8 +509,15 @@ export function AgentsPanel(props: PanelProps) {
         </div>
       )}
 
-      <div className="pane-body" ref={body} onScroll={() => setMenu(null)}>
-        {agents.length === 0 && <p className="notice">에이전트가 없어요. 탭 줄의 + 로 새 Claude·Codex를 띄워요</p>}
+      <div
+        className="pane-body"
+        ref={body}
+        onScroll={() => {
+          setMenu(null);
+          setGroupMenu(null);
+        }}
+      >
+        {groupNames.length === 0 && <p className="notice">에이전트가 없어요. 왼쪽 아이콘 줄의 + 로 프로젝트를 더하거나 탭 줄의 + 로 새 Claude·Codex를 띄워요</p>}
 
         {groupNames.map((name) => {
           const list = groups.get(name)!;
@@ -490,20 +525,73 @@ export function AgentsPanel(props: PanelProps) {
           const lifted = dragging?.what === "group" && dragging.key === name;
           return (
             <div key={name} className={`group${lifted ? " dragging" : ""}${dropClass(name)}`} data-group-key={name}>
-              <button
-                type="button"
-                className="group-head"
-                onClick={() => !dragged.current && toggle(name)}
-                onPointerDown={(e) => startDrag(e, "group", name, name)}
-                aria-expanded={open}
-                title={`${teamOf.get(name)} · ${name} · 끌어서 순서 바꾸기`}
-              >
-                {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <FolderIcon open={open} size={15} color={teamColor(teams[name])} />
-                <span className="group-name">{name}</span>
-                <span className="count">{list.length}</span>
-              </button>
-              {open && (
+              <div className="group-line">
+                <button
+                  type="button"
+                  className="group-head"
+                  onClick={() => !dragged.current && toggle(name)}
+                  onPointerDown={(e) => startDrag(e, "group", name, name)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setMenu(null);
+                    setGroupMenu({ name, at: new DOMRect(e.clientX, e.clientY, 0, 0) });
+                  }}
+                  aria-expanded={open}
+                  title={`${teamOf.get(name)} · ${folderOf.get(name) ?? name} · 끌어서 순서 바꾸기`}
+                >
+                  {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  <FolderIcon open={open} size={15} color={teamColor(teams[name])} />
+                  <span className="group-name">{name}</span>
+                  <span className="count">{list.length}</span>
+                </button>
+                <span className="group-acts">
+                  {folderOf.has(name) && (
+                    <button
+                      type="button"
+                      className="group-add"
+                      data-add-menu
+                      title={`${name}에서 새 에이전트·터미널`}
+                      aria-label={`${name}에서 새 에이전트·터미널`}
+                      onClick={(e) => props.onNewIn(folderOf.get(name)!, e.currentTarget.getBoundingClientRect())}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`group-add group-more${groupMenu?.name === name ? " open" : ""}`}
+                    title="메뉴 (프로젝트 빼기)"
+                    aria-label={`${name} 메뉴`}
+                    aria-haspopup="menu"
+                    aria-expanded={groupMenu?.name === name}
+                    onClick={(e) => {
+                      setMenu(null);
+                      setGroupMenu(groupMenu?.name === name ? null : { name, at: e.currentTarget.getBoundingClientRect() });
+                    }}
+                  >
+                    <More size={14} />
+                  </button>
+                </span>
+              </div>
+              {open && list.length === 0 && added.has(name) && (
+                <div className="group-body">
+                  <p className="group-empty">
+                    에이전트가 없어요 ·{" "}
+                    <button
+                      type="button"
+                      data-add-menu
+                      onClick={(e) => props.onNewIn(added.get(name)!, e.currentTarget.getBoundingClientRect())}
+                    >
+                      새로 띄우기
+                    </button>{" "}
+                    ·{" "}
+                    <button type="button" onClick={() => props.onRemoveProject(added.get(name)!)} title="목록에서만 빼요. 폴더는 그대로예요">
+                      목록에서 빼기
+                    </button>
+                  </p>
+                </div>
+              )}
+              {open && list.length > 0 && (
                 <div className="group-body">
                   {list.map((a) => {
                     const key = orderKey(a.lead);
@@ -592,6 +680,17 @@ export function AgentsPanel(props: PanelProps) {
       </div>
 
       {menu && <RowMenu {...props} desk={menu.desk} at={menu.at} onClose={() => setMenu(null)} />}
+      {groupMenu && groups.has(groupMenu.name) && (
+        <GroupMenu
+          {...props}
+          name={groupMenu.name}
+          list={groups.get(groupMenu.name)!}
+          root={props.projects.find((r) => projectName(r) === groupMenu.name)}
+          folder={folderOf.get(groupMenu.name)}
+          at={groupMenu.at}
+          onClose={() => setGroupMenu(null)}
+        />
+      )}
     </section>
   );
 }
@@ -741,26 +840,21 @@ function MoreButton(props: RowsProps & { desk: Desk }) {
   );
 }
 
-/** … 메뉴. 종료는 되돌릴 수 없으니 한 번 더 묻는다. */
-function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => void }) {
-  const { desk, at, onClose, leaving } = props;
-  const [asking, setAsking] = useState(false);
+/** 메뉴를 `at` 아래에 열고 (화면 아래가 모자라면 위로), 바깥을 누르거나 Esc면 닫는다. `opener`는 다시 누르면 단추가 닫는 그 단추 */
+function useMenuBox(at: DOMRect, opener: string, onClose: () => void, deps: unknown[]) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<React.CSSProperties>({ visibility: "hidden" });
-  const pane = desk.pane!;
-
-  // 단추 아래에 열고, 화면 아래가 모자라면 위로 연다
   useLayoutEffect(() => {
     const h = box.current?.offsetHeight ?? 0;
     const w = box.current?.offsetWidth ?? 0;
     const top = at.bottom + 4 + h > window.innerHeight - 8 ? at.top - 4 - h : at.bottom + 4;
-    setPos({ top, left: Math.max(8, at.right - w) });
-  }, [asking]);
-
+    // 단추면 단추 오른쪽 끝에 맞추고, 오른쪽 클릭한 자리(폭 0)면 그 자리에서 오른쪽으로 편다
+    const left = at.width ? at.right - w : at.left;
+    setPos({ top, left: Math.max(8, Math.min(left, window.innerWidth - w - 8)) });
+  }, [at, ...deps]);
   useEffect(() => {
     const away = (e: MouseEvent) => {
-      // 같은 … 단추를 다시 누르면 단추가 닫는다
-      if ((e.target as Element).closest?.(".row-more.open")) return;
+      if ((e.target as Element).closest?.(opener)) return;
       if (!box.current?.contains(e.target as Node)) onClose();
     };
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -771,6 +865,93 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
       window.removeEventListener("keydown", key);
     };
   }, []);
+  return { box, pos };
+}
+
+/**
+ * 프로젝트 줄의 … 메뉴 (오른쪽 클릭도). 프로젝트 빼기: 목록에서만 빼고 폴더는 그대로다.
+ * 에이전트가 일하는 폴더는 더하지 않아도 보이니, 그 에이전트를 퇴근시키거나 종료해야 목록에서 빠진다. 그래서 한 번 더 묻는다
+ * (2026-12-10 「프로젝트 제거하는 방법도 있으면 좋겠어」)
+ */
+function GroupMenu(
+  props: PanelProps & { name: string; list: Agent[]; root?: string; folder?: string; at: DOMRect; onClose: () => void },
+) {
+  const { name, list, root, folder, at, onClose } = props;
+  const [asking, setAsking] = useState(false);
+  const { box, pos } = useMenuBox(at, ".group-more.open", onClose, [asking]);
+  const leads = list.map((a) => a.lead).filter((d) => d.pane);
+  const panes = leads.map((d) => d.pane!);
+  const busy = leads.filter((d) => d.status === "working" || d.status === "blocked").length;
+  // 모두 퇴근할 수 있을 때만 퇴근으로 뺀다 (쉬는 Claude, 도우미가 일하지 않을 때)
+  const canSleep = leads.length > 0 && leads.every((d) => d.can_sleep) && props.leaving.length === 0;
+  const remove = (how: "list" | "sleep" | "end") => () => {
+    onClose();
+    if (root) props.onRemoveProject(root);
+    if (how === "sleep") props.onSleep(panes);
+    if (how === "end") panes.forEach(props.onEnd);
+  };
+  return (
+    <div className="menu" role="menu" ref={box} style={pos} aria-label={`${name} 메뉴`}>
+      {asking ? (
+        <div className="menu-ask">
+          <b>{name} 빼기</b>
+          <span>
+            여기서 에이전트 {leads.length}명이 일해요{busy ? ` (지금 일하는 중 ${busy}명)` : ""}. 에이전트를 끝내야 목록에서 빠져요. 폴더는
+            그대로예요.
+            {canSleep && " 퇴근시키면 나중에 퇴근 명부에서 같은 대화로 깨울 수 있어요."}
+          </span>
+          <span className="confirm-btns">
+            {canSleep && (
+              <button type="button" className="pill dark" onClick={remove("sleep")} autoFocus>
+                <Leave size={13} /> 퇴근하고 빼기
+              </button>
+            )}
+            <button type="button" className="pill danger" onClick={remove("end")} autoFocus={!canSleep}>
+              <Power size={13} /> 종료하고 빼기
+            </button>
+            <button type="button" className="pill" onClick={onClose}>
+              그만두기
+            </button>
+          </span>
+        </div>
+      ) : (
+        <>
+          {folder && (
+            <button
+              type="button"
+              role="menuitem"
+              data-add-menu
+              onClick={() => {
+                onClose();
+                props.onNewIn(folder, at);
+              }}
+            >
+              <Plus size={14} /> 새 에이전트·터미널
+            </button>
+          )}
+          <hr />
+          {leads.length === 0 ? (
+            <button type="button" role="menuitem" className="danger" onClick={remove("list")} title="목록에서만 빼요. 폴더는 그대로예요">
+              <Minus size={14} /> 프로젝트 빼기
+            </button>
+          ) : (
+            <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)} title="여기서 일하는 에이전트도 끝내야 빠져요">
+              <Minus size={14} /> 프로젝트 빼기…
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** … 메뉴. 종료는 되돌릴 수 없으니 한 번 더 묻는다. */
+function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => void }) {
+  const { desk, at, onClose, leaving } = props;
+  const [asking, setAsking] = useState(false);
+  // 같은 … 단추를 다시 누르면 단추가 닫는다
+  const { box, pos } = useMenuBox(at, ".row-more.open", onClose, [asking]);
+  const pane = desk.pane!;
 
   const run = (f: () => void) => () => {
     onClose();

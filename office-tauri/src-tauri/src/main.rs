@@ -107,21 +107,26 @@ async fn agent_catalog(app: AppHandle, extra: Option<Vec<String>>, refresh: Opti
     .await
 }
 
-/// 프로젝트 추가: 폴더 고르기 창을 띄우고 고른 폴더의 저장소 맨 위 폴더를 돌려준다.
-/// 그만두면 None, git 저장소가 아니면 에러.
+/// 프로젝트 추가: 폴더 고르기 창(여러 개를 한 번에 고를 수 있다)을 띄우고 고른 폴더들의 저장소 맨 위 폴더를 돌려준다.
+/// `roots` = 더할 저장소 (같은 저장소는 한 번), `skipped` = git 저장소가 아니라 못 더한 폴더. 그만두면 둘 다 비어 있다.
 #[tauri::command]
-async fn pick_project(app: AppHandle, start: Option<String>) -> Result<Option<String>, String> {
+async fn pick_projects(app: AppHandle, start: Option<String>) -> Result<serde_json::Value, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {
-        let _ = tx.send(pick::folder(start.as_deref()));
+        let _ = tx.send(pick::folders(start.as_deref()));
     })
     .map_err(|e| e.to_string())?;
     blocking(move || {
-        let Some(folder) = rx.recv().map_err(|e| e.to_string())? else { return Ok(None) };
-        match files::roots(&[folder.clone()]).into_iter().next() {
-            Some(root) => Ok(Some(root)),
-            None => Err(format!("git 저장소가 아니에요: {folder}")),
+        let folders = rx.recv().map_err(|e| e.to_string())?;
+        let (mut roots, mut skipped) = (Vec::<String>::new(), Vec::<String>::new());
+        for folder in folders {
+            match files::roots(std::slice::from_ref(&folder)).into_iter().next() {
+                Some(root) if !roots.contains(&root) => roots.push(root),
+                Some(_) => {}
+                None => skipped.push(folder),
+            }
         }
+        Ok(serde_json::json!({ "roots": roots, "skipped": skipped }))
     })
     .await
 }
@@ -633,7 +638,7 @@ fn main() {
             seen,
             new_tab,
             agent_catalog,
-            pick_project,
+            pick_projects,
             agent_models,
             sleep_agents,
             end_agent,

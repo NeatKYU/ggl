@@ -5,11 +5,11 @@
 // 보이는 줄 근처만 그린다 (커밋이 수천 개여도 가볍게).
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ago, IconButton, Loading, useShowBusy } from "./agents";
-import { ADD_PROJECT, ChangedRow } from "./files";
+import { ChangedRow } from "./files";
 import { call } from "./bridge";
 import { ConfirmOp, loadCheckouts, loadMenu, RowMenu, TagDialog, useGitOps } from "./gitOps";
 import { Splitter, useStoredSize } from "./split";
-import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, FolderPlus, GitGraph as GitIcon, Refresh, Spinner, TagIcon } from "./icons";
+import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, GitGraph as GitIcon, Refresh, Spinner, TagIcon } from "./icons";
 import type { Changed, CommitInfo, FileRef, GitMenu, Graph, GraphRow, Project } from "./types";
 
 /** 바뀐 파일을 누르면 아래에 뜨는 비교 칸 (CodeMirror 비교 화면이라 누를 때 불러온다) */
@@ -27,8 +27,6 @@ type Props = {
   root: string;
   roots: string[];
   onRoot: (root: string) => void;
-  /** 프로젝트 추가 (폴더 고르기 창) */
-  onAdd: () => void;
   onOpenFile: (f: FileRef) => void;
   /** 바뀌면 다시 읽는다 (저장, 에이전트 상태 변화) */
   stamp: number;
@@ -260,7 +258,7 @@ export default function GitGraph(props: Props) {
           <Folder size={13} />
           <select
             value={root}
-            onChange={(e) => (e.target.value === ADD_PROJECT ? props.onAdd() : onRoot(e.target.value))}
+            onChange={(e) => onRoot(e.target.value)}
             aria-label="저장소"
           >
             {[...new Set([root, ...roots])].map((r) => (
@@ -268,12 +266,8 @@ export default function GitGraph(props: Props) {
                 {base(r)}
               </option>
             ))}
-            <option value={ADD_PROJECT}>＋ 프로젝트 추가…</option>
           </select>
         </label>
-        <IconButton label="프로젝트 추가 (폴더를 골라 이 목록에 더해요)" onClick={props.onAdd}>
-          <FolderPlus size={15} />
-        </IconButton>
         {graph && (
           <span className="chip" title="지금 브랜치">
             <Branch size={12} /> {graph.branch}
