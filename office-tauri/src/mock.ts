@@ -1,5 +1,5 @@
 // 브라우저 미리보기(`npm run dev`)용 가짜 에이전트와 저장소. 화면을 손볼 때 키퍼 없이 볼 수 있게.
-// 주소 뒤에 `?pick=<에이전트 id>&graph=<id>&git=1&theme=dark`를 붙여 연다 (자세한 것은 App.tsx).
+// 주소 뒤에 `?pick=<에이전트 id>&git=1&theme=dark`를 붙여 연다 (자세한 것은 App.tsx).
 import { mockEmit } from "./bridge";
 import type { Activity, CommitInfo, Desk, GitBar, GitItem, GitMenu, GitOp, Graph, GraphRow, Office, Project, ToolUse } from "./types";
 

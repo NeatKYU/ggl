@@ -1,10 +1,10 @@
 // 설정 (설정 탭에서 바꾼다). 이 컴퓨터의 localStorage `ggl.settings`에 남는다.
-// 테마·그래프 켜기·편집기 설정은 원래 자리(App, 편집기)에 따로 남고, 여기에는 그 밖의 것만 둔다.
+// 테마·편집기 설정은 원래 자리(App, 편집기)에 따로 남고, 여기에는 그 밖의 것만 둔다.
 import { useSyncExternalStore } from "react";
 import type { CustomAgent } from "./types";
 
 export type Settings = {
-  /** 그래프 점·도는 호·맥박을 움직인다 */
+  /** 사무실 직원 걷기·목록의 맥박을 움직인다 */
   motion: boolean;
   /** 움직임을 초당 몇 번 옮길지 */
   fps: number;

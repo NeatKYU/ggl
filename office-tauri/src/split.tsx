@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /** 끌어서 바꾸는 칸 크기를 남기는 키 (설정의 "칸 크기 처음으로"가 지운다) */
-const SIZE_KEYS = ["ggl.sideWidth", "ggl.gitDetailWidth", "ggl.gitDiffHeight", "ggl.agentGraphHeight", "ggl.previewPercent"];
+const SIZE_KEYS = ["ggl.sideWidth", "ggl.gitDetailWidth", "ggl.gitDiffHeight", "ggl.previewPercent"];
 const RESET = "ggl:reset-sizes";
 
 /** 모든 칸 크기를 처음으로: 남긴 값을 지우고, 열려 있는 칸은 바로 되돌린다 */

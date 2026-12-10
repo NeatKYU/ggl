@@ -278,7 +278,7 @@ type PanelProps = {
   office: Office;
   agents: Agent[];
   selected: string | null;
-  /** 에이전트(또는 도우미)를 눌렀다. 오른쪽에 그래프를 연다. `pin`이면 미리보기 탭이 아닌 고정 탭으로. */
+  /** 에이전트(또는 도우미)를 눌렀다. 오른쪽에 그 에이전트 탭을 연다. `pin`이면 미리보기 탭이 아닌 고정 탭으로. */
   onSelect: (id: string, pin: boolean) => void;
   onSleep: (panes: string[]) => void;
   onEnd: (pane: string) => void;

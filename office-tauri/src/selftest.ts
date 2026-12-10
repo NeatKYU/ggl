@@ -146,12 +146,12 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     return;
   }
   if (kind === "count") {
-    // 밖에서 CPU를 재는 30초 동안 점이 실제로 움직였는지 센다 (켠 뒤 14초부터)
-    const { movedFrames } = await import("./graphParts");
+    // 밖에서 CPU를 재는 30초 동안 움직임 타이머(사무실 걷기, 목록의 맥박)가 실제로 돌았는지 센다 (켠 뒤 14초부터)
+    const { frameCount } = await import("./ticker");
     await sleep(14_000);
-    movedFrames.n = 0;
+    frameCount.n = 0;
     await sleep(30_000);
-    await write(`  점선을 민 장면 ${movedFrames.n}번 (30초) · 창 앞=${document.hasFocus()} 보임=${!document.hidden}`);
+    await write(`  움직임 장면 ${frameCount.n}번 (30초) · 창 앞=${document.hasFocus()} 보임=${!document.hidden}`);
     return;
   }
   if (kind === "drop") {

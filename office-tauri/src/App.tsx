@@ -1,7 +1,7 @@
-// 화면 뼈대 (편집기 바탕): 왼쪽 끝 아이콘 줄, 옆 패널(에이전트 목록 | 파일), 가운데 탭(파일 · 에이전트 그래프 · 깃 그래프),
+// 화면 뼈대 (편집기 바탕): 왼쪽 끝 아이콘 줄, 옆 패널(에이전트 목록 | 파일), 가운데 탭(파일 · 에이전트 대화창 · 깃 그래프),
 // 아래 상태 줄. 편집기(CodeMirror)는 파일을 처음 열 때만 불러온다.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import AgentGraph from "./AgentGraph";
+import AgentTab from "./AgentTab";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
 import OfficeFloor from "./OfficeFloor";
@@ -158,8 +158,6 @@ export default function App() {
   const [office, setOffice] = useState<Office | null>(null);
   const [theme, setTheme] = useState<Theme>(() => saved("ggl.theme", ["light", "dark"] as const, "light"));
   const [view, setView] = useState<View | null>(() => saved("ggl.view", ["agents", "files"] as const, "agents"));
-  /** 에이전트 탭에 상태 그래프를 보여 준다 (끄면 대화창만) */
-  const [graphOn, setGraphOn] = useState(() => saved("ggl.agentGraph", ["on", "off"] as const, "on") === "on");
   const [selected, setSelected] = useState<string | null>(query.get("pick"));
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -250,12 +248,9 @@ export default function App() {
     document.documentElement.classList.toggle("still", !settings.motion || reducedMotion());
   }, [settings.fps, settings.motion]);
 
-  // 에이전트 탭은 그 에이전트의 활동을, 사무실(고른 탭이 없을 때의 바탕)은 모든 에이전트의 활동을 읽는다
-  // (지금 쓰는 도구 → 갈 곳. 쉬거나 끝낸 에이전트도 뒤에 돌려 둔 일(하청)이 있을 수 있다)
-  const activities = useActivities(
-    activeTab?.kind === "agent" && graphOn ? [activeTab.id] : !activeTab ? agents.map((a) => a.lead.id) : [],
-    agents,
-  );
+  // 에이전트의 활동(지금 쓰는 도구 → 갈 곳)은 사무실(고른 탭이 없을 때의 바탕)이 보일 때만 모든 에이전트 것을 읽는다
+  // (쉬거나 끝낸 에이전트도 뒤에 돌려 둔 일(하청)이 있을 수 있다)
+  const activities = useActivities(!activeTab ? agents.map((a) => a.lead.id) : [], agents);
 
   const say = (text: string) => {
     setToast(text);
@@ -292,7 +287,7 @@ export default function App() {
     setRequest((r) => ({ ...f, key, n: (r?.n ?? 0) + 1 }));
     if (!f.rev) setRecent((r) => [f.path, ...r.filter((p) => p !== f.path)].slice(0, 8));
   };
-  /** 에이전트 그래프 탭. 한 번 누르면 미리보기 탭 하나를 바꿔 가며 쓰고, `pin`이면 남는 탭으로 연다. */
+  /** 에이전트 탭. 한 번 누르면 미리보기 탭 하나를 바꿔 가며 쓰고, `pin`이면 남는 탭으로 연다. */
   const openAgent = (id: string, pin = false) => {
     const key = `agent:${id}`;
     const title = agents.find((x) => x.lead.id === id)?.lead.title ?? id;
@@ -480,7 +475,7 @@ export default function App() {
       .catch(() => setProject(null));
   }, [root, stamp]);
 
-  // ── 화면 확인용: 주소 뒤 ?pick=&graph=&git=1&root=&edit=&diff=1&quick=1|<검색어> (앱은 GGL_OFFICE_OPEN) ──
+  // ── 화면 확인용: 주소 뒤 ?pick=&git=1&root=&edit=&diff=1&quick=1|<검색어> (앱은 GGL_OFFICE_OPEN) ──
   useEffect(() => {
     if (!office) return;
     (async () => {
@@ -489,15 +484,12 @@ export default function App() {
       if (r) setRoot(r);
       const path = q.get("edit");
       if (r && path) openFile({ root: r, path, diff: q.get("diff") === "1" });
-      const graph = q.get("graph");
-      if (graph) openAgent(graph, true);
       if (r && q.get("git") === "1") openGit(r);
       if (q.get("map") === "1") setActive(null);
       if (q.get("settings") === "1") openSettings();
       if (q.get("pick")) select(q.get("pick")!, false);
       const qo = q.get("quick");
       if (qo) setQuick(qo === "1" ? "" : qo);
-      if (q.get("agentGraph")) setGraphOn(q.get("agentGraph") === "on");
       const v = q.get("view");
       if (v === "agents" || v === "files") setView(v);
       if (q.get("motion") === "off") stopMotion();
@@ -556,7 +548,7 @@ export default function App() {
     }
   };
 
-  /** 목록에서 에이전트(또는 도우미)를 눌렀다: 그 팀장의 그래프를 오른쪽에 연다 */
+  /** 목록에서 에이전트(또는 도우미)를 눌렀다: 그 팀장의 탭을 오른쪽에 연다 */
   const select = async (id: string, pin: boolean) => {
     setSelected(id);
     openAgent(id.split("/")[0], pin);
@@ -824,24 +816,15 @@ export default function App() {
             </div>
           )}
           {activeTab?.kind === "agent" && (
-            <AgentGraph
+            <AgentTab
               key="agent"
               agent={activeAgent}
               title={activeTab.title}
               tabPane={activeTab.id.includes("/") ? null : activeTab.id}
-              activity={activities[activeTab.id] ?? null}
-              graph={graphOn}
-              onGraph={() =>
-                setGraphOn((g) => {
-                  remember("ggl.agentGraph", g ? "off" : "on");
-                  return !g;
-                })
-              }
               dark={theme === "dark"}
               onSleep={sleep}
               onGit={gitOf}
               onFiles={filesOf}
-              highlight={selected?.startsWith(`${activeTab.id}/`) ? selected.slice(activeTab.id.length + 1) : null}
               leaving={leaving}
               error={pane ? errors[pane] : undefined}
             />

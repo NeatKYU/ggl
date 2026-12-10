@@ -82,20 +82,6 @@ export const Search = (p: Props) => (
   </Svg>
 );
 
-export const Code = (p: Props) => (
-  <Svg {...p}>
-    <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
-  </Svg>
-);
-
-/** 나 (사람 한 명) */
-export const Person = (p: Props) => (
-  <Svg {...p}>
-    <circle cx="12" cy="8" r="4" />
-    <path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5" />
-  </Svg>
-);
-
 /** 에이전트 (AI): 큰 별과 작은 별 */
 export const Sparkles = (p: Props) => (
   <Svg {...p}>
@@ -386,16 +372,6 @@ export const Building = (p: Props) => (
     <path d="M8 7.5h2M14 7.5h2M8 11.5h2M14 11.5h2M8 15.5h2M14 15.5h2M10.5 21v-2.5h3V21" />
   </Svg>
 );
-
-export const Diagram = (p: Props) => (
-  <Svg {...p}>
-    <rect x="9" y="3" width="6" height="5" rx="1.3" />
-    <rect x="3" y="16" width="6" height="5" rx="1.3" />
-    <rect x="15" y="16" width="6" height="5" rx="1.3" />
-    <path d="M12 8v4M6 16v-2.5A1.5 1.5 0 0 1 7.5 12h9a1.5 1.5 0 0 1 1.5 1.5V16" />
-  </Svg>
-);
-
 
 export const Zzz = (p: Props) => (
   <Svg {...p}>
