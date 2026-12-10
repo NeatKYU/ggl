@@ -546,6 +546,10 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .ag-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ag-title b { font-size: 15px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-title span { color: var(--muted); font-size: 12px; }
+/* 제목 줄: 옆 목록과 같은 상태 점(맥박) + 이름 */
+.ag-title .ag-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: inherit; font-size: inherit; }
+.ag-name .sd { margin: 0 0 0 1px; }
+.ag-name b { min-width: 0; }
 .ib.toggle.on { background: var(--brand-soft); color: var(--brand); }
 .ag-term { position: relative; flex: 1; min-height: 160px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
 .ag-term:focus-within { border-color: var(--brand); }

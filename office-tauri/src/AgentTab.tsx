@@ -1,8 +1,10 @@
-// 에이전트 탭: 머리 한 줄(이름·프로젝트·상태, 파일·깃 그래프·퇴근 단추) 아래에 키퍼 창에 붙은 대화창.
+// 에이전트 탭: 머리 한 줄(상태 점·이름·프로젝트, 파일·깃 그래프·퇴근 단추) 아래에 키퍼 창에 붙은 대화창.
+// 상태는 제목 왼쪽에 옆 목록과 같은 점으로 (일하는 중·끝남이면 맥박, 글은 말풍선). 2026-12-10 「쉬는중 일하는중
+// 제목 왼쪽에 놔줘, pulse 애니메이션 사이드처럼, 배지로 말고」 전에는 제목 오른쪽에 「쉬는 중」 같은 글자 배지였다.
 // 예전에는 머리 아래에 상태 그래프(나 ─ 에이전트 ─ 도우미·코드·터미널·웹·도구)가 있었는데, 에이전트 속사정이라
 // 보지 않아서 2026-12-10에 뺐다 (hide처럼 사람에게는 나를 기다리는 것만).
 import { lazy, Suspense } from "react";
-import { IconButton, kindLabel, mb, STATUS_TEXT } from "./agents";
+import { IconButton, kindLabel, mb, StatusIcon } from "./agents";
 import { Bot, Files, GitGraph, Leave } from "./icons";
 import type { Agent } from "./types";
 
@@ -32,13 +34,15 @@ export default function AgentTab(props: Props) {
       {lead ? (
         <header className="ag-head">
           <span className="ag-title">
-            <b>{lead.title}</b>
+            <span className="ag-name">
+              <StatusIcon status={lead.status} />
+              <b>{lead.title}</b>
+            </span>
             <span>
               {lead.project} · {kindLabel(lead.kind)}
               {lead.mem_mb != null && ` · ${mb(lead.mem_mb)}`}
             </span>
           </span>
-          <span className={`state ${lead.status}`}>{STATUS_TEXT[lead.status]}</span>
           <span className="grow" />
           {props.error && <span className="err">{props.error}</span>}
           <IconButton label="이 저장소의 파일 목록" onClick={() => props.onFiles(lead.cwd)}>
