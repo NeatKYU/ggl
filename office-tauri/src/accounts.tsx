@@ -118,8 +118,9 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
   if (!list?.length) return null;
   const now = Date.now();
   const cur = list.find((a) => a.current);
-  // 상태 줄에는 가장 많이 쓴 한도 (모델별 주간이 먼저 찰 수 있다)
-  const top = cur?.usage?.error ? undefined : cur?.usage?.limits.reduce<Limit | undefined>((m, l) => (!m || used(l, now) > used(m, now) ? l : m), undefined);
+  // 상태 줄에는 전체 주간 한도만 (2026-12-10 「fable 주간 사용량은 관심없어 주간사용량을 알려줘」: 전에는 가장 많이 쓴 한도라
+  // 모델별 주간이 먼저 차면 그것이 보였다). 5시간·모델별 주간은 계정 창에서 본다.
+  const top: Limit | undefined = cur?.usage?.error ? undefined : cur?.usage?.limits.find((l) => l.name === "주간");
   const topUsed = top ? used(top, now) : 0;
   const name = cur ? cur.email.split("@")[0] : "계정";
 
