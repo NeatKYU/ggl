@@ -911,6 +911,19 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .set-step button:hover:not(:disabled) { background: var(--surface); }
 .set-step button:disabled { opacity: 0.35; cursor: default; }
 .set-step b { min-width: 42px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* 밀대 (걷는 속도). --fill = 지금 값까지 칠 */
+.set-slider { display: inline-flex; align-items: center; gap: 10px; }
+.set-slider small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.set-slider b { min-width: 44px; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.set-slider input {
+  -webkit-appearance: none; appearance: none; width: 180px; height: 4px; margin: 0; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(var(--brand), var(--brand)) 0 / var(--fill, 50%) 100% no-repeat, var(--line-2);
+}
+.set-slider input::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px var(--line-2), var(--shadow); transition: transform 0.1s;
+}
+.set-slider input:active::-webkit-slider-thumb { transform: scale(1.15); }
+.set-slider input:focus-visible { outline: 2px solid var(--brand); outline-offset: 6px; }
 .set-select { height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12.5px; }
 .set-btn {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border: 1px solid var(--line-2); border-radius: 8px;

@@ -19,8 +19,8 @@ export type Settings = {
   /** 새 Codex를 켤 때 승인·샌드박스 건너뛰기 (`--dangerously-bypass-approvals-and-sandbox`) */
   codexBypass: boolean;
   codexArgs: string;
-  /** 사무실에서 직원이 걷는 빠르기 */
-  walk: "slow" | "normal" | "fast";
+  /** 사무실에서 직원이 걷는 빠르기: 초당 걸음 수 (`WALK.min`~`WALK.max`, 설정의 밀대) */
+  walk: number;
   /** 사무실 평면도 아래 "최근 일" 네 줄 */
   officeLog: boolean;
   /** 앱을 켤 때 열 탭 (none = 탭 없이 바탕의 사무실) */
@@ -40,12 +40,19 @@ export const DEFAULTS: Settings = {
   claudeArgs: "",
   codexBypass: false,
   codexArgs: "",
-  walk: "normal",
+  walk: 30,
   officeLog: true,
   startTab: "none",
   agents: null,
   customAgents: [],
 };
+
+/**
+ * 걷는 빠르기 (초당 걸음, 설정의 밀대).
+ * far = 먼 길도 이 걸음 수 안에 닿는다 (길이 더 길면 한 걸음에 여러 칸)
+ */
+export const WALK = { min: 5, max: 60, normal: 30, far: 24 };
+const OLD_WALK: Record<string, number> = { slow: 17, normal: 30, fast: 45 };
 
 /** 고르기 전(예전 Skein에서 넘어온 사람)에는 Claude·Codex만 */
 export const FIRST_AGENTS = ["claude", "codex"];
@@ -80,7 +87,10 @@ const KEY = "ggl.settings";
 function load(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return { ...DEFAULTS, ...(saved && typeof saved === "object" ? saved : {}) };
+    const s: Settings = { ...DEFAULTS, ...(saved && typeof saved === "object" ? saved : {}) };
+    const w: unknown = s.walk;
+    s.walk = typeof w === "number" && Number.isFinite(w) ? Math.min(WALK.max, Math.max(WALK.min, Math.round(w))) : (OLD_WALK[String(w)] ?? WALK.normal);
+    return s;
   } catch {
     return { ...DEFAULTS };
   }

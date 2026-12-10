@@ -1,6 +1,6 @@
 // 설정 탭 (⌘,): 왼쪽 목차(묶음마다 아이콘) + 오른쪽에 고른 묶음. 위쪽 찾기 칸에 치면 모든 묶음에서 맞는 줄만 모아 보여 준다.
 // 바꾸면 바로 적용되고 이 컴퓨터에 남는다. 시안: 캔버스 "ggl 설정 화면 시안"의 A.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
@@ -10,7 +10,7 @@ import { Folder, FolderPlus, Minus, Plus, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { ago, PairQR, useMobile } from "./MobileSettings";
-import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, type Settings } from "./settings";
+import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, WALK, type Settings } from "./settings";
 import { resetSizes } from "./split";
 
 export type EditorPrefs = { themeId: string; font: number; wrap: boolean };
@@ -126,6 +126,22 @@ function Stepper({ value, min, max, unit, onChange }: { value: number; min: numb
   );
 }
 
+/** 밀대: 끌어서 잘게 맞춘다 (양 끝 글 · 지금 값). 칠한 부분 = 지금 값까지 */
+function Slider({ value, min, max, ends, unit, label, onChange }: { value: number; min: number; max: number; ends: [string, string]; unit?: string; label: string; onChange: (v: number) => void }) {
+  const fill = `${((value - min) / (max - min)) * 100}%`;
+  return (
+    <span className="set-slider">
+      <small>{ends[0]}</small>
+      <input type="range" min={min} max={max} step={1} value={value} aria-label={label} style={{ "--fill": fill } as CSSProperties} onChange={(e) => onChange(Number(e.currentTarget.value))} />
+      <small>{ends[1]}</small>
+      <b>
+        {value}
+        {unit}
+      </b>
+    </span>
+  );
+}
+
 /** 한 줄: 찾기에 쓸 글(title·desc·words)과 그리는 법 */
 type Item = { key: string; title: string; desc?: string; words?: string; node?: ReactNode; below?: ReactNode };
 type Section = { id: SectionId; name: string; note?: string; items: Item[] };
@@ -224,7 +240,13 @@ export default function SettingsView(props: Props) {
           words: "시작",
           node: <Choice label="켤 때 열기" value={s.startTab === "git" ? "git" : "none"} options={[["none", "사무실"], ["git", "깃 그래프"]]} onChange={set("startTab")} />,
         },
-        { key: "walk", title: "걷는 속도", node: <Choice label="걷는 속도" value={s.walk} options={[["slow", "느리게"], ["normal", "보통"], ["fast", "빠르게"]]} onChange={set("walk")} /> },
+        {
+          key: "walk",
+          title: "걷는 속도",
+          desc: `초당 걸음 수, 보통 ${WALK.normal}. 먼 길도 ${(WALK.far / s.walk).toFixed(1)}초 안에 닿아요`,
+          words: "이동 빠르기 슬라이더",
+          node: <Slider label="걷는 속도" value={s.walk} min={WALK.min} max={WALK.max} ends={["느리게", "빠르게"]} unit="걸음" onChange={set("walk")} />,
+        },
         { key: "log", title: "최근 일 보이기", desc: "평면도 아래 네 줄", node: <Toggle on={s.officeLog} onChange={set("officeLog")} label="최근 일 보이기" /> },
       ],
     },

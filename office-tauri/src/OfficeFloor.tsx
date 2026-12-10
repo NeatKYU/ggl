@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
 import { CW, LH, PER_ROW, buildFloor, cell, cellsOf, fit, floorRows, measure, overflow, paint, paintFloor, paintWords, palette, route, text, textMid } from "./officeArt";
 import type { Cell, Desk as Seat, Floor, Pal, Place, Plate, Spot } from "./officeArt";
-import { useSettings } from "./settings";
+import { getSettings, useSettings, WALK } from "./settings";
 import { autoTeam, renameTeam, teamNames, useTeams } from "./teams";
 import { onFrame, reducedMotion } from "./ticker";
 import type { Activity, Agent, Kind, Status, ToolUse } from "./types";
@@ -19,13 +19,12 @@ import type { Activity, Agent, Kind, Status, ToolUse } from "./types";
 /** 화면에 맞추려고 이보다 더 줄여야 하면 줄이지 않고 스크롤한다 */
 const MIN_ZOOM = 0.55;
 /**
- * 한 걸음에 드는 초 (설정의 걷는 속도). 보통 = 초당 30걸음 (2026-12-09 「이동할때는 빠르게」, 전에는 14칸).
+ * 걷는 빠르기는 설정의 걷는 속도 밀대 (초당 걸음, `WALK`). 보통 = 초당 30걸음 (2026-12-09 「이동할때는 빠르게」, 전에는 14칸).
  * 한 걸음은 보통 한 칸이고, 길이 MAX_STEPS걸음보다 길면 한 걸음에 여러 칸을 가서 먼 길도 보통 0.8초 안에 닿는다
  */
-const STEP = { slow: 0.06, normal: 0.033, fast: 0.022 };
-const MAX_STEPS = 24;
-/** 허락받은 뒤 ✓를 보여 주는 걸음 수 (보통 0.8초) */
-const OK_STEPS = 24;
+const MAX_STEPS = WALK.far;
+/** 허락받은 뒤 ✓를 보여 주는 초. 걸음으로 세니까 빠르기에 맞춰 걸음 수를 정한다 */
+const OK_SECONDS = 0.8;
 /** Claude Code의 로딩 글자처럼 돈다 */
 const SPIN = ["✢", "✶", "✻", "✽", "✻", "✶"];
 const SCREEN = ["▓▒", "▒▓", "▓▓", "▒░", "░▓", "▓░"];
@@ -373,7 +372,7 @@ class Crew {
     if (a.status === info.status) return;
     if (info.status === "blocked") this.say(a, `허락이 필요해요 · ${info.act.replace(/^허락: /, "")}`, info.status);
     else if (a.status === "blocked" && info.status === "working") {
-      a.ok = OK_STEPS;
+      a.ok = Math.max(1, Math.round(OK_SECONDS * getSettings().walk));
       this.say(a, "허락받았어요", info.status);
     } else if (info.status === "done" && !info.helper) this.say(a, "일을 끝냈어요 · 결재함으로", info.status);
     else if (info.status === "working" && (a.status === "idle" || a.status === "done")) this.say(a, "일을 시작했어요", info.status);
@@ -768,7 +767,7 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
   useEffect(draw, [dark, selected]);
 
   // 움직이는 동안만 장면을 받는다 (타이머 하나, 창이 가려지면 멈춘다)
-  const step = STEP[settings.walk] ?? STEP.normal;
+  const step = 1 / settings.walk;
   useEffect(() => {
     if (!busy) return;
     let last = 0;
