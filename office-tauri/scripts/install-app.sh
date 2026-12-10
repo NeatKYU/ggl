@@ -26,7 +26,9 @@ ditto "src-tauri/target/release/bundle/macos/$APP" "$APP_DIR/$APP"
 echo "설치: $APP_DIR/$APP"
 
 if [[ ${1:-} == --open ]]; then
-  # 앱만 끈다. 키퍼(`skein keep`)는 같은 실행 파일이지만 끄면 그 안의 에이전트가 모두 꺼진다
-  pkill -f "MacOS/skein$" && sleep 1 || true
+  # 앱만 끈다. 키퍼(`skein keep`)는 같은 실행 파일이지만 끄면 그 안의 에이전트가 모두 꺼진다.
+  # -a: 이 스크립트를 Skein의 창(에이전트) 안에서 돌리면 앱은 이 스크립트의 조상(앱 → 키퍼 → 홀더 → 셸)이라
+  # pkill이 기본으로 빼고 고른다 (2026-12-10 다시 깔았는데 앱이 안 꺼져서 새 판이 안 켜졌다)
+  pkill -a -f "MacOS/skein$" && sleep 1 || true
   open -g "$APP_DIR/$APP"
 fi
