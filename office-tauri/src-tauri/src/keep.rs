@@ -858,8 +858,9 @@ struct Record {
 impl Record {
     /// 새 키퍼가 다시 띄울 창인가. Claude·Codex는 같은 대화로 잇는다 (대화 번호를 모르면 되살리지 않는다).
     /// 다른 에이전트는 대화 번호를 몰라서 같은 폴더에 새로 띄운다 (그 에이전트의 이어 하기로 지난 대화를 고를 수 있다). 셸 창은 늘.
+    /// 판 2 키퍼의 기록에는 `shell`이 없어서 종류로도 본다 (2026-12-10 판 4로 옮길 때 셸 창 3개가 안 돌아왔다).
     fn wanted(&self) -> bool {
-        self.shell || (self.agent && (self.session.is_some() || !matches!(self.kind.as_str(), "claude" | "codex" | "shell")))
+        self.shell || self.kind == "shell" || (self.agent && (self.session.is_some() || !matches!(self.kind.as_str(), "claude" | "codex" | "shell")))
     }
 }
 
@@ -942,10 +943,10 @@ fn read_records(keep_bad: bool) -> Option<Vec<Record>> {
 }
 
 /// 키퍼가 새로 떴을 때: 지난 키퍼가 남긴 기록에서 떠 있던 에이전트를 같은 창 번호, 같은 대화로 다시 띄운다.
-/// 홀더가 살아 있어서 그대로 이어 붙인 창(`adopted`)은 빼고 (맥을 다시 켰거나 판 3 키퍼에서 왔을 때만 되살릴 게 있다).
-fn revive(records: Option<Vec<Record>>, adopted: &HashSet<String>) {
+/// 홀더가 살아 있던 창(`held`, 이어 받은 창)은 빼고 (맥을 다시 켰거나 판 3 키퍼에서 왔을 때만 되살릴 게 있다).
+fn revive(records: Option<Vec<Record>>, held: &HashSet<String>) {
     let Some(list) = records else {
-        if !adopted.is_empty() {
+        if !held.is_empty() {
             record();
         }
         return;
@@ -958,7 +959,7 @@ fn revive(records: Option<Vec<Record>>, adopted: &HashSet<String>) {
     }
     let mut back = 0;
     for r in list {
-        if !r.wanted() || adopted.contains(&r.id) {
+        if !r.wanted() || held.contains(&r.id) {
             continue;
         }
         let id = r.id.clone();
@@ -1700,8 +1701,11 @@ fn take_snap(id: &str) -> Option<Snap> {
 
 /// 키퍼가 켜질 때: 살아 있는 홀더마다 붙어서 창을 다시 세운다 (키퍼가 바뀌었거나 죽었다). 이어 받은 창 번호를 돌려준다.
 /// 창 정보는 홀더에 맡겨 둔 것(`Meta`)으로, 없으면 되살리기 기록으로 세운다.
+/// 돌려주는 것은 홀더가 살아 있던 창 번호 전부다 (이어 받지 못했거나 그사이 끝난 창도): 되살리기가 그 창을 또 띄우면
+/// 같은 대화의 에이전트가 둘이 된다.
 fn adopt(records: &[Record]) -> HashSet<String> {
     let mut adopted = HashSet::new();
+    let mut held = HashSet::new();
     let mut socks: Vec<PathBuf> = std::fs::read_dir(holders_dir())
         .into_iter()
         .flatten()
@@ -1722,6 +1726,7 @@ fn adopt(records: &[Record]) -> HashSet<String> {
                 continue;
             }
         };
+        held.insert(id.clone());
         if hello.proto != proto::PROTO {
             eprintln!("{id} 창의 홀더는 말하는 법이 달라서(규약 {}) 이어 받지 못해요", hello.proto);
             continue;
@@ -1764,7 +1769,7 @@ fn adopt(records: &[Record]) -> HashSet<String> {
             let _ = std::fs::remove_file(e.path());
         }
     }
-    adopted
+    held
 }
 
 /// 끝난 창의 홀더에서 종료를 받아 간다 (그래야 홀더도 끝난다)
@@ -1953,8 +1958,8 @@ pub fn serve() {
         }
     });
     let records = read_records(true);
-    let adopted = adopt(records.as_deref().unwrap_or_default());
-    revive(records, &adopted);
+    let held = adopt(records.as_deref().unwrap_or_default());
+    revive(records, &held);
     accept(listener);
 }
 
@@ -2389,6 +2394,17 @@ mod tests {
         assert_eq!(clamp_size(0, 0), (2, 10));
         assert_eq!(clamp_size(65535, 65535), (MAX_ROWS, MAX_COLS));
         assert_eq!(clamp_size(u64::MAX, 80), (MAX_ROWS, 80));
+    }
+
+    /// 판 2 키퍼가 남긴 기록(`shell` 없음)의 셸 창도 되살린다
+    #[test]
+    fn revives_shells_from_old_records() {
+        let old: Record =
+            serde_json::from_str(r#"{"id":"k18","kind":"shell","cwd":"/tmp","args":[],"session":null,"agent":false}"#).unwrap();
+        assert!(old.wanted());
+        let gone: Record =
+            serde_json::from_str(r#"{"id":"k2","kind":"claude","cwd":"/tmp","args":[],"session":"x","agent":false}"#).unwrap();
+        assert!(!gone.wanted());
     }
 
     #[test]
