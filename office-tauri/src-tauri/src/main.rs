@@ -8,6 +8,7 @@ mod files;
 mod git;
 mod graph;
 mod detect;
+mod hold_proto;
 mod keep;
 mod lsp;
 mod mobile;
@@ -506,11 +507,15 @@ fn watch(app: AppHandle, tx: Sender<()>, rx: Receiver<()>) {
                 let _ = keep_tx.send(());
             };
             if keep::watch(&changed).is_err() {
-                // 키퍼가 죽었으면 (기록이 남아 있으면) 새 키퍼를 띄워 같은 번호·대화로 되살린다
+                // 키퍼가 죽었으면 (기록이 남았거나 홀더가 살아 있으면) 새 키퍼를 띄워 홀더를 이어 받고 나머지는 되살린다.
+                // 새 판으로 바뀐 것이면 (판 4부터, 창은 그대로) 새 키퍼를 바로 다시 지켜본다.
+                std::thread::sleep(Duration::from_millis(200));
                 if let Err(e) = keep::revive_if_needed() {
                     eprintln!("키퍼를 다시 띄우지 못했어요: {e}");
                 }
-                std::thread::sleep(Duration::from_secs(5));
+                if !keep::alive() {
+                    std::thread::sleep(Duration::from_secs(5));
+                }
             }
             let _ = keep_tx.send(());
         }

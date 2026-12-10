@@ -61,6 +61,11 @@ while IFS= read -r line; do
 done < <(security list-keychains -d user)
 security list-keychains -d user -s ${saved[@]+"${saved[@]}"} "$KC"
 
+# 앱 안의 다른 실행 파일(창마다 PTY를 쥐는 홀더 skein-hold)을 먼저 서명한다 (바깥 앱 서명이 안쪽 것을 봉인한다)
+for bin in "$APP"/Contents/MacOS/*; do
+  [[ $bin == "$APP/Contents/MacOS/skein" || ! -f $bin ]] && continue
+  codesign --force --sign "$sha" --keychain "$KC" --timestamp=none -i "com.neatkyu.skein.$(basename "$bin")" "$bin"
+done
 codesign --force --sign "$sha" --keychain "$KC" --timestamp=none "$APP"
 codesign --verify --strict "$APP"
 echo "서명: $(codesign -d -r- "$APP" 2>&1 | grep -o 'identifier .*')"
