@@ -570,13 +570,6 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .brand { flex: 0 0 auto; display: block; }
 
 /* 에이전트 패널 머리의 사무실 단추: 오른쪽에 큰 사무실 ↔ 보던 탭 */
-.pane-office {
-  display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: 6px; padding: 0 8px; border: 1px solid var(--line-2);
-  border-radius: 7px; background: transparent; color: var(--text-2); font: inherit; font-size: 11.5px; cursor: pointer;
-}
-.pane-office:hover { background: var(--hover); }
-.pane-office.on { border-color: transparent; background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
-
 /* 사무실 (OfficeFloor.tsx, 그림은 officeArt.ts의 캔버스): 한눈에 들어오게 줄여 그리고, 너무 작아질 때만 스크롤 */
 .of { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }
 .of-legend { display: flex; align-items: center; gap: 14px; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; }

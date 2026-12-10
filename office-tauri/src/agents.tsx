@@ -461,16 +461,18 @@ export function AgentsPanel(props: PanelProps) {
       <header className="pane-head">
         <span className="pane-title">에이전트</span>
         <span className="count">{agents.length}</span>
+        <span className="grow" />
+        {/* 사무실 단추는 아이콘만, 퇴근 단추 왼쪽에 (2026-12-10 「사무실 버튼 퇴근 아이콘 왼편에 아이콘만」) */}
         <button
           type="button"
-          className={`pane-office${props.officeOn ? " on" : ""}`}
+          className={`ib toggle${props.officeOn ? " on" : ""}`}
           aria-pressed={props.officeOn}
+          aria-label="사무실 보기"
           onClick={props.onOffice}
-          title="오른쪽에 사무실 보기 (⌃⇧A)"
+          title={props.officeOn ? "보던 탭으로 (⌃⇧A)" : "오른쪽에 사무실 보기 (⌃⇧A)"}
         >
-          <Building size={14} /> 사무실
+          <Building size={15} />
         </button>
-        <span className="grow" />
         <IconButton
           label={
             leaving.length
