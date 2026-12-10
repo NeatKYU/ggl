@@ -10,6 +10,10 @@ APP_DIR=/Applications
 [[ -w $APP_DIR ]] || APP_DIR="$HOME/Applications"
 
 npx tauri build --bundles app
+# 늘 같은 자체 서명 (sign-app.sh): 빌드마다 바뀌는 임시 서명이면 macOS가 폴더 허락(바탕화면·문서·다운로드…)을
+# 다시 깔 때마다 잊어서, 키퍼의 에이전트가 그 폴더를 건드릴 때마다 또 물었다
+bash scripts/sign-app.sh "src-tauri/target/release/bundle/macos/$APP" ||
+  echo "경고: 서명하지 못했어요. 이번 판은 폴더 허락을 다시 물을 수 있어요" >&2
 mkdir -p "$APP_DIR"
 rm -rf "$APP_DIR/$APP"
 ditto "src-tauri/target/release/bundle/macos/$APP" "$APP_DIR/$APP"

@@ -149,6 +149,15 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   그 안의 에이전트가 모두 꺼진다 (`MacOS/skein$`로). 다시 깔 때는 지우고 새로 복사해야(`rm -rf` + `ditto`) 떠 있는 키퍼의 실행 파일이 다치지 않는다.
 - 설치 ("다시 깔아줘"): `cd office-tauri && sh scripts/install-app.sh --open` → 빌드해서 `/Applications/Skein.app`에 깔고
   (Finder 응용 프로그램·Launchpad에 보이게), 떠 있던 Skein을 끄고 새 것을 뒤에서 켠다. 빌드 폴더의 앱은 앱 목록에 안 보인다.
+  깔기 전에 `scripts/sign-app.sh`가 늘 같은 자체 서명 인증서로 서명한다 (2026-12-10 「clear나 새 에이전트를 켤 때마다 권한을 달라고 반복」).
+  빌드가 붙이는 링커 임시 서명(adhoc)이면 macOS 개인정보 보호(TCC)가 앱을 빌드마다 바뀌는 cdhash로만 기억해서, 다시 깔 때마다
+  폴더 허락(바탕화면·문서·다운로드·사진·음악)이 사라졌다. 키퍼가 띄운 에이전트가 하는 일은 모두 `/Applications/Skein.app`이 한 일로 치고
+  (tccd 기록의 `responsible_path`), 맞춰 보는 것은 떠 있는 키퍼가 아니라 디스크의 번들이다 (`Failed to match existing code requirement … cdhash`).
+  홈 폴더에서 켜거나 `/clear` 한 Claude는 폴더를 훑으며 그 폴더들을 건드린다. 자체 서명이면 지정 요구사항이
+  `identifier "com.neatkyu.skein" and certificate leaf = H"…"`로 늘 같아서 한 번 허락하면 남는다. 인증서·열쇠는
+  `~/Library/Application Support/com.neatkyu.skein/signing/`의 따로 둔 키체인 (로그인 키체인은 안 건드린다, 그 폴더를 지우면 새로 만들고 허락을 한 번 더 묻는다).
+  codesign은 검색 목록의 키체인에서만 신원을 찾아서 서명하는 동안만 목록에 넣었다가 되돌린다. 서명을 못 하면 경고만 내고 임시 서명으로 깐다.
+  TCC 기록은 `log show --predicate 'subsystem == "com.apple.TCC"'`의 `AUTHREQ_PROMPTING`(물은 것)·`Failed to match`(못 알아본 것)로 본다
 - 클래스 이름을 상태나 색 이름으로 지을 때는 앞말을 붙인다 (`t-shell`). `.shell` 같은 이름이 다른 규칙과 겹쳐서
   그래프 이름표가 화면 높이만큼 커진 적이 있다 (가짜 데이터에는 안 나오고 실제 앱에서만 나왔다).
 - 움직임은 CSS 애니메이션 말고 `ticker.ts`의 타이머 하나(requestAnimationFrame)로 한꺼번에 옮긴다
