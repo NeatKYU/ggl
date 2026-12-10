@@ -14,10 +14,18 @@ export type Settings = {
   wheelLines: number;
   /** + 단추로 새 Claude를 켤 때 권한 확인 건너뛰기 (`--dangerously-skip-permissions`) */
   claudeBypass: boolean;
+  /** 새 Claude의 모델 (`--model`). 빈 글이면 붙이지 않는다 = Claude 설정(`~/.claude/settings.json`) 그대로 */
+  claudeModel: string;
+  /** 새 Claude의 추론 강도 (`--effort`, low~max). 빈 글이면 Claude 설정 그대로 */
+  claudeEffort: string;
   /** 새 Claude에 더 붙일 옵션 (셸처럼 빈칸으로 나누고 따옴표로 묶는다) */
   claudeArgs: string;
   /** 새 Codex를 켤 때 승인·샌드박스 건너뛰기 (`--dangerously-bypass-approvals-and-sandbox`) */
   codexBypass: boolean;
+  /** 새 Codex의 모델 (`--model`). 빈 글이면 Codex 설정(`~/.codex/config.toml`) 그대로 */
+  codexModel: string;
+  /** 새 Codex의 추론 강도 (`-c model_reasoning_effort=`). 빈 글이면 Codex 설정 그대로 */
+  codexEffort: string;
   codexArgs: string;
   /** 사무실에서 직원이 걷는 빠르기: 초당 걸음 수 (`WALK.min`~`WALK.max`, 설정의 밀대) */
   walk: number;
@@ -37,8 +45,12 @@ export const DEFAULTS: Settings = {
   termFontSize: 13,
   wheelLines: 3,
   claudeBypass: false,
+  claudeModel: "",
+  claudeEffort: "",
   claudeArgs: "",
   codexBypass: false,
+  codexModel: "",
+  codexEffort: "",
   codexArgs: "",
   walk: 30,
   officeLog: true,
@@ -127,10 +139,23 @@ export function useSettings(): Settings {
   return useSyncExternalStore(onSettings, getSettings);
 }
 
-/** 새 에이전트를 켤 때 붙일 옵션 (설정에서). Claude·Codex만 옵션 칸이 있다 */
+/** 새 에이전트를 켤 때 붙일 옵션 (설정에서). Claude·Codex만 옵션 칸이 있다.
+ * 권한 건너뛰기 → 모델 → 추론 강도 → 추가 옵션 차례. 추가 옵션에 같은 것을 적었으면 그쪽을 따른다 */
 export function launchArgs(kind: string, s: Settings = current): string[] {
   if (kind !== "claude" && kind !== "codex") return [];
-  const bypass = kind === "claude" ? s.claudeBypass : s.codexBypass;
-  const extra = splitArgs(kind === "claude" ? s.claudeArgs : s.codexArgs);
-  return [...(bypass && !extra.includes(BYPASS_FLAG[kind]) ? [BYPASS_FLAG[kind]] : []), ...extra];
+  const claude = kind === "claude";
+  const bypass = claude ? s.claudeBypass : s.codexBypass;
+  const model = (claude ? s.claudeModel : s.codexModel).trim();
+  const effort = (claude ? s.claudeEffort : s.codexEffort).trim();
+  const extra = splitArgs(claude ? s.claudeArgs : s.codexArgs);
+  // Codex는 -m도 같은 뜻이다
+  const ownModel = extra.some((a) => a === "--model" || a.startsWith("--model=") || (!claude && a === "-m"));
+  // Codex는 추론 강도 옵션이 따로 없어서 설정 값 덮어쓰기(-c)로 준다
+  const ownEffort = claude ? extra.some((a) => a === "--effort" || a.startsWith("--effort=")) : extra.some((a) => a.includes("model_reasoning_effort"));
+  return [
+    ...(bypass && !extra.includes(BYPASS_FLAG[kind]) ? [BYPASS_FLAG[kind]] : []),
+    ...(model && !ownModel ? ["--model", model] : []),
+    ...(effort && !ownEffort ? (claude ? ["--effort", effort] : ["-c", `model_reasoning_effort=${effort}`]) : []),
+    ...extra,
+  ];
 }

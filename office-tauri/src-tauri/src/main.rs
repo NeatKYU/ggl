@@ -14,6 +14,7 @@ mod mobile;
 mod office;
 mod ops;
 mod payroll;
+mod models;
 mod pick;
 mod sleep;
 mod term;
@@ -123,6 +124,12 @@ async fn pick_project(app: AppHandle, start: Option<String>) -> Result<Option<St
         }
     })
     .await
+}
+
+/// 새 Claude·Codex의 모델 고르기: 지금 기본값(각자 설정 파일)과 Codex가 알려 준 모델 목록 (models.rs)
+#[tauri::command]
+async fn agent_models() -> Result<serde_json::Value, String> {
+    blocking(|| Ok(models::read())).await
 }
 
 /// Skein에서 끝난 에이전트를 열었다: 키퍼에 봤다고 알려서 끝남(안 읽음)을 지운다
@@ -627,6 +634,7 @@ fn main() {
             new_tab,
             agent_catalog,
             pick_project,
+            agent_models,
             sleep_agents,
             end_agent,
             accounts,

@@ -1,6 +1,6 @@
 // 설정 탭 (⌘,): 왼쪽 목차(묶음마다 아이콘) + 오른쪽에 고른 묶음. 위쪽 찾기 칸에 치면 모든 묶음에서 맞는 줄만 모아 보여 준다.
 // 바꾸면 바로 적용되고 이 컴퓨터에 남는다. 시안: 캔버스 "ggl 설정 화면 시안"의 A.
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
@@ -9,6 +9,7 @@ import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
 import { Folder, FolderPlus, Minus, Plus, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
+import { call } from "./bridge";
 import { ago, PairQR, useMobile } from "./MobileSettings";
 import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, WALK, type Settings } from "./settings";
 import { resetSizes } from "./split";
@@ -66,6 +67,138 @@ const SHORTCUTS: [string, string][] = [
   ["대화창·터미널의 링크 열기", "⌘ + 클릭"],
   ["설정", "⌘,"],
 ];
+
+/** 지금 기본 모델·추론 강도 (각자 설정 파일)와 Codex가 알려 준 모델 목록 (models.rs) */
+type AgentModels = {
+  /** effort_varies = 모델마다 따로 둔 추론 강도가 있다 (Claude 설정의 modelSettings) */
+  claude: { default: string | null; effort: string | null; effort_varies: boolean };
+  codex: {
+    default: string | null;
+    effort: string | null;
+    models: { id: string; name: string; desc: string; efforts: string[] }[];
+    /** 보이는 모델들의 추론 강도를 모은 것 (목록에 없는 모델을 골랐을 때) */
+    efforts: string[];
+  };
+};
+
+/** Claude 모델 별명: 늘 그 이름의 최신 모델을 가리킨다 (`claude --help`의 --model) */
+const CLAUDE_MODELS: [string, string][] = [
+  ["fable", "Fable"],
+  ["opus", "Opus"],
+  ["sonnet", "Sonnet"],
+  ["haiku", "Haiku"],
+];
+const TYPE_MODEL = "\u0000type";
+/** Claude 추론 강도 (`claude --help`의 --effort) */
+const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+const EFFORT_NAMES: Record<string, string> = { minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "아주 높음", max: "최대", ultra: "울트라" };
+const effortName = (e: string) => (EFFORT_NAMES[e] ? `${EFFORT_NAMES[e]} (${e})` : e);
+const EFFORT_KEY = { claude: "claudeEffort", codex: "codexEffort" } as const;
+
+/** 새 Claude·Codex의 추론 강도. Codex는 고른 모델이 받는 것만 (모르는 모델이면 보이는 모델들이 받는 것) */
+function EffortSelect({ kind, info }: { kind: "claude" | "codex"; info: AgentModels | null }) {
+  const s = useSettings();
+  const value = s[EFFORT_KEY[kind]];
+  let levels = CLAUDE_EFFORTS;
+  if (kind === "codex") {
+    const model = s.codexModel || info?.codex.default || "";
+    const known = info?.codex.models.find((m) => m.id === model)?.efforts;
+    levels = known?.length ? known : info?.codex.efforts.length ? info.codex.efforts : ["low", "medium", "high"];
+  }
+  if (value && !levels.includes(value)) levels = [...levels, value];
+  const def = kind === "claude" ? (info?.claude.effort_varies ? "모델마다 다름" : info?.claude.effort) : info?.codex.effort;
+  return (
+    <select
+      className="set-select"
+      aria-label={`${kind === "claude" ? "Claude" : "Codex"} 추론 강도`}
+      title={kind === "claude" ? "새로 켤 때 --effort로 붙여요. 높을수록 오래 생각하고 한도를 많이 써요" : "새로 켤 때 -c model_reasoning_effort=로 붙여요. 높을수록 오래 생각하고 한도를 많이 써요"}
+      value={value}
+      onChange={(e) => setSettings({ [EFFORT_KEY[kind]]: e.target.value })}
+    >
+      <option value="">
+        {kind === "claude" ? "Claude" : "Codex"} 설정 그대로{def ? ` (${def})` : ""}
+      </option>
+      {levels.map((l) => (
+        <option key={l} value={l}>
+          {effortName(l)}
+        </option>
+      ))}
+    </select>
+  );
+}
+/** 설정 찾기에서 Claude·Codex 옵션(쓸 에이전트 줄 안에 접혀 있다)을 찾는 낱말. 맞으면 그 줄을 펴 둔다 */
+const OPTION_WORDS = "model 모델 opus sonnet haiku fable gpt 추론 강도 reasoning effort 생각 권한 확인 건너뛰기 bypass 승인 샌드박스 sandbox 추가 옵션 명령";
+const MODEL_KEY = { claude: "claudeModel", codex: "codexModel" } as const;
+
+/** 새 Claude·Codex의 모델 고르기. 목록에 없는 이름은 「직접 입력…」으로 (적은 이름은 다음부터 목록에 보인다) */
+function ModelSelect({ kind, info, typing, onType }: { kind: "claude" | "codex"; info: AgentModels | null; typing: boolean; onType: (on: boolean) => void }) {
+  const s = useSettings();
+  const value = s[MODEL_KEY[kind]];
+  const def = info?.[kind].default;
+  const known: [string, string][] = kind === "claude" ? CLAUDE_MODELS : (info?.codex.models ?? []).map((m) => [m.id, m.name]);
+  const options = value && !known.some(([id]) => id === value) ? [...known, [value, value] as [string, string]] : known;
+  return (
+    <select
+      className="set-select"
+      aria-label={`${kind === "claude" ? "Claude" : "Codex"} 모델`}
+      title={
+        kind === "claude"
+          ? "새로 켤 때 --model로 붙여요. Fable·Opus·Sonnet·Haiku는 늘 그 이름의 최신 모델이에요"
+          : "새로 켤 때 --model로 붙여요. 목록은 Codex가 받아 둔 모델이에요"
+      }
+      value={typing ? TYPE_MODEL : value}
+      onChange={(e) => {
+        const v = e.target.value;
+        onType(v === TYPE_MODEL);
+        if (v !== TYPE_MODEL) setSettings({ [MODEL_KEY[kind]]: v });
+      }}
+    >
+      <option value="">
+        {kind === "claude" ? "Claude" : "Codex"} 설정 그대로{def ? ` (${def})` : ""}
+      </option>
+      {options.map(([id, name]) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      ))}
+      <option value={TYPE_MODEL}>직접 입력…</option>
+    </select>
+  );
+}
+
+/** 「직접 입력…」: Enter·다른 곳 누르기 = 저장, Esc = 그만두기 */
+function ModelInput({ kind, onDone }: { kind: "claude" | "codex"; onDone: () => void }) {
+  const s = useSettings();
+  const [draft, setDraft] = useState(s[MODEL_KEY[kind]]);
+  /** Esc로 그만뒀다 (입력칸이 사라지며 blur가 와도 저장하지 않게) */
+  const dropped = useRef(false);
+  const save = () => {
+    if (dropped.current) return;
+    setSettings({ [MODEL_KEY[kind]]: draft.trim() });
+    onDone();
+  };
+  return (
+    <label className="set-launch-row">
+      <span>모델 이름</span>
+      <input
+        className="set-input"
+        value={draft}
+        autoFocus
+        spellCheck={false}
+        placeholder={kind === "claude" ? "claude-opus-5-5 …" : "gpt-6-astra …"}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) save();
+          if (e.key === "Escape") {
+            dropped.current = true;
+            onDone();
+          }
+        }}
+      />
+    </label>
+  );
+}
 
 function readJSON<T>(key: string, fallback: T): T {
   try {
@@ -173,7 +306,11 @@ export default function SettingsView(props: Props) {
     return () => window.removeEventListener("skein-settings-section", go);
   }, []);
   const [q, setQ] = useState("");
-  const [moreOpen, setMoreOpen] = useState(false);
+  /** 모델 고르기 (설정 파일의 기본값, Codex 모델 목록). 설정 탭을 열 때 한 번 읽는다 */
+  const [models, setModels] = useState<AgentModels | null>(null);
+  useEffect(() => {
+    call<AgentModels>("agent_models").then(setModels, () => {});
+  }, []);
   const [done, setDone] = useState<Record<string, boolean>>({});
   const mobile = useMobile();
   const ms = mobile.st;
@@ -258,13 +395,22 @@ export default function SettingsView(props: Props) {
           key: "list",
           title: "쓸 에이전트",
           desc: "탭 줄의 + 메뉴에 보여요. 이 맥에 설치된 것(로그인 셸에서 찾은 명령)만 켤 수 있어요",
-          words: "copilot gemini cursor opencode amp droid grok qwen kimi kilo cline devin kiro antigravity hermes qoder letta pi omp mastracode maki muse 설치 목록",
+          words: `copilot gemini cursor opencode amp droid grok qwen kimi kilo cline devin kiro antigravity hermes qoder letta pi omp mastracode maki muse 설치 목록 ${OPTION_WORDS}`,
           node: (
             <button type="button" className="set-btn" onClick={() => void loadCatalog(true, true)} disabled={catalog.loading}>
               {catalog.loading ? "찾는 중…" : "다시 찾기"}
             </button>
           ),
-          below: <AgentPicker value={s.agents ?? FIRST_AGENTS} onChange={(ids) => setSettings({ agents: ids })} expand={q.trim() !== ""} />,
+          below: (
+            <AgentPicker
+              value={s.agents ?? FIRST_AGENTS}
+              onChange={(ids) => setSettings({ agents: ids })}
+              expand={q.trim() !== ""}
+              // Claude·Codex 줄을 누르면 그 아래에 모델·권한·추가 옵션 (찾기가 옵션에 맞으면 펴 둔다)
+              detail={(id) => (id === "claude" || id === "codex" ? <AgentOptions kind={id} models={models} /> : null)}
+              detailsOpen={q.trim() !== "" && OPTION_WORDS.includes(q.trim().toLowerCase())}
+            />
+          ),
         },
         {
           key: "custom",
@@ -272,32 +418,6 @@ export default function SettingsView(props: Props) {
           desc: "목록에 없는 에이전트를 띄울 명령으로 더해요. 일함·기다림·쉼은 고른 에이전트의 규칙이나 화면이 움직이는지로 읽어요",
           words: "aider 명령 custom 등록",
           below: <CustomAgents />,
-        },
-        {
-          key: "cbypass",
-          title: "Claude 권한 확인 건너뛰기",
-          desc: `새로 켤 때 ${BYPASS_FLAG.claude}`,
-          node: <Toggle on={s.claudeBypass} onChange={set("claudeBypass")} label="Claude 권한 확인 건너뛰기" />,
-        },
-        {
-          key: "xbypass",
-          title: "Codex 승인·샌드박스 건너뛰기",
-          desc: `새로 켤 때 ${BYPASS_FLAG.codex}`,
-          node: <Toggle on={s.codexBypass} onChange={set("codexBypass")} label="Codex 승인 건너뛰기" />,
-        },
-        {
-          key: "more",
-          title: "추가 옵션과 칠 명령",
-          desc: "탭 줄의 + 로 새 Claude·Codex를 켤 때 붙여요. 깨우기는 처음 켤 때의 옵션을 그대로 써요",
-          words: "model effort 옵션 명령",
-          node: (
-            <button type="button" className="set-btn" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
-              {moreOpen ? "접기" : "펼치기"}
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`set-chev${moreOpen ? " open" : ""}`}>
-                <path d="m9 6 6 6-6 6" />
-              </svg>
-            </button>
-          ),
         },
         {
           key: "wheel",
@@ -492,7 +612,7 @@ export default function SettingsView(props: Props) {
                   {sec.note && <small>{sec.note}</small>}
                 </div>
                 {sec.items.map((it) => (
-                  <Row key={it.key} title={it.title} desc={it.desc} below={it.below ?? (it.key === "more" && moreOpen ? <Launch /> : undefined)}>
+                  <Row key={it.key} title={it.title} desc={it.desc} below={it.below}>
                     {it.node}
                   </Row>
                 ))}
@@ -511,12 +631,33 @@ export default function SettingsView(props: Props) {
 }
 
 /** 새 Claude·Codex에 더 붙일 옵션과 실제로 칠 명령 */
-function Launch() {
+/** 쓸 에이전트 목록에서 Claude·Codex 줄을 펴면 보이는 옵션: 모델, 추론 강도, 권한 건너뛰기, 추가 옵션, 실제로 칠 명령 */
+function AgentOptions({ kind, models }: { kind: "claude" | "codex"; models: AgentModels | null }) {
+  const s = useSettings();
+  const claude = kind === "claude";
+  /** 모델에서 「직접 입력…」을 골랐다 */
+  const [typing, setTyping] = useState(false);
   return (
-    <div className="set-launch">
-      <LaunchExtra kind="claude" />
-      <LaunchExtra kind="codex" />
-    </div>
+    <>
+      <div className="set-launch-row">
+        <span>모델</span>
+        <ModelSelect kind={kind} info={models} typing={typing} onType={setTyping} />
+      </div>
+      {typing && <ModelInput kind={kind} onDone={() => setTyping(false)} />}
+      <div className="set-launch-row">
+        <span>추론 강도</span>
+        <EffortSelect kind={kind} info={models} />
+      </div>
+      <div className="set-launch-row" title={`새로 켤 때 ${BYPASS_FLAG[kind]}`}>
+        <span>{claude ? "권한 확인 건너뛰기" : "승인·샌드박스 건너뛰기"}</span>
+        <Toggle
+          on={claude ? s.claudeBypass : s.codexBypass}
+          onChange={(v) => setSettings(claude ? { claudeBypass: v } : { codexBypass: v })}
+          label={claude ? "Claude 권한 확인 건너뛰기" : "Codex 승인·샌드박스 건너뛰기"}
+        />
+      </div>
+      <LaunchExtra kind={kind} />
+    </>
   );
 }
 
@@ -532,18 +673,18 @@ function LaunchExtra({ kind }: { kind: "claude" | "codex" }) {
   return (
     <>
       <label className="set-launch-row">
-        <span>{claude ? "Claude" : "Codex"} 추가 옵션</span>
+        <span>추가 옵션</span>
         <input
           className="set-input"
           value={draft}
           spellCheck={false}
-          placeholder={claude ? "--model opus --effort high" : "-s workspace-write -a on-request"}
+          placeholder={claude ? "--add-dir ../shared" : "-s workspace-write -a on-request"}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={save}
           onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.currentTarget.blur(), save())}
         />
       </label>
-      <code className="set-cmd" title="새로 켤 때 실제로 치는 명령">
+      <code className="set-cmd" title="탭 줄 + 로 새로 켤 때 실제로 치는 명령. 깨우기는 처음 켤 때의 옵션(모델도)을 그대로 써요">
         $ {command}
       </code>
     </>

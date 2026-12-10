@@ -1,6 +1,6 @@
 // 쓸 에이전트 고르기 (herdr의 integrations 화면처럼): 처음 켤 때 한 번 묻고(AgentSetup), 설정 → 에이전트에서 바꾼다.
 // 이 맥에 설치된 것(로그인 셸의 PATH)만 켤 수 있다. 목록에 없는 에이전트는 명령으로 직접 추가한다(CustomAgents).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { agentName, commandWord, loadCatalog, useCatalog } from "./agentKinds";
 import { KindMark } from "./agentNode";
 import { FIRST_AGENTS, setSettings, useSettings } from "./settings";
@@ -10,10 +10,26 @@ import type { AgentEntry } from "./types";
 /**
  * 설치된 것(과 켜 둔 것)만 펼쳐 두고, 설치 안 된 것은 맨 아래 한 줄로 접는다 (2026-12-09 「접는거 만들어줘 너무 길어」: 24개가 다 펼쳐져 있었다).
  * expand = 처음부터 펼친다 (설정 찾기 칸에 글이 있을 때)
+ * detail = 그 에이전트 줄을 누르면 아래에 펴는 옵션 (설정 → 에이전트의 Claude·Codex: 모델·권한·추가 옵션. 2026-12-10 「그 에이전트에 숨겨줘」),
+ * null이면 펼 것이 없는 줄. detailsOpen = 펼 것이 있는 줄을 모두 펴 둔다 (설정 찾기가 그 옵션에 맞을 때)
  */
-export function AgentPicker({ value, onChange, expand = false }: { value: string[]; onChange: (ids: string[]) => void; expand?: boolean }) {
+export function AgentPicker({
+  value,
+  onChange,
+  expand = false,
+  detail,
+  detailsOpen = false,
+}: {
+  value: string[];
+  onChange: (ids: string[]) => void;
+  expand?: boolean;
+  detail?: (id: string) => ReactNode | null;
+  detailsOpen?: boolean;
+}) {
   const c = useCatalog();
   const [open, setOpen] = useState(false);
+  /** 옵션을 펴 둔 줄 */
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   if (c.agents.length === 0) {
     return <p className="ag-note">{c.loading ? "이 맥에 설치된 에이전트를 찾는 중…" : c.error ? `목록을 받지 못했어요: ${c.error}` : "목록이 비었어요"}</p>;
   }
@@ -27,7 +43,28 @@ export function AgentPicker({ value, onChange, expand = false }: { value: string
     // 목록 차례를 지킨다 (+ 메뉴도 이 차례)
     onChange(c.agents.map((a) => a.id).filter((x) => next.includes(x)));
   };
-  const row = (a: AgentEntry) => <PickRow key={a.id} a={a} on={value.includes(a.id)} onChange={(on) => toggle(a.id, on)} />;
+  const row = (a: AgentEntry) => {
+    const more = detail?.(a.id) ?? null;
+    return (
+      <PickRow
+        key={a.id}
+        a={a}
+        on={value.includes(a.id)}
+        onChange={(on) => toggle(a.id, on)}
+        slot={!!detail}
+        detail={more}
+        unfolded={detailsOpen || unfolded.has(a.id)}
+        onFold={() =>
+          setUnfolded((u) => {
+            const next = new Set(u);
+            if (next.has(a.id)) next.delete(a.id);
+            else next.add(a.id);
+            return next;
+          })
+        }
+      />
+    );
+  };
   return (
     <ul className="ag-list">
       {top.map(row)}
@@ -47,28 +84,61 @@ export function AgentPicker({ value, onChange, expand = false }: { value: string
   );
 }
 
-function PickRow({ a, on, onChange }: { a: AgentEntry; on: boolean; onChange: (on: boolean) => void }) {
+/** slot = 펼치기 표시 자리를 둔다 (펼 것이 있는 줄과 없는 줄의 아이콘을 맞춘다), detail = 펴면 아래에 보일 옵션 */
+function PickRow(props: {
+  a: AgentEntry;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  slot?: boolean;
+  detail?: ReactNode | null;
+  unfolded?: boolean;
+  onFold?: () => void;
+}) {
+  const { a, on, onChange, detail } = props;
   const found = !!a.path;
-  return (
-    <li className={`ag-row${found ? "" : " missing"}`} title={a.path ?? `${a.cmd} 명령을 찾지 못했어요 (로그인 셸의 PATH)`}>
+  const name = (
+    <>
+      {props.slot && (
+        <span className="ag-fold" aria-hidden="true">
+          {detail && (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={`set-chev${props.unfolded ? " open" : ""}`}>
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          )}
+        </span>
+      )}
       <KindMark kind={a.id} size={18} />
       <span className="ag-name">
         <b>{a.name}</b>
         <code>{a.cmd}</code>
       </span>
-      <span className={`ag-state${found ? " ok" : ""}`}>{found ? (a.rules ? "설치됨" : "설치됨 · 상태는 화면 움직임으로") : "없음"}</span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={`${a.name} 쓰기`}
-        className={`set-switch${on ? " on" : ""}`}
-        // 없는 에이전트는 켤 수 없다 (켜 둔 것을 끄는 것은 된다)
-        disabled={!found && !on}
-        onClick={() => onChange(!on)}
-      >
-        <i />
-      </button>
+    </>
+  );
+  return (
+    <li>
+      <div className={`ag-row${found ? "" : " missing"}`} title={a.path ?? `${a.cmd} 명령을 찾지 못했어요 (로그인 셸의 PATH)`}>
+        {detail ? (
+          <button type="button" className="ag-pick" aria-expanded={!!props.unfolded} onClick={props.onFold} title={`${a.name} 모델·옵션 ${props.unfolded ? "접기" : "펴기"}`}>
+            {name}
+          </button>
+        ) : (
+          name
+        )}
+        <span className={`ag-state${found ? " ok" : ""}`}>{found ? (a.rules ? "설치됨" : "설치됨 · 상태는 화면 움직임으로") : "없음"}</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={`${a.name} 쓰기`}
+          className={`set-switch${on ? " on" : ""}`}
+          // 없는 에이전트는 켤 수 없다 (켜 둔 것을 끄는 것은 된다)
+          disabled={!found && !on}
+          onClick={() => onChange(!on)}
+        >
+          <i />
+        </button>
+      </div>
+      {detail && props.unfolded && <div className="ag-opts">{detail}</div>}
     </li>
   );
 }

@@ -841,8 +841,7 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .set-qr-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: 13px; line-height: 1.45; }
 .set-qr-text b { color: var(--text); font-size: 14px; font-weight: 600; }
 .set-qr-btns { display: flex; gap: 8px; margin-top: 6px; }
-/* 에이전트 · 추가 옵션과 칠 명령 (펼치면) */
-.set-launch { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 10px; background: var(--surface-2); }
+/* 에이전트 · Claude·Codex 줄을 펴면 보이는 모델·권한·추가 옵션과 칠 명령 (AgentSetup.tsx의 detail) */
 .set-launch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; }
 .set-launch-row > span { flex: 0 0 120px; color: var(--text-2); }
 .set-input {
@@ -863,7 +862,16 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .ag-more { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 14px; border: 0; background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .ag-more:hover { background: var(--hover); color: var(--text); }
 .ag-more span { margin-left: auto; color: var(--muted); }
-.ag-row.missing .ag-name, .ag-row.missing > svg { opacity: 0.5; }
+.ag-row.missing .ag-name, .ag-row.missing > svg, .ag-row.missing .ag-pick > svg { opacity: 0.5; }
+/* 옵션을 펼 수 있는 줄: 왼쪽 펼치기 표시 + 아이콘 + 이름이 한 단추. 펼 것이 없는 줄도 표시 자리를 둬서 아이콘 줄을 맞춘다 */
+.ag-pick {
+  display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 12px; margin: -6px 0 -6px -12px; padding: 6px 0 6px 12px;
+  align-self: stretch; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.ag-pick:hover .ag-name b { text-decoration: underline; text-underline-offset: 3px; }
+.ag-fold { flex: 0 0 12px; display: grid; place-items: center; margin-right: -4px; color: var(--muted); }
+.ag-opts { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px 58px; border-top: 1px solid var(--line); background: var(--surface-2); }
+.ag-opts .set-cmd { margin-top: 2px; }
 .ag-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 9px; }
 .ag-name b { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
 .ag-name code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 12px "SF Mono", ui-monospace, Menlo, monospace; }

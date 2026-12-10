@@ -597,6 +597,18 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       extra: Object.fromEntries(((args?.extra as string[] | undefined) ?? []).map((w) => [w, w === "aider" ? "/opt/homebrew/bin/aider" : null])),
     },
     pick_project: `${HOME}/dev/freezz-farm`,
+    agent_models: {
+      claude: { default: "opus", effort: "high", effort_varies: true },
+      codex: {
+        default: "gpt-6-astra",
+        effort: "medium",
+        models: [
+          { id: "gpt-6-luna", name: "GPT-6-Luna", desc: "Fast and affordable model for easier tasks.", efforts: ["low", "medium", "high", "xhigh", "max"] },
+          { id: "gpt-5.6-luna", name: "GPT-5.6-Luna", desc: "Legacy fast model for simpler tasks.", efforts: ["low", "medium", "high", "xhigh", "max"] },
+        ],
+        efforts: ["low", "medium", "high", "xhigh", "max"],
+      },
+    },
     seen: null,
     term_resize: null,
     term_close: null,
