@@ -79,8 +79,6 @@ type AgentModels = {
     models: { id: string; name: string; desc: string; efforts: string[] }[];
     /** 보이는 모델들의 추론 강도를 모은 것 (목록에 없는 모델을 골랐을 때) */
     efforts: string[];
-    /** 아는 모델 모두의 추론 강도 (목록에 안 보이는 모델, 직접 입력한 모델) */
-    levels?: Record<string, string[]>;
   };
 };
 
@@ -105,7 +103,7 @@ function EffortSelect({ kind, info }: { kind: "claude" | "codex"; info: AgentMod
   let levels = CLAUDE_EFFORTS;
   if (kind === "codex") {
     const model = s.codexModel || info?.codex.default || "";
-    const known = info?.codex.models.find((m) => m.id === model)?.efforts ?? info?.codex.levels?.[model];
+    const known = info?.codex.models.find((m) => m.id === model)?.efforts;
     levels = known?.length ? known : info?.codex.efforts.length ? info.codex.efforts : ["low", "medium", "high"];
   }
   if (value && !levels.includes(value)) levels = [...levels, value];
