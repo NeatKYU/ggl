@@ -1722,7 +1722,7 @@ mod tests {
 
     #[test]
     fn ignores_spinners_in_titles() {
-        assert_eq!(title_key("⠋ 테스트 고치기 | gitgraph-lite"), title_key("⠙ 테스트 고치기 | gitgraph-lite"));
+        assert_eq!(title_key("⠋ 테스트 고치기 | skein"), title_key("⠙ 테스트 고치기 | skein"));
         assert_eq!(title_key("◐ Kiro: 일하는 중"), title_key("◓ Kiro: 일하는 중"));
         assert_eq!(title_key("/ kiro: x"), title_key("| kiro: x"));
         assert_eq!(title_key("⏳\u{FE0F} hermes"), title_key("hermes"));

@@ -35,8 +35,8 @@ function desk(id: string, title: string, project: string, status: Desk["status"]
   };
 }
 
-const lead = desk("w1:p1", "Rust 기반 ggl IDE", "gitgraph-lite", "working", 540, {
-  cwd: `${HOME}/gitgraph-lite`,
+const lead = desk("w1:p1", "Rust 기반 ggl IDE", "skein", "working", 540, {
+  cwd: `${HOME}/skein`,
   can_sleep: false,
 });
 
@@ -77,7 +77,7 @@ const OFFICE: Office = {
     },
   ],
   shells: [
-    { pane: "k20", cwd: `${HOME}/gitgraph-lite/office-tauri`, program: "npm", left_by: null, mem_mb: 180 },
+    { pane: "k20", cwd: `${HOME}/skein/office-tauri`, program: "npm", left_by: null, mem_mb: 180 },
     { pane: "k21", cwd: `${HOME}/dev/client/Sun-Onboarding`, program: null, left_by: "claude", mem_mb: null },
   ],
   payroll_mb: 5080,
@@ -85,7 +85,7 @@ const OFFICE: Office = {
 };
 
 const PROJECT: Project = {
-  root: `${HOME}/gitgraph-lite`,
+  root: `${HOME}/skein`,
   branch: "feat/office-tauri",
   ahead: 2,
   behind: 0,
@@ -170,7 +170,7 @@ function row(i: number, subject: string, lane: number, color: number, edges: Gra
 }
 
 const GRAPH: Graph = {
-  root: `${HOME}/gitgraph-lite`,
+  root: `${HOME}/skein`,
   branch: "feat/office-tauri",
   lanes: 3,
   more: false,
@@ -362,7 +362,7 @@ const SCREEN = [
   `${E}2J${E}H`,
   `${E}38;2;217;119;87m ▐▛███▜▌${E}0m   ${E}1mClaude Code${E}0m v2.1.334`,
   `${E}38;2;217;119;87m▝▜█████▛▘${E}0m  Opus 5.5 · Claude Ultra`,
-  `${E}38;2;217;119;87m  ▘▘ ▝▝${E}0m    ${E}2m~/gitgraph-lite${E}0m`,
+  `${E}38;2;217;119;87m  ▘▘ ▝▝${E}0m    ${E}2m~/skein${E}0m`,
   "",
   `${E}48;2;220;220;220m${E}38;2;102;102;102m❯${E}39m 에이전트 목록을 herdr처럼 보여 주고, 누르면 그래프와 대화창이 나오게 해 줘 ${E}0m`,
   "",
@@ -580,7 +580,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     open_url: null,
     head_text: card ? HEAD_CARD : path.endsWith(".md") || /\.svg$/i.test(path) ? null : sample(path, false),
     write_file: Date.now(),
-    project_roots: [`${HOME}/gitgraph-lite`, `${HOME}/dev/Sun-Onboarding`],
+    project_roots: [`${HOME}/skein`, `${HOME}/dev/Sun-Onboarding`],
     watch_files: null,
     lsp_sync: path.endsWith(".dart"),
     lsp_complete: [

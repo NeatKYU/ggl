@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn lays_out_this_repository() {
         let g = graph(env!("CARGO_MANIFEST_DIR"), 50).unwrap();
-        assert!(g.root.ends_with("gitgraph-lite"));
+        assert!(g.root.ends_with("skein"));
         let commits: Vec<_> = g.rows.iter().filter(|r| !r.sha.is_empty()).collect();
         assert!(!commits.is_empty());
         assert!(g.lanes >= 1);

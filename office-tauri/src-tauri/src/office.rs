@@ -252,14 +252,21 @@ pub(crate) fn claude_helpers(projects: &Path, session: &str, now: SystemTime) ->
     helpers
 }
 
-/// `/Users/sun/dev/client/Sun-Onboarding/.claude/worktrees/x` → `Sun-Onboarding`
+/// `/Users/sun/dev/client/Sun-Onboarding/.claude/worktrees/x` → `Sun-Onboarding`.
+/// 폴더 이름을 바꾸고 옛 이름을 링크로 남겼으면 (`~/gitgraph-lite` → `skein`) 옛 경로에서 띄운 에이전트도
+/// 링크를 따라간 실제 폴더로 묶는다. 같은 저장소가 두 프로젝트로 갈려 보였다 (파일·깃 그래프는 git이 이미 실제 폴더로 읽는다)
 fn project_name(cwd: &str) -> String {
     let root = cwd.split("/.claude/worktrees/").next().unwrap_or(cwd);
     let home = std::env::var("HOME").unwrap_or_default();
     if root == home || root.is_empty() {
         return "홈 (~)".into();
     }
-    root.rsplit('/').next().unwrap_or(root).to_string()
+    // 없어진 폴더면 적힌 그대로
+    let real = std::fs::canonicalize(root).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| root.into());
+    if real == home {
+        return "홈 (~)".into();
+    }
+    real.rsplit('/').next().unwrap_or(&real).to_string()
 }
 
 #[cfg(test)]
@@ -310,6 +317,20 @@ mod tests {
     fn names_projects_by_their_root_folder() {
         assert_eq!(project_name("/Users/sun/dev/client/Sun-Onboarding"), "Sun-Onboarding");
         assert_eq!(project_name("/Users/sun/dev/client/Sun-Onboarding/.claude/worktrees/snow"), "Sun-Onboarding");
+    }
+
+    #[test]
+    fn follows_a_renamed_folder_link() {
+        let dir = std::env::temp_dir().join(format!("ggl-renamed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("skein/.claude/worktrees/snow")).unwrap();
+        std::os::unix::fs::symlink("skein", dir.join("gitgraph-lite")).unwrap();
+        let old = dir.join("gitgraph-lite");
+        assert_eq!(project_name(&old.to_string_lossy()), "skein");
+        assert_eq!(project_name(&old.join(".claude/worktrees/snow").to_string_lossy()), "skein");
+        // 옛 폴더가 아예 없어졌으면 적힌 이름 그대로
+        assert_eq!(project_name(&dir.join("gone").to_string_lossy()), "gone");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
