@@ -339,6 +339,8 @@ export default function App() {
     const i = ts.findIndex((t) => t.key === key);
     if (i < 0) return;
     const rest = ts.filter((t) => t.key !== key);
+    // 이어서 다른 탭을 닫을 때(끈 창의 터미널 탭 + 에이전트 탭) 다음 닫기가 이 결과에서 시작하게
+    tabsRef.current = rest;
     setTabs(rest);
     setActive((a) => (a === key ? (rest[Math.min(i, rest.length - 1)]?.key ?? null) : a));
     setFlags(({ [key]: _, ...others }) => others);
@@ -558,6 +560,10 @@ export default function App() {
     const title = desks.find((d) => d.pane === pane)?.title ?? (shell ? shellName(shell.cwd) : pane);
     try {
       await call("end_agent", { pane });
+      // 끈 창에 붙은 탭도 닫는다: 터미널 탭, 에이전트 탭 (끝난 에이전트의 셸을 터미널로도 열었으면 둘 다).
+      // 2026-12-10 「사이드에서 종료시켰는데 탭에 여전히 남아 있어」. 퇴근은 깨우면 같은 창으로 이어지니 탭을 그대로 둔다
+      removeTab(`term:${pane}`);
+      removeTab(`agent:${pane}`);
       say(shell ? `터미널을 껐어요 · ${title}` : `종료했어요 · ${title}`);
     } catch (e) {
       setErrors((x) => ({ ...x, [pane]: String(e) }));
