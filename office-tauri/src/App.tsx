@@ -367,6 +367,23 @@ export default function App() {
     setView((cur) => (cur === v ? null : v));
     remember("ggl.view", v);
   };
+  // 탭을 고르면 옆 패널이 따라간다 (2026-12-09 「탭에서 파일을 고르면 사이드에서 파일이 골라지도록」·「에이전트를 고르면 에이전트 사이드가
+  // 열리도록」): 파일 탭 = 파일 패널(그 파일의 저장소로 바꾸고, 폴더를 펼쳐 그 줄을 칠하고 보이게), 에이전트 탭 = 에이전트 패널(그 줄),
+  // 터미널 탭 = 에이전트 패널의 터미널 줄. 지금 탭이 바뀔 때와 이미 고른 탭을 다시 누를 때.
+  // 옆 패널을 접어 뒀으면(⌘B) 펴지 않는다. 미리보기 주소에 view=를 주면 그 패널을 지킨다
+  const followTab = (t: Tab | undefined) => {
+    if (!t || query.has("view")) return;
+    if (t.kind === "file") {
+      if (t.file.rev) return;
+      if (t.file.root !== root) setRoot(t.file.root);
+      setView((v) => (v ? "files" : v));
+    } else if (t.kind === "agent" || t.kind === "term") {
+      setView((v) => (v ? "agents" : v));
+      // 도우미 줄을 골라 둔 것이면 그대로 (같은 팀장의 탭)
+      setSelected((s) => (t.kind === "term" ? null : s?.split("/")[0] === t.id ? s : t.id));
+    }
+  };
+  useEffect(() => followTab(tabs.find((x) => x.key === active)), [active]);
   const openQuick = () => {
     if (!root) return say("저장소를 먼저 골라 주세요");
     setQuick("");
@@ -671,6 +688,7 @@ export default function App() {
               errors={errors}
               officeOn={!activeTab}
               onOffice={toggleOffice}
+              shellOn={activeTab?.kind === "term" ? activeTab.pane : null}
             />
           ) : root ? (
             <FilesPanel
@@ -732,7 +750,10 @@ export default function App() {
                 <button
                   type="button"
                   className="tab-name"
-                  onClick={() => setActive(t.key)}
+                  onClick={() => {
+                    if (t.key === active) followTab(t);
+                    else setActive(t.key);
+                  }}
                   onDoubleClick={() => t.kind === "agent" && openAgent(t.id, true)}
                   onAuxClick={(e) => e.button === 1 && closeTab(t.key)}
                   title={t.kind === "file" ? `${t.file.root}/${t.file.path}` : tabTitle(t)}

@@ -293,14 +293,29 @@ type PanelProps = {
   officeOn: boolean;
   /** 사무실 보기 ↔ 보던 탭 (⌃⇧A) */
   onOffice: () => void;
+  /** 지금 탭이 이 터미널 창이다 (그 줄을 칠한다) */
+  shellOn: string | null;
 };
+
+/** 옆 패널 목록(`box`)만 굴려서 `el` 줄이 보이게 한다. 이미 보이면 그대로, 아니면 가운데쯤으로.
+ * `scrollIntoView`는 바깥 화면까지 밀어 올릴 수 있어서 쓰지 않는다 */
+export function revealIn(box: HTMLElement, el: HTMLElement) {
+  const b = box.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  if (r.top >= b.top && r.bottom <= b.bottom) return;
+  box.scrollTop += r.top - b.top - (b.height - r.height) / 2;
+}
+
+/** 접어 둔 묶음. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
+const folded = { closed: new Set<string>(), sleepers: true, shells: true };
 
 export function AgentsPanel(props: PanelProps) {
   const { office, agents, onSleep, leaving } = props;
-  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [closed, setClosed] = useState<Set<string>>(() => folded.closed);
   const [confirm, setConfirm] = useState(false);
-  const [showSleepers, setShowSleepers] = useState(true);
-  const [showShells, setShowShells] = useState(true);
+  const [showSleepers, setShowSleepers] = useState(() => folded.sleepers);
+  const [showShells, setShowShells] = useState(() => folded.shells);
+  useEffect(() => void Object.assign(folded, { closed, sleepers: showSleepers, shells: showShells }), [closed, showSleepers, showShells]);
   /** 메뉴가 열린 에이전트 */
   const [menu, setMenu] = useState<{ desk: Desk; at: DOMRect } | null>(null);
 
@@ -314,6 +329,23 @@ export function AgentsPanel(props: PanelProps) {
   const [drop, setDrop] = useState<Drop | null>(null);
   /** 방금 끌기를 끝냈다: 이어서 오는 click은 열기로 치지 않는다 */
   const dragged = useRef(false);
+
+  // 고른 에이전트·터미널이 바뀌면(탭을 고르면) 그 묶음을 펼치고, 그려진 뒤에 그 줄이 보이게 한 번 굴린다
+  const body = useRef<HTMLDivElement>(null);
+  const reveal = useRef(true);
+  useEffect(() => {
+    reveal.current = true;
+    const lead = props.selected?.split("/")[0];
+    const project = agents.find((a) => a.lead.id === lead)?.lead.project;
+    if (project) setClosed((c) => (c.has(project) ? new Set([...c].filter((n) => n !== project)) : c));
+    if (props.shellOn) setShowShells(true);
+  }, [props.selected, props.shellOn]);
+  useEffect(() => {
+    const el = reveal.current && body.current?.querySelector<HTMLElement>(".row.on");
+    if (!el) return;
+    revealIn(body.current!, el);
+    reveal.current = false;
+  });
 
   const groups = new Map<string, Agent[]>();
   for (const a of agents) {
@@ -449,7 +481,7 @@ export function AgentsPanel(props: PanelProps) {
         </div>
       )}
 
-      <div className="pane-body" onScroll={() => setMenu(null)}>
+      <div className="pane-body" ref={body} onScroll={() => setMenu(null)}>
         {agents.length === 0 && <p className="notice">에이전트가 없어요. 탭 줄의 + 로 새 Claude·Codex를 띄워요</p>}
 
         {groupNames.map((name) => {
@@ -512,6 +544,7 @@ export function AgentsPanel(props: PanelProps) {
                 <ShellRow
                   key={sh.pane}
                   sh={sh}
+                  on={props.shellOn === sh.pane}
                   onOpen={props.onOpenShell}
                   onEnd={props.onEnd}
                   ending={props.ending.includes(sh.pane)}
@@ -570,16 +603,16 @@ export const shellName = (cwd: string) => (/^\/Users\/[^/]+\/?$/.test(cwd) ? "~"
  * 키퍼의 셸 창 하나 (터미널 묶음). 누르면 탭으로 열고, 탭을 닫아도 셸은 계속 돈다.
  * 끄기 단추는 안에서 프로그램(서버, 빌드 …)이 돌고 있으면 한 번 더 묻는다.
  */
-function ShellRow(props: { sh: Shell; onOpen: (s: Shell) => void; onEnd: (pane: string) => void; ending: boolean; error?: string }) {
+function ShellRow(props: { sh: Shell; on: boolean; onOpen: (s: Shell) => void; onEnd: (pane: string) => void; ending: boolean; error?: string }) {
   const { sh } = props;
   const [asking, setAsking] = useState(false);
   const what = sh.program ? `${sh.program} 도는 중` : sh.left_by ? `${kindLabel(sh.left_by)}가 끝나고 남은 셸` : "셸";
   return (
     <>
-      <div className="row-wrap">
+      <div className={`row-wrap${props.on ? " on" : ""}`}>
         <button
           type="button"
-          className="row t-shell"
+          className={`row t-shell${props.on ? " on" : ""}`}
           onClick={() => props.onOpen(sh)}
           title={`${sh.cwd} · ${what}${sh.mem_mb != null ? ` · ${mb(sh.mem_mb)}` : ""}. Skein을 꺼도 계속 돌아요`}
         >

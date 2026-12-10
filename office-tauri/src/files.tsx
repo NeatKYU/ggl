@@ -1,6 +1,6 @@
 // 왼쪽 파일 목록(바뀐 파일 표시)과 ⌘P 빠른 열기. 편집기(CodeMirror)를 불러오기 전에도 쓸 수 있게 따로 둔다.
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
-import { IconButton, Loading } from "./agents";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { IconButton, Loading, revealIn } from "./agents";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
 import { fuzzy } from "./fuzzy";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, Refresh, Search } from "./icons";
@@ -99,9 +99,13 @@ type TreeProps = {
   refreshing: boolean;
 };
 
+/** 펼친 폴더. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
+let opened = new Set<string>();
+
 export function FilesPanel(props: TreeProps) {
   const { root, roots, onRoot, files, project, active, onOpen } = props;
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(() => opened);
+  useEffect(() => void (opened = expanded), [expanded]);
   const changed = useMemo(() => new Map((project?.files ?? []).map((f) => [f.path, f.status])), [project]);
   const changedDirs = useMemo(() => {
     const dirs = new Set<string>();
@@ -122,6 +126,9 @@ export function FilesPanel(props: TreeProps) {
       }),
     [],
   );
+  const body = useRef<HTMLDivElement>(null);
+  /** 지금 보는 파일 줄이 보이게 아직 안 굴렸다 */
+  const reveal = useRef(true);
   // 지금 보는 파일이 있는 폴더를 펼친다
   useEffect(() => {
     if (!active) return;
@@ -131,7 +138,15 @@ export function FilesPanel(props: TreeProps) {
       parts.forEach((_, i) => next.add(parts.slice(0, i + 1).join("/")));
       return next;
     });
+    reveal.current = true;
   }, [active]);
+  // 그 줄이 보이게 굴린다: 폴더가 펼쳐지고 (저장소를 바꿨으면) 목록이 읽혀서 그려진 뒤에 한 번
+  useEffect(() => {
+    const el = reveal.current && active && body.current?.querySelector<HTMLElement>(".tr.file.on");
+    if (!el) return;
+    revealIn(body.current!, el);
+    reveal.current = false;
+  });
 
   return (
     <section className="pane files" aria-label="파일">
@@ -167,7 +182,7 @@ export function FilesPanel(props: TreeProps) {
           바뀐 파일 <b>{project.files.length}</b> · {project.branch}
         </p>
       )}
-      <div className="pane-body tree" role="tree" aria-label={base(root)}>
+      <div className="pane-body tree" ref={body} role="tree" aria-label={base(root)}>
         {files === null ? (
           <p className="notice">
             <Loading text="파일 목록을 읽는 중…" />
