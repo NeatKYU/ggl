@@ -27,9 +27,6 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const EIGHTH = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
 const SPARK = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-/** 점자 한 칸의 점: 왼쪽 열·오른쪽 열, 아래에서 위로 */
-const BR_L = [0x40, 0x04, 0x02, 0x01];
-const BR_R = [0x80, 0x20, 0x10, 0x08];
 /** 표는 이 줄 수까지 (넘으면 마지막 줄에 「그 밖 N명」) */
 const MAX_ROWS = 12;
 
@@ -106,7 +103,7 @@ export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, col
       if (s === "ask") ask[i]++;
     });
 
-  // ── 왼쪽 위: 일하는 직원 수 (점자 면, 1분에 한 칸) + 허락 줄 ──
+  // ── 왼쪽 위: 일하는 직원 수 (1분에 막대 하나, 위로) + 허락 기다림 (아래로) ──
   const fresh = startedAt > now - HOUR;
   line(ctx, r0, 1, [
     ["한 시간 흐름", P.text, true],
@@ -119,36 +116,54 @@ export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, col
   /** 오른쪽 표 첫 칸, 왼쪽 그래프 너비 (칸) */
   const T = Math.max(72, cols - 68);
   const GW = T - 12;
-  /** 그래프 칸(소수) → 그 분 */
-  const minAt = (x: number) => Math.min(59, Math.floor((x * 60) / GW));
   const colOf = (minute: number) => G0 + Math.floor((minute * GW) / 60);
   const MAX = Math.max(4, Math.ceil(Math.max(...work) / 2) * 2);
-  const hOf = (v: number) => Math.round((Math.min(v, MAX) / MAX) * GR * 4);
-  for (let x = 0; x < GW; x++) {
-    const i = minAt(x);
-    if (!known(i)) {
-      cell(ctx, top + GR, G0 + x, "·", P.dim);
-      continue;
-    }
-    const hl = hOf(work[i]);
-    // 한 칸 = 1분이면 오른쪽 점은 다음 분과 사이 값, 넓으면 그 자리의 분
-    const j = minAt(x + 0.5);
-    const hr = j === i ? Math.round((hl + hOf(work[Math.min(59, i + 1)])) / 2) : hOf(work[j]);
-    for (let k = 0; k < GR; k++) {
-      const base = (GR - 1 - k) * 4;
-      let bits = 0;
-      for (let d = 0; d < 4; d++) {
-        if (hl > base + d) bits |= BR_L[d];
-        if (hr > base + d) bits |= BR_R[d];
-      }
-      if (bits) cell(ctx, top + k, G0 + x, String.fromCharCode(0x2800 + bits), P.work);
-    }
-    cell(ctx, top + GR, G0 + x, ask[i] ? (ask[i] > 1 ? "█" : "▄") : "─", ask[i] ? P.ask : P.dim);
+  // 막대 그래프 (2026-12-11 「한 시간 흐름 잘 보이게」: 그 전에는 점자 점으로 칠한 면과 허락 줄 글자라 흐릿했다).
+  // 1분에 막대 하나: 일하는 직원 수는 바닥선 위로, 허락 기다림은 바닥선 아래로 (한 명이면 반, 둘 이상이면 한 줄). 앱을 켜기 전 분은 비운다
+  const x0 = G0 * CW;
+  const step = (GW * CW) / 60;
+  const bw = Math.max(1, step - (step >= 4 ? 1.5 : 0.5));
+  const yTop = top * LH + LH / 2;
+  const yBase = (top + GR) * LH - 1;
+  const yOf = (v: number) => yBase - (Math.min(v, MAX) / MAX) * (yBase - yTop);
+  /** 그 높이(점)에 맞춘 작은 글의 줄 */
+  const rowAt = (y: number) => (y - LH / 2 - 1) / LH;
+  ctx.strokeStyle = P.dim;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2, 3]);
+  for (const v of [MAX, MAX / 2]) {
+    const y = Math.round(yOf(v)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x0 + GW * CW, y);
+    ctx.stroke();
   }
-  text(ctx, top, 1, `${MAX}명`, P.muted, false, true);
-  text(ctx, top + 2, 2, String(MAX / 2), P.muted, false, true);
-  text(ctx, top + GR - 1, 2, "0", P.muted, false, true);
-  text(ctx, top + GR, 1, "허락", P.ask, false, true);
+  ctx.setLineDash([]);
+  for (let i = 0; i < 60; i++) {
+    if (!known(i)) continue;
+    const x = x0 + i * step;
+    if (work[i]) {
+      ctx.fillStyle = P.work;
+      ctx.fillRect(x, yOf(work[i]), bw, yBase - yOf(work[i]));
+    }
+    if (ask[i]) {
+      ctx.fillStyle = P.ask;
+      ctx.fillRect(x, yBase + 2, bw, ask[i] > 1 ? LH - 4 : (LH - 4) / 2);
+    }
+  }
+  // 바닥선: 켠 뒤 분은 실선, 그 전은 점선
+  const from = Array.from({ length: 60 }, (_, i) => i).find(known) ?? 59;
+  ctx.fillStyle = P.muted;
+  ctx.fillRect(x0 + from * step, yBase, (60 - from) * step, 1);
+  ctx.fillStyle = P.dim;
+  for (let x = x0; x < x0 + from * step; x += 4) ctx.fillRect(x, yBase, 2, 1);
+  text(ctx, rowAt(yOf(MAX)), 1, `${MAX}명`, P.muted, false, true);
+  text(ctx, rowAt(yOf(MAX / 2)), 2, String(MAX / 2), P.muted, false, true);
+  text(ctx, rowAt(yBase), 4, "0", P.muted, false, true);
+  text(ctx, rowAt(yBase + LH / 2), 1, "허락", P.ask, false, true);
+  // 지금 몇 명: 마지막 막대 오른쪽에 (허락을 기다리는 직원이 있으면 그 수도)
+  line(ctx, rowAt(Math.min(yOf(work[59]), yBase - LH / 2)), G0 + GW + 1, [[`${work[59]}명`, work[59] ? P.work : P.muted, true]]);
+  if (ask[59]) line(ctx, rowAt(yBase + LH / 2), G0 + GW + 1, [[`${ask[59]}명`, P.ask, true]]);
   for (const k of [0, 15, 30, 45]) text(ctx, top + GR + 1, colOf(k), clockAt(m0 + k * MIN), P.muted, false, true);
   text(ctx, top + GR + 1, G0 + GW - 4, "지금", P.muted, false, true);
   const seen = work.filter((_, i) => known(i));
