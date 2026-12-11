@@ -1,5 +1,6 @@
 // 깃 그래프 안의 비교 칸: 바뀐 파일을 누르면 그 커밋 전과 후 (커밋 안 한 변경이면 HEAD와 지금 파일)를 나란히 또는 한 칸으로 보여 준다.
 // 편집기 테마와 같은 색, 같은 문법 색칠. 바뀌지 않은 긴 부분은 접어 두고, ↑↓로 바뀐 곳 사이를 오간다. 읽기만 한다.
+// 그림은 글 대신 전 | 후 그림을 나란히 (ImageDiff.tsx).
 import { useEffect, useRef, useState } from "react";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
@@ -11,6 +12,8 @@ import { ArrowDown, ArrowUp, Close, Columns, Diff, Eye, FileIcon } from "../icon
 import { hint, hit } from "../shortcuts";
 import type { Changed, Opened } from "../types";
 import { fontTheme } from "./extensions";
+import ImageDiff from "./ImageDiff";
+import { imageType } from "./Preview";
 import { languageFor } from "./languages";
 import { palette, savedThemeId, themeExtension } from "./themes";
 
@@ -94,11 +97,14 @@ export default function GitDiff(props: Props) {
   const target = useRef<EditorView | null>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const at = useRef(-1);
+  /** 그림이면 글을 읽지 않고 ImageDiff가 두 쪽 그림을 읽는다 */
+  const pic = !!imageType(file.path);
 
   useEffect(() => {
     let alive = true;
     setTexts(null);
     setError(null);
+    if (pic) return;
     readTexts(root, file, sha)
       .then((t) => alive && setTexts(t))
       .catch((e) => alive && setError(String(e)));
@@ -187,8 +193,18 @@ export default function GitDiff(props: Props) {
 
   const slash = file.path.lastIndexOf("/");
   const st = file.untracked ? "N" : file.status;
-  const what =
-    texts && texts.before === null && texts.after !== null
+  const oldPath = file.old_path ?? file.path;
+  const what = pic
+    ? file.untracked || file.status === "A"
+      ? "새 그림"
+      : file.status === "D"
+        ? "지운 그림"
+        : file.old_path
+          ? `이름 바뀜: ${file.old_path} →`
+          : sha
+            ? "이 커밋 전 ↔ 후"
+            : "HEAD ↔ 지금 파일"
+    : texts && texts.before === null && texts.after !== null
       ? "새 파일"
       : texts && texts.after === null && texts.before !== null
         ? "지운 파일"
@@ -224,7 +240,9 @@ export default function GitDiff(props: Props) {
           {file.removed != null && file.removed > 0 && <span className="minus">−{file.removed}</span>}
         </span>
         <span className="grow" />
-        {chunks > 0 && <span className="gd-count">{chunks}곳 바뀜</span>}
+        {!pic && chunks > 0 && <span className="gd-count">{chunks}곳 바뀜</span>}
+        {!pic && (
+          <>
         <button type="button" className="ib" onClick={() => go(-1)} disabled={!chunks} title={`이전 바뀐 곳${hint("diffPrev")}`} aria-label="이전 바뀐 곳">
           <ArrowUp size={15} />
         </button>
@@ -257,6 +275,8 @@ export default function GitDiff(props: Props) {
         >
           {side ? <Diff size={15} /> : <Columns size={15} />}
         </button>
+          </>
+        )}
         <button type="button" className="ib" onClick={props.onOpen} title="편집기 탭으로 열기" aria-label="편집기 탭으로 열기">
           <FileIcon size={15} />
         </button>
@@ -264,14 +284,25 @@ export default function GitDiff(props: Props) {
           <Close size={15} />
         </button>
       </header>
-      {sideBySide && (
+      {sideBySide && !pic && (
         <div className="gd-sides" aria-hidden="true">
           <span>{sha ? "이 커밋 전" : "HEAD (마지막 커밋)"}</span>
           <span>{sha ? "이 커밋 후" : "지금 파일"}</span>
         </div>
       )}
       <div className="gd-body">
-        {error ? (
+        {pic ? (
+          <div className="gd-view">
+            <ImageDiff
+              root={root}
+              before={
+                (sha ? file.status === "A" : file.untracked || file.status === "A") ? null : { rev: sha ? `${sha}^` : "HEAD", path: oldPath }
+              }
+              after={file.status === "D" ? null : { rev: sha ?? "", path: file.path }}
+              labels={sha ? ["이 커밋 전", "이 커밋 후"] : ["HEAD (마지막 커밋)", "지금 파일"]}
+            />
+          </div>
+        ) : error ? (
           <p className="gd-note">
             비교할 수 없어요: {error}
             <button type="button" className="pill" onClick={props.onOpen}>
@@ -283,7 +314,7 @@ export default function GitDiff(props: Props) {
             <Loading text="두 쪽 내용을 읽는 중…" />
           </p>
         ) : null}
-        <div className={`gd-view${sideBySide ? " side" : ""}`} ref={host} hidden={!texts || !!error} />
+        <div className={`gd-view${sideBySide ? " side" : ""}`} ref={host} hidden={pic || !texts || !!error} />
       </div>
     </section>
   );

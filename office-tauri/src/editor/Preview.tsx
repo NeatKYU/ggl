@@ -2,7 +2,8 @@
 // (저장소의 README가 앱 안에서 명령을 부르지 못하게). 맨 위 블록마다 원본 줄(data-line)을 달아서
 // 나란히 볼 때 편집기 스크롤을 따라간다. 코드 블록은 편집기와 같은 문법 색, 저장소 안 그림은 read_bytes로 읽고,
 // 링크는 #제목이면 그 자리로, 저장소 안 파일이면 편집기로, 웹 주소면 기본 브라우저로 연다.
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import ZoomImage, { type Zoom } from "./ZoomImage";
 import { Marked, Renderer, type Token, type Tokens } from "marked";
 import DOMPurify from "dompurify";
 import { highlightCode } from "@lezer/highlight";
@@ -25,7 +26,29 @@ type Props = {
   /** 저장소 안 다른 파일 링크를 눌렀다 */
   onOpen: (path: string) => void;
   onError: (message: string) => void;
+  /** SVG 배율 (그림 탭과 같은 확대·축소, 편집기 탭이 탭마다 쥔다) */
+  zoom?: Zoom;
+  onZoom?: (z: Zoom) => void;
+  onScale?: (s: number) => void;
 };
+
+/** SVG 글에서 원래 크기: width·height(px나 단위 없는 수), 하나만 있으면 viewBox 비율로, 없으면 viewBox. 모르면 null */
+export function svgSize(text: string): [number, number] | null {
+  const tag = text.match(/<svg\b[^>]*>/i)?.[0];
+  if (!tag) return null;
+  const attr = (name: string) => tag.match(new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i"))?.[1];
+  const px = (v?: string) => (v && /^\s*[\d.]+\s*(px)?\s*$/i.test(v) ? parseFloat(v) || null : null);
+  const vb = attr("viewBox")?.trim().split(/[\s,]+/).map(Number);
+  const vw = vb?.length === 4 && vb[2] > 0 ? vb[2] : null;
+  const vh = vb?.length === 4 && vb[3] > 0 ? vb[3] : null;
+  const w = px(attr("width"));
+  const h = px(attr("height"));
+  if (w && h) return [w, h];
+  if (w && vw && vh) return [w, (w * vh) / vw];
+  if (h && vw && vh) return [(h * vw) / vh, h];
+  if (vw && vh) return [vw, vh];
+  return null;
+}
 
 const MIME: Record<string, string> = {
   png: "image/png",
@@ -288,13 +311,23 @@ export default forwardRef<PreviewHandle, Props>(function Preview(props, ref) {
   };
 
   const svg = kind === "svg" ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}` : null;
+  const svgNat = useMemo(() => (kind === "svg" ? svgSize(text) : null), [kind, text]);
 
   return (
     <div className={`ed-preview${pal.dark ? " dark" : ""}`} ref={scroller} tabIndex={-1}>
       {svg ? (
-        <div className="ed-image">
-          <img src={svg} alt={path} />
-        </div>
+        // 그림 탭과 같은 확대·축소. 맞춤이면 칸에 꽉 차게 키운다 (2026-12-11 「svg 미리보기도 좀 지원해줘」: 그림 확대를 넣으며
+        // 같이 쓰던 .ed-image를 바꿔서 SVG가 왼쪽 위에 작게 붙어 있었다)
+        <ZoomImage
+          className="ed-image"
+          url={svg}
+          alt={path}
+          grow
+          natural={svgNat}
+          zoom={props.zoom ?? null}
+          onZoom={props.onZoom ?? (() => {})}
+          onScale={props.onScale}
+        />
       ) : (
         <div className="md-body" ref={body} onClick={onClick} onAuxClick={(e) => e.preventDefault()} />
       )}

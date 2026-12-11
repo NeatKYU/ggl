@@ -101,8 +101,8 @@ pub fn head_text(root: &str, path: &str) -> Result<Option<String>, String> {
     text_at(root, "HEAD", path)
 }
 
-/// 커밋 `rev`(`HEAD`, 커밋 번호, 뒤에 `^`)에 있던 그 파일 내용. 그 커밋에 없던 파일이면 없음.
-pub fn text_at(root: &str, rev: &str, path: &str) -> Result<Option<String>, String> {
+/// 커밋 `rev`(`HEAD`, 커밋 번호, 뒤에 `^`)에 있던 그 파일의 날 바이트. 그 커밋에 없던 파일이면 없음.
+fn show_at(root: &str, rev: &str, path: &str) -> Result<Option<Vec<u8>>, String> {
     resolve(root, path)?;
     let plain = rev.chars().all(|c| c.is_ascii_alphanumeric() || "^~_./-".contains(c));
     if rev.is_empty() || rev.starts_with('-') || !plain {
@@ -114,16 +114,28 @@ pub fn text_at(root: &str, rev: &str, path: &str) -> Result<Option<String>, Stri
         .args(["show", &format!("{rev}:{path}")])
         .output()
         .map_err(|e| format!("git을 실행하지 못했어요: {e}"))?;
-    if !out.status.success() {
-        return Ok(None);
-    }
-    if out.stdout.len() as u64 > MAX_OPEN {
+    Ok(out.status.success().then_some(out.stdout))
+}
+
+/// 커밋 `rev`(`HEAD`, 커밋 번호, 뒤에 `^`)에 있던 그 파일 내용. 그 커밋에 없던 파일이면 없음.
+pub fn text_at(root: &str, rev: &str, path: &str) -> Result<Option<String>, String> {
+    let Some(bytes) = show_at(root, rev, path)? else { return Ok(None) };
+    if bytes.len() as u64 > MAX_OPEN {
         return Err(format!("{}MB가 넘는 파일은 열지 않아요", MAX_OPEN / 1024 / 1024));
     }
-    if out.stdout.iter().take(8192).any(|b| *b == 0) {
+    if bytes.iter().take(8192).any(|b| *b == 0) {
         return Err("글자 파일이 아니에요".into());
     }
-    Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
+    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+/// 커밋 `rev`에 있던 그림의 날 바이트 (그림 비교, 2026-12-11). 그 커밋에 없던 파일이면 없음.
+pub fn bytes_at(root: &str, rev: &str, path: &str) -> Result<Option<Vec<u8>>, String> {
+    let bytes = show_at(root, rev, path)?;
+    if bytes.as_ref().is_some_and(|b| b.len() as u64 > MAX_IMAGE) {
+        return Err(format!("{}MB가 넘는 그림은 열지 않아요", MAX_IMAGE / 1024 / 1024));
+    }
+    Ok(bytes)
 }
 
 /// 에이전트들이 일하는 폴더마다 저장소 맨 위 폴더. 저장소가 아니면 뺀다.
@@ -305,6 +317,29 @@ mod tests {
         assert!(write("/tmp", "/etc/hosts", "x", None).is_err());
         assert!(head_text("/tmp", "a/../../b").is_err());
         assert!(text_at("/tmp", "--output=x", "a").is_err());
+        assert!(bytes_at("/tmp", "--output=x", "a").is_err());
+        assert!(bytes_at("/tmp", "HEAD", "../a.png").is_err());
+    }
+
+    #[test]
+    fn reads_pictures_at_a_commit() {
+        // temp_repo는 프로세스마다 한 폴더라 같이 도는 다른 시험과 겹친다: 따로
+        let dir = std::env::temp_dir().join(format!("ggl-pictures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_str().unwrap();
+        let git = |args: &[&str]| Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap();
+        git(&["init", "-q"]);
+        // 0이 든 날 바이트 (글자 파일이 아니다)
+        let png = [0x89u8, b'P', b'N', b'G', 0, 1, 2, 0xff];
+        std::fs::write(dir.join("logo.png"), png).unwrap();
+        git(&["add", "logo.png"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "logo"]);
+        std::fs::write(dir.join("logo.png"), [1u8, 0, 2]).unwrap();
+        assert_eq!(bytes_at(root, "HEAD", "logo.png").unwrap().as_deref(), Some(&png[..]));
+        assert_eq!(bytes_at(root, "HEAD^", "logo.png").unwrap(), None);
+        assert_eq!(text_at(root, "HEAD", "logo.png"), Err("글자 파일이 아니에요".into()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

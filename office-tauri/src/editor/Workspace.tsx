@@ -31,6 +31,8 @@ import {
 } from "./extensions";
 import { openFind } from "./find";
 import { languageFor, mayHaveServer } from "./languages";
+import ImageDiff, { differsFromHead, pictureAt, type Side } from "./ImageDiff";
+import ZoomImage, { ZoomBar, zoomByKey, type Zoom } from "./ZoomImage";
 import Preview, { forgetPicture, imageType, picture, previewKind, type PreviewHandle } from "./Preview";
 import { palette, palettesFor, PALETTES, savedThemeId, saveThemeId, themeExtension } from "./themes";
 
@@ -51,6 +53,12 @@ type TabData = {
   lang: string;
   /** 그림 파일이면 Blob 주소와 크기 (편집기 대신 그림을 보여 준다) */
   image?: { url: string; bytes: number; size?: [number, number] };
+  /** 그림을 비교할 수 있으면 두 쪽 (HEAD ↔ 지금 파일, 커밋 보기는 그 커밋 전 ↔ 후). `diff`가 켜지면 나란히 보여 준다 */
+  picDiff?: { before: Side; after: Side; labels: [string, string] };
+  /** 디스크에서 그림을 다시 읽은 횟수 (비교 화면도 다시 읽게) */
+  picVer?: number;
+  /** 그림 배율 (없으면 맞춤). 탭마다 기억하고 그림 하나·나란히 비교가 같이 쓴다 */
+  zoom?: Zoom;
   /** 마크다운·SVG: 글만, 미리보기만, 나란히 */
   mode: ViewMode;
 };
@@ -59,6 +67,12 @@ type ViewMode = "code" | "preview" | "split";
 /** 미리보기가 있는 파일의 마지막 보기 (종류마다 기억한다) */
 const MODE_KEY = { markdown: "ggl.mdView", svg: "ggl.svgView" } as const;
 const MODE_DEFAULT = { markdown: "code", svg: "preview" } as const;
+/** 작업 폴더 그림의 비교: HEAD ↔ 지금 파일 */
+const headDiff = (path: string): TabData["picDiff"] => ({
+  before: { rev: "HEAD", path },
+  after: { rev: "", path },
+  labels: ["HEAD (마지막 커밋)", "지금 파일"],
+});
 
 export type WorkspaceHandle = {
   /** 탭을 닫는다. 저장 안 한 수정이 있으면 먼저 묻는다. */
@@ -309,6 +323,13 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     const t = key && data.current.get(key);
     const v = view.current;
     if (!t || !v) return;
+    // 그림: 그림 하나 ↔ 두 쪽 나란히
+    if (t.image) {
+      if (!t.picDiff) return;
+      t.diff = !t.diff;
+      redraw((n) => n + 1);
+      return;
+    }
     t.diff = !t.diff;
     v.dispatch({ effects: diffSlot.reconfigure(diffExtension(headOf(v.state), t.diff)) });
     redraw((n) => n + 1);
@@ -331,9 +352,22 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     });
   };
 
-  /** 그림 탭: 편집기 대신 그림. 디스크에서 바뀌면 다시 읽는다. */
-  const openImage = async (key: string, root: string, path: string, abs: string) => {
-    const pic = await picture(root, path);
+  /** 그림 탭: 편집기 대신 그림. 디스크에서 바뀌면 다시 읽는다. HEAD와 다르면 나란히 비교할 수 있고(`diff`면 처음부터),
+   *  커밋 보기(`rev`)는 그 커밋 전 ↔ 후를 처음부터 나란히 */
+  const openImage = async (key: string, root: string, path: string, abs: string, rev?: string, diff = false) => {
+    let pic: { url: string; bytes: number };
+    let picDiff: TabData["picDiff"];
+    if (rev) {
+      // 그 커밋에서 지운 그림이면 지우기 전 것을 보여 준다
+      const at = (await pictureAt(root, rev, path)) ?? (await pictureAt(root, `${rev}^`, path));
+      if (!at) throw new Error("그 커밋에 이 그림이 없어요");
+      pic = at;
+      picDiff = { before: { rev: `${rev}^`, path }, after: { rev, path }, labels: ["이 커밋 전", "이 커밋 후"] };
+      diff = true;
+    } else {
+      pic = await picture(root, path);
+      picDiff = (await differsFromHead(root, path, pic.url).catch(() => false)) ? headDiff(path) : undefined;
+    }
     const state = createState({
       doc: "",
       file: { root, path, abs },
@@ -355,10 +389,12 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       saved: state.doc,
       mtime: 0,
       readonly: true,
-      diff: false,
       problems: [],
       lang: `그림 ${path.slice(path.lastIndexOf(".") + 1).toUpperCase()}`,
       image: pic,
+      picDiff,
+      rev,
+      diff: !!picDiff && diff,
       mode: "code",
     });
     setFlags(key, { dirty: false, conflict: false });
@@ -383,7 +419,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     if (wanted.current === key) setPending(key);
     const abs = `${root}/${path}`;
     try {
-      if (!rev && imageType(path)) return await openImage(key, root, path, abs);
+      if (imageType(path)) return await openImage(key, root, path, abs, rev, diff);
       let opened: Opened;
       let headText: string | null;
       if (rev) {
@@ -492,6 +528,11 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     if (t.image) {
       forgetPicture(t.root, t.path);
       t.image = await picture(t.root, t.path).catch(() => t.image);
+      // HEAD와 같아졌거나(되돌림) 달라졌을 수 있다
+      const changed = !!t.image && (await differsFromHead(t.root, t.path, t.image.url).catch(() => false));
+      t.picDiff = changed ? headDiff(t.path) : undefined;
+      if (!changed) t.diff = false;
+      t.picVer = (t.picVer ?? 0) + 1;
       redraw((n) => n + 1);
       return;
     }
@@ -534,7 +575,8 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     }
     setAsking(null);
     data.current.delete(t.key);
-    if (t.image) forgetPicture(t.root, t.path);
+    // 커밋 보기 그림은 그 탭만 쓰는 Blob 주소
+    if (t.image) t.rev ? URL.revokeObjectURL(t.image.url) : forgetPicture(t.root, t.path);
     flags.current.delete(t.key);
     const stillOpen = [...data.current.values()].some((x) => x.abs === t.abs && !x.rev);
     if (!t.rev && !stillOpen) {
@@ -637,6 +679,28 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     const timer = window.setTimeout(refreshServers, 2000);
     return () => window.clearTimeout(timer);
   }, [servers]);
+
+  // 그림 탭·SVG 미리보기만 볼 때 배율 (⌘= ⌘- ⌘0, 설정 → 단축키): 편집기에 포커스가 없어서 창에서 듣는다.
+  // SVG를 나란히 볼 때는 편집기의 글자 크기 ⌘= ⌘-가 그대로고 배율은 단추·휠로
+  const [picScale, setPicScale] = useState(0);
+  const picScaleNow = useRef(0);
+  picScaleNow.current = picScale;
+  const zoomTab = (t: TabData, z: Zoom) => {
+    t.zoom = z;
+    redraw((n) => n + 1);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = activeRef.current && active === activeRef.current ? data.current.get(activeRef.current) : undefined;
+      if (!t || !(t.image || (previewKind(t.path) === "svg" && t.mode === "preview")) || e.defaultPrevented) return;
+      const z = zoomByKey(e, t.zoom ?? null, picScaleNow.current);
+      if (z === undefined) return;
+      e.preventDefault();
+      zoomTab(t, z);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
 
   // ⇧⌘V(설정 → 단축키의 마크다운 미리보기): 미리보기 켜고 끄기 (미리보기만 보일 때는 편집기에 포커스가 없어서 창에서 듣는다)
   useEffect(() => {
@@ -777,6 +841,19 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
               </button>
             </>
           )}
+          {(t.image || (kind === "svg" && mode !== "code")) && <ZoomBar zoom={t.zoom ?? null} scale={picScale} onZoom={(z) => zoomTab(t, z)} />}
+          {t.image && t.picDiff && (
+            <button
+              type="button"
+              className={`ed-btn${t.diff ? " on" : ""}`}
+              onClick={toggleDiff}
+              title={t.diff ? "그림만 보기" : t.rev ? "이 커밋 전과 나란히 비교" : "HEAD(마지막 커밋)와 나란히 비교"}
+              aria-label="그림 비교"
+              aria-pressed={t.diff}
+            >
+              <Diff size={15} />
+            </button>
+          )}
           {mode !== "preview" && !t.image && headOf(view.current!.state) && (chunks > 0 || t.diff) && (
             <button
               type="button"
@@ -844,20 +921,33 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       )}
       <div className={`ed-body ${mode}`} ref={body} style={{ "--preview-w": `${previewW.size ?? 50}%` } as React.CSSProperties}>
         <div className="ed-view" ref={host} hidden={!t || !!t.image || mode === "preview"} />
-        {t?.image && (
-          <div className="ed-image">
-            <img
-              src={t.image.url}
-              alt={base(t.path)}
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                if (t.image && !t.image.size) {
-                  t.image.size = [img.naturalWidth, img.naturalHeight];
-                  redraw((n) => n + 1);
-                }
-              }}
-            />
-          </div>
+        {t?.image && t.diff && t.picDiff && (
+          <ImageDiff
+            key={t.key}
+            root={t.root}
+            {...t.picDiff}
+            version={t.picVer}
+            zoom={t.zoom ?? null}
+            onZoom={(z) => zoomTab(t, z)}
+            onScale={setPicScale}
+          />
+        )}
+        {t?.image && !(t.diff && t.picDiff) && (
+          <ZoomImage
+            key={t.key}
+            className="ed-image"
+            url={t.image.url}
+            alt={base(t.path)}
+            zoom={t.zoom ?? null}
+            onZoom={(z) => zoomTab(t, z)}
+            onScale={setPicScale}
+            onNatural={(w, h) => {
+              if (t.image && !t.image.size) {
+                t.image.size = [w, h];
+                redraw((n) => n + 1);
+              }
+            }}
+          />
         )}
         {t && kind && mode === "split" && (
           <Splitter
@@ -881,6 +971,9 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
             pal={pal}
             onOpen={(path) => propsRef.current.onOpenFile(t.root, path)}
             onError={flash}
+            zoom={t.zoom ?? null}
+            onZoom={(z) => zoomTab(t, z)}
+            onScale={setPicScale}
           />
         )}
       </div>

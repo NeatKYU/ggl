@@ -286,6 +286,14 @@ async fn file_at(root: String, rev: String, path: String) -> Result<Option<Strin
     blocking(move || files::text_at(&root, &rev, &path)).await
 }
 
+/// 커밋 `rev`에 있던 그림의 바이트 (그림 비교). 그 커밋에 없던 파일이면 `none` 오류
+#[tauri::command]
+async fn bytes_at(root: String, rev: String, path: String) -> Result<tauri::ipc::Response, String> {
+    blocking(move || files::bytes_at(&root, &rev, &path)?.ok_or_else(|| "none".to_string()))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
 /// 에이전트가 최근에 시킨 일, 답, 도구 사용, 팀원. 대화 기록 끝부분만 읽는다.
 #[tauri::command]
 async fn agent_activity(current: tauri::State<'_, Current>, pane: String) -> Result<activity::Activity, String> {
@@ -697,6 +705,7 @@ fn main() {
             list_files,
             read_file,
             read_bytes,
+            bytes_at,
             open_url,
             write_file,
             head_text,

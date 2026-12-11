@@ -3,7 +3,7 @@
 // 키는 누른 자리(`KeyboardEvent.code`)로 적는다: 한글 입력 중에도 ⌘ㅔ가 아니라 ⌘P로 잡힌다. 모양은 "Ctrl+Alt+Shift+Meta+KeyP"처럼
 // 꾸밈키를 늘 이 차례로.
 // 앱 전체 키(`app`)는 App.tsx가 창에서 가장 먼저(capture) 잡아서 편집기·대화창의 키보다 앞선다. 편집기 키는 편집기(extensions.ts)가,
-// 미리보기는 Workspace가, 비교 칸 키는 GitDiff가 이 표로 본다.
+// 미리보기·그림 탭 배율은 Workspace가, 비교 칸 키는 GitDiff가, 그림 비교 배율은 ImageDiff가 이 표로 본다.
 import { getSettings, setSettings } from "./settings";
 
 export type ShortcutId =
@@ -22,7 +22,10 @@ export type ShortcutId =
   | "replace"
   | "preview"
   | "diffPrev"
-  | "diffNext";
+  | "diffNext"
+  | "imgIn"
+  | "imgOut"
+  | "imgFit";
 
 export type Shortcut = { id: ShortcutId; title: string; def: string; where?: string; app?: boolean };
 
@@ -43,6 +46,9 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "preview", title: "마크다운 미리보기", def: "Shift+Meta+KeyV", where: "편집기" },
   { id: "diffPrev", title: "앞의 바뀐 곳", def: "Alt+ArrowUp", where: "깃 그래프 비교 칸" },
   { id: "diffNext", title: "다음 바뀐 곳", def: "Alt+ArrowDown", where: "깃 그래프 비교 칸" },
+  { id: "imgIn", title: "그림 확대", def: "Meta+Equal", where: "그림 탭 · 그림 비교" },
+  { id: "imgOut", title: "그림 축소", def: "Meta+Minus", where: "그림 탭 · 그림 비교" },
+  { id: "imgFit", title: "그림 맞춤 ↔ 실제 크기", def: "Meta+Digit0", where: "그림 탭 · 그림 비교" },
 ];
 
 const BY_ID = new Map(SHORTCUTS.map((s) => [s.id, s]));

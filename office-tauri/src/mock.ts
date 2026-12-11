@@ -98,6 +98,8 @@ const PROJECT: Project = {
     { path: "office-tauri/src-tauri/src/activity.rs", status: "?", added: 260, removed: null, untracked: true },
     { path: "office-tauri/src-tauri/src/office.rs", status: "M", added: 4, removed: 0, untracked: false },
     { path: "lib/features/booking/booking_card.dart", status: "M", added: 14, removed: 4, untracked: false },
+    // 바뀐 그림 (그림 비교: HEAD는 mockPng(true))
+    { path: "docs/screen.png", status: "M", added: null, removed: null, untracked: false },
   ],
 };
 
@@ -229,7 +231,7 @@ const COMMIT = (sha: string): CommitInfo => {
     email: "kyu@wegooli.com",
     time: r.time,
     parents: r.merge ? ["d3f84aa0", "a0be9120"] : ["4b7d0130"],
-    files: PROJECT.files.slice(0, 4).map((f) => ({ ...f, status: f.untracked ? "A" : f.status, untracked: false })),
+    files: [...PROJECT.files.slice(0, 4), PROJECT.files[6]].map((f) => ({ ...f, status: f.untracked ? "A" : f.status, untracked: false })),
   };
 };
 
@@ -306,19 +308,21 @@ const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width
 `;
 
 /** 그림 시험용 PNG (캔버스로 만든다) */
-async function mockPng(): Promise<ArrayBuffer> {
+/** 가짜 그림. before = 바뀌기 전(HEAD, 커밋 전) 그림: 크기와 색이 다르다 */
+async function mockPng(before = false): Promise<ArrayBuffer> {
   const c = document.createElement("canvas");
-  c.width = 640;
-  c.height = 360;
+  const [w, h] = before ? [480, 360] : [640, 360];
+  c.width = w;
+  c.height = h;
   const g = c.getContext("2d")!;
-  const grad = g.createLinearGradient(0, 0, 640, 360);
-  grad.addColorStop(0, "#2f72d6");
-  grad.addColorStop(1, "#e8734a");
+  const grad = g.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, before ? "#6b7280" : "#2f72d6");
+  grad.addColorStop(1, before ? "#c4b5a0" : "#e8734a");
   g.fillStyle = grad;
-  g.fillRect(0, 0, 640, 360);
+  g.fillRect(0, 0, w, h);
   g.fillStyle = "#fff";
   g.font = "bold 40px sans-serif";
-  g.fillText("screen.png 640×360", 120, 190);
+  g.fillText(`screen.png ${w}×${h}`, before ? 60 : 120, 190);
   const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), "image/png"));
   return blob.arrayBuffer();
 }
@@ -602,6 +606,15 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       readonly: false,
     },
     read_bytes: cmd === "read_bytes" ? await mockPng() : null,
+    // 커밋에 있던 그림: HEAD와 부모(^)는 바뀌기 전 그림, 커밋 번호면 지금 그림
+    bytes_at:
+      cmd === "bytes_at"
+        ? path.endsWith(".png")
+          ? await mockPng(String(args?.rev) === "HEAD" || String(args?.rev).endsWith("^"))
+          : (() => {
+              throw new Error("none");
+            })()
+        : null,
     open_url: null,
     // 대화창 파일 경로: 가짜 저장소 파일 목록에 있으면 그 파일
     shown_files:
