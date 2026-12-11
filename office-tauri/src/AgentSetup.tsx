@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { agentName, commandWord, loadCatalog, useCatalog } from "./agentKinds";
 import { KindMark } from "./agentNode";
+import { ChevronDown, ChevronRight } from "./icons";
 import { FIRST_AGENTS, setSettings, useSettings } from "./settings";
 import type { AgentEntry } from "./types";
 
@@ -71,9 +72,7 @@ export function AgentPicker({
       {rest.length > 0 && top.length > 0 && !expand && (
         <li>
           <button type="button" className="ag-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`set-chev${open ? " open" : ""}`}>
-              <path d="m9 6 6 6-6 6" />
-            </svg>
+            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             설치 안 된 에이전트 {rest.length}개
             <span>{open ? "접기" : "펼치기"}</span>
           </button>
@@ -101,9 +100,7 @@ function PickRow(props: {
       {props.slot && (
         <span className="ag-fold" aria-hidden="true">
           {detail && (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={`set-chev${props.unfolded ? " open" : ""}`}>
-              <path d="m9 6 6 6-6 6" />
-            </svg>
+            props.unfolded ? <ChevronDown size={12} /> : <ChevronRight size={12} />
           )}
         </span>
       )}

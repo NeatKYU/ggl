@@ -304,6 +304,20 @@ export const Clock = (p: Props) => (
   </Svg>
 );
 
+/** 폰 (설정의 폰 연결) */
+export const Phone = (p: Props) => (
+  <Svg {...p}>
+    <path d="M8 2.5h8A1.5 1.5 0 0 1 17.5 4v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5zM11 18.5h2" />
+  </Svg>
+);
+
+/** 초기화 (되감는 화살표, 설정의 초기화) */
+export const Reset = (p: Props) => (
+  <Svg {...p}>
+    <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4.5H8" />
+  </Svg>
+);
+
 export const Keyboard = (p: Props) => (
   <Svg {...p}>
     <rect x="2" y="6" width="20" height="12" rx="2.5" />

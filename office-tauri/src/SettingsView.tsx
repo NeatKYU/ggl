@@ -6,7 +6,7 @@ import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
-import { Folder, Minus, Plus, Search } from "./icons";
+import { Bot, Building, Files, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { call } from "./bridge";
@@ -30,25 +30,24 @@ type Props = {
   onRemoveProject: (root: string) => void;
 };
 
-/** 묶음 아이콘 (선 하나로 그린 24칸 그림) */
+/** 묶음 아이콘: 앱에서 같은 것에 쓰는 아이콘 그대로 (2026-12-10 「설정에 있는 아이콘들 앱에서 사용되는 아이콘이랑 다 조금씩 다른데」:
+ *  전에는 여기서 따로 그린 그림이라 에이전트 로봇·사무실 건물이 앱 것과 달랐다). 모양 = 편집기 테마의 팔레트, 편집기 = 아이콘 줄의 파일,
+ *  프로젝트 = 저장소 고르기의 폴더. 폰 연결·초기화는 앱에 같은 것이 없어서 쓰던 그림을 `icons.tsx`로 옮겼다 */
 const ICONS = {
-  look: "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM12 3v18M12 8h5M12 12h6M12 16h5",
-  office: "M5 21V4.5A1.5 1.5 0 0 1 6.5 3h11A1.5 1.5 0 0 1 19 4.5V21M3 21h18M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2M10.5 21v-3h3v3",
-  agents: "M5 9.5A1.5 1.5 0 0 1 6.5 8h11A1.5 1.5 0 0 1 19 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 17.5zM12 4.5V8M9.5 12.5v1.5M14.5 12.5v1.5M2.5 12.5v3M21.5 12.5v3",
-  editor: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15",
-  projects: "M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
-  phone: "M8 2.5h8A1.5 1.5 0 0 1 17.5 4v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5zM11 18.5h2",
-  keys: "M3.5 7h17a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM6.5 10.5h.01M10 10.5h.01M14 10.5h.01M17.5 10.5h.01M8 14h8",
-  reset: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4.5H8",
+  look: Palette,
+  office: Building,
+  agents: Bot,
+  editor: Files,
+  projects: Folder,
+  phone: Phone,
+  keys: Keyboard,
+  reset: Reset,
 };
 type SectionId = keyof typeof ICONS;
 
-function PathIcon({ d, size = 17 }: { d: string; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={d} />
-    </svg>
-  );
+function SectionIcon({ id }: { id: SectionId }) {
+  const Icon = ICONS[id];
+  return <Icon size={17} />;
 }
 
 /** 앱의 단축키 (App.tsx 키 처리, 편집기, 깃 그래프 비교 칸과 같게 둔다) */
@@ -596,7 +595,7 @@ export default function SettingsView(props: Props) {
                     setQ("");
                   }}
                 >
-                  <PathIcon d={ICONS[sec.id]} />
+                  <SectionIcon id={sec.id} />
                   {sec.name}
                 </button>
               );
@@ -608,7 +607,7 @@ export default function SettingsView(props: Props) {
               <section key={sec.id} className="set-sec">
                 <div className="set-sec-head">
                   <span className="set-sec-icon">
-                    <PathIcon d={ICONS[sec.id]} />
+                    <SectionIcon id={sec.id} />
                   </span>
                   <h2>{sec.name}</h2>
                   {sec.note && <small>{sec.note}</small>}

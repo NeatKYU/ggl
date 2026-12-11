@@ -836,8 +836,6 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 }
 .set-btn:hover { background: var(--hover); }
 .set-btn:disabled { opacity: 0.45; cursor: default; }
-.set-chev { transition: transform 0.15s; }
-.set-chev.open { transform: rotate(90deg); }
 .set-status { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); font-size: 13px; }
 .set-dot { width: 8px; height: 8px; border-radius: 50%; }
 .set-dot.good { background: var(--st-done); }
