@@ -232,6 +232,19 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
 - 2026-12-09 폰 연결 다리(snow)와 설정 화면을 넣은 뒤: 실행 파일 9,058,240 → 9,257,392바이트 (+195KB). QR 그리기(uqr)는 QR을 띄울 때만
   불러오는 10KB. 다리는 꺼져 있으면 스레드도 없고, 켜면 기다리는 스레드 + 폰마다 둘 (화면을 보면 하나 더). 다리만 따로 띄워 재면(`skein bridge-test`) 메모리 2.6MB,
   가만히 있을 때 CPU 0% (폰이 15초마다 ping).
+- 2026-12-11 다른 제품과 비교 (README 「왜 Skein인가」, 「기존 타사 제품대비 얼마나 성능이 좋아졌다」): Orca 1.4.304(Electron, GitHub Releases arm64 zip)와
+  herdr 0.9.5를 잠깐 깔아 같은 조건(이 저장소 하나, 뒤에서 켜고 1~2분 뒤, 창은 뒤에)으로 쟀다. 재기 `office-tauri/scripts/measure-app.py`
+  (그 앱 몫 프로세스 = 앱 pid + macOS가 그 앱 책임으로 치는 것 + 경로 조각. phys_footprint 합, 60초 CPU, 셸·그 안의 명령은 뺀다).
+  Skein 9.7MB · 146MB · 0.13%, 터미널 4개 176MB · 0.03% / Orca 649MB · 880MB · 3.2%, 975MB · 1.8% / herdr 22MB · 16MB · 0.6%, 17MB · 0.6% (터미널 앱 빼고).
+  앱 `kill -9` 뒤 터미널은 셋 다 살고, 뒤에서 쥔 프로세스(키퍼 / `orca-terminal-host` / herdr 서버)까지 죽이면 Skein만 산다.
+  다시 잴 때 주의: Skein은 사용자 키퍼 · 웹뷰 저장소 · 브리지(포트 47821)와 섞이지 않게 번들 식별자만 바꾼 사본(`com.neatkyu.skein.bench`,
+  임시 서명)을 짧은 HOME(`~/.skein-bench`)으로 켠다 (스크래치 폴더 HOME은 `keep.sock` 경로가 104바이트를 넘어 키퍼가 못 뜬다).
+  키퍼 폴더 전체를 경로 조각으로 주면 `--settings`로 띄운 Claude까지 잡히니 `holders/bin/`만 준다.
+  Orca는 켜자마자 `~/.claude/settings.json`(훅 16곳 · 상태 줄), `~/.codex/config.toml`·`hooks.json`, `~/.cursor/hooks.json`,
+  `~/.gemini/config/hooks.json`, `~/.config/opencode`, `~/.orca`, `~/.agents/skills`를 고친다: 먼저 백업하고 끝나면 되돌린다.
+  이 맥에는 예전 Orca 기록(`~/Library/Application Support/orca`, 저장소 11개)이 남아 있어서 그대로 켜면 CPU 28%로 부풀었다 →
+  기록을 잠깐 옆으로 치우고 새 상태로 쟀다. Orca 창은 `open -g`로 켜도 다시 열리면 맨 앞에 떠서 `NSRunningApplication.hide()`로 숨겼다.
+  Orca는 창 프로세스가 내려가면 450~540MB까지 내려간다.
 
 ## 규칙
 

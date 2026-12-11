@@ -16,7 +16,7 @@ Claude Code · Codex 같은 에이전트를 프로젝트마다 띄우고, 지금
 
 [![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)](#설치) [![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app) [![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org) [![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev) [![폰 앱 Flutter](https://img.shields.io/badge/%ED%8F%B0%20%EC%95%B1-Flutter-02569B?logo=flutter&logoColor=white)](#폰-앱-설치)
 
-[기능](#기능) · [설치](#설치) · [사용법](#사용법) · [단축키](#단축키) · [구조](#구조) · [개발](#개발)
+[왜 Skein인가](#왜-skein인가) · [기능](#기능) · [설치](#설치) · [사용법](#사용법) · [단축키](#단축키) · [구조](#구조) · [개발](#개발)
 
 </div>
 
@@ -29,8 +29,51 @@ Claude Code · Codex 같은 에이전트를 프로젝트마다 띄우고, 지금
 
 <p align="center"><sub>탭을 다 닫으면 보이는 사무실. 프로젝트마다 팀 층이 있고, 에이전트는 하는 일에 따라 층을 오가요.</sub></p>
 
-> [!NOTE]
-> 이 저장소에는 앱이 두 개 있어요. **Skein**은 [`office-tauri/`](office-tauri) 폴더이고, 저장소 맨 위(`src/`)는 먼저 만든 가벼운 git 앱 [ggl](#ggl)이에요.
+## 왜 Skein인가
+
+비슷한 일을 하는 [Orca](https://github.com/stablyai/orca)(Electron 앱)와 [herdr](https://github.com/herdrdev/herdr)(터미널 안에서 도는 TUI)를
+같은 맥에서 같은 조건으로 깔아 재 봤어요 (2026-12-11).
+
+| | **Skein** | Orca 1.4.304 | herdr 0.9.5 |
+|---|---|---|---|
+| 설치 크기 | **9.7MB** | 649MB (67배) | 22MB + 터미널 앱 |
+| 메모리, 프로젝트 하나를 연 채 가만히 | **146MB** | 880MB (6.0배) | 16MB + 터미널 앱 |
+| 메모리, 터미널 4개를 띄운 채 | **176MB** | 975MB (5.5배) | 17MB + 터미널 앱 |
+| CPU, 가만히 둔 60초 평균 | **0.13%** | 3.2% | 0.6% |
+| CPU, 터미널 4개 60초 평균 | **0.03%** | 1.8% | 0.6% |
+| 앱을 강제로 끄면 | 터미널 · 에이전트 계속 돎 | 계속 돎 | 계속 돎 |
+| 뒤에서 터미널을 쥔 프로세스까지 죽으면 | **계속 돎** | 꺼짐 | 꺼짐 |
+
+- **Orca보다 67배 작고 메모리는 6분의 1**: Electron 앱은 Chromium 브라우저를 통째로 싣고 다니지만,
+  Skein은 macOS에 들어 있는 WebKit으로 화면을 그리고 나머지는 Rust예요. 앱 안에 키퍼 · 홀더 · 폰 브리지까지 들어 있는데도
+  herdr 실행 파일(22MB)보다 작아요.
+- **가만히 있으면 CPU를 거의 안 써요**: 바뀐 게 있을 때만 다시 그리고, 창이 가려지면 움직임도 멈춰요.
+- **무엇이 죽어도 에이전트는 살아 있어요**: Skein은 자리마다 작은 홀더(`skein-hold`, 1.2MB)가 그 자리의 터미널을 쥐어요.
+  시험에서 앱과 키퍼를 둘 다 `kill -9`로 꺼도 터미널 4개가 그대로 살아 있었어요. Orca는 터미널 데몬(`orca-terminal-host`),
+  herdr는 서버가 죽으면 그 안의 명령이 같이 꺼졌어요.
+- **내 설정을 건드리지 않아요**: Orca는 켤 때 `~/.claude/settings.json`의 훅 16곳과 상태 줄, Codex · Cursor · Gemini · OpenCode
+  설정을 고치고 스킬을 깔았어요. Skein은 Claude에 자기 설정 파일을 `--settings`로 따로 붙여서 사용자 파일은 그대로예요.
+- herdr는 터미널 안에서 도는 만큼 Skein보다 가볍지만, 띄울 터미널 앱(iTerm, Ghostty …)이 따로 있어야 하고
+  편집기 · 깃 그래프 · 사무실 같은 화면은 없어요.
+
+<details>
+<summary><b>어떻게 쟀나</b></summary>
+<br>
+
+- MacBook Air (Apple M2, 메모리 16GB), macOS 26.4.1. 셋 다 공식 배포판 (Orca는 GitHub Releases의 arm64 zip, herdr는 공식 설치 스크립트)을
+  잠깐 깔아 재고 지웠어요. 서로 섞이지 않게 Skein은 따로 둔 데이터 폴더로, Orca는 기록이 빈 새 상태로 켰어요.
+- 모두 이 저장소 하나만 열었어요 (Orca는 홈 폴더를 기본으로 하나 더 열어요). 앱은 뒤에서 켜고 창은 다른 창 뒤에 두거나 숨겼어요.
+- 메모리는 Activity Monitor와 같은 `phys_footprint`를 그 앱 몫의 모든 프로세스에 더한 값이에요: macOS가 그 앱 몫으로 치는
+  WebKit · Electron 도우미, 데몬, 키퍼 · 홀더. 셸과 그 안에서 도는 명령은 셋 다 뺐어요. 켜고 1~2분 뒤에 쟀어요.
+- CPU는 60초 동안 그 프로세스들이 쓴 CPU 시간을 60초로 나눈 값이에요.
+- 터미널 4개: Skein은 키퍼에 셸 자리 4개(터미널 탭 하나를 연 채), Orca는 `orca terminal create` 4번, herdr는 칸 4개로 나눴어요.
+- 살아남기: 터미널에서 `sleep`을 돌려 두고 앱을 `kill -9`로 끈 뒤, 뒤에서 터미널을 쥔 프로세스(Skein 키퍼, Orca `orca-terminal-host`,
+  herdr 서버)도 `kill -9`로 껐어요.
+- herdr 값에는 herdr를 띄운 터미널 앱이 빠져 있어요. 한 번씩 잰 값이라 조금씩 흔들려요. Orca는 창을 닫으면(창 프로세스가 내려가면)
+  메모리가 450~540MB까지 내려갔어요.
+- 재는 스크립트: [`office-tauri/scripts/measure-app.py`](office-tauri/scripts/measure-app.py)
+
+</details>
 
 ## 기능
 
@@ -110,8 +153,8 @@ brew install node                                                 # Node.js (Hom
 ### 2. 빌드해서 깔기
 
 ```sh
-git clone https://github.com/NeatKYU/ggl.git
-cd ggl/office-tauri
+git clone https://github.com/NeatKYU/ggl.git skein
+cd skein/office-tauri
 npm install
 sh scripts/install-app.sh --open
 ```
@@ -142,7 +185,7 @@ Launchpad · Spotlight에서 「Skein」으로 찾을 수 있으니 Dock에 고�
 ### 업데이트
 
 ```sh
-cd ggl && git pull
+cd skein && git pull
 cd office-tauri && npm install && sh scripts/install-app.sh --open
 ```
 
@@ -292,91 +335,3 @@ SKEIN_BIN=$PWD/../src-tauri/target/debug/skein flutter test
 - 파일 아이콘: [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT)
 - 터미널 화면 해석: [vt100](https://crates.io/crates/vt100) 0.18.1 (MIT), 고친 사본은 `office-tauri/src-tauri/vendor/vt100/`
 - 폰 앱 터미널 글꼴: [D2Coding](https://github.com/naver/d2-coding-font) 1.4.0 (NAVER, SIL OFL 1.1), `office-tauri/mobile/assets/fonts/`
-
----
-
-<div align="center">
-
-## ggl
-
-**커밋 그래프를 가볍게 띄워 두고 보는 macOS 앱**<br>
-*A lightweight commit graph viewer for macOS, inspired by the Git Graph extension for VS Code.*
-
-</div>
-
-![ggl 화면](assets/screenshot.png)
-
-VS Code 확장 [Git Graph](https://github.com/mhutchie/vscode-git-graph)처럼 보여 줘요. Rust(egui)로 만들었어요.
-
-- 커밋 그래프, 커밋 상세, diff
-- 파일 트리(저장소 전체 줄 수 표시), 파일 편집, 내용 검색
-- 체크아웃 · 풀 · 푸시 · 머지 · 체리픽 · 태그
-- 저장소가 바뀌면 자동으로 새로고침해요. 가만히 있을 때 CPU는 0%예요.
-
-> 비공식 앱이에요. 원본 Git Graph(mhutchie)와는 관계없고, 원본 코드 없이 Rust로 새로 만들었어요.
-
-### 설치
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/NeatKYU/ggl/main/install.sh | sh
-```
-
-- 다시 실행하면 최신 버전으로 바뀌어요.
-- 디스크 이미지로 받으려면 [Releases](../../releases/latest)에서 `.dmg`를 받으세요. 처음 열 때 막히면 `시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기`를 눌러요.
-- 직접 빌드하려면 [Rust](https://rustup.rs)를 설치하고 `./bundle.sh --install`을 실행해요.
-
-### 사용법
-
-```sh
-ggl-open .           # 현재 폴더의 저장소 열기
-ggl-open --files .   # 파일 트리를 펼친 채로 열기
-```
-
-- 같은 저장소를 연 창이 있으면 그 창을 앞으로 가져와요.
-- 커밋을 클릭하면 상세가 열리고, 파일을 클릭하면 diff가 열려요.
-- 커밋을 더블클릭하면 체크아웃, 오른쪽 클릭하면 풀 · 푸시 · 머지 · 체리픽 · 태그 · 복사 메뉴가 나와요.
-- 태그는 오른쪽 클릭 → `태그 만들기…`로 달고, `태그 푸시`로 리모트에 올려요. 메시지를 쓰면 주석 태그가 돼요.
-- 풀 · 푸시 · 머지 · 체리픽 · 태그 푸시는 확인을 받은 뒤에 실행해요. 강제 푸시는 하지 않아요.
-- 파일 트리 · 검색 · `⌘P`로 연 파일은 VS Code처럼 바로 고칠 수 있어요. 줄 번호 옆에 HEAD와 달라진 줄이 표시돼요 (초록 추가, 파랑 수정, 빨간 삼각형 삭제).
-- `.gitignore`에 걸린 파일(`.env` 등)도 파일 트리와 `⌘P`에 흐리게 나와요. `node_modules`처럼 통째로 무시된 폴더는 빠져요.
-- 버튼에 마우스를 올리면 이름과 단축키가 나와요.
-
-<details>
-<summary><b>단축키</b></summary>
-<br>
-
-| 키 | 동작 |
-|---|---|
-| `⌘R` | 새로고침 |
-| `⌘⇧R` | 리모트 새로고침 (`git fetch --all --prune`) |
-| `⌘P` | 파일 빠른 열기 (이름 일부만 쳐도 찾아요) |
-| `⌘F` | 커밋 검색 |
-| `⌘⇧F` | 파일 내용 검색 |
-| `⌘B` | 파일 트리 보기/숨기기 |
-| `⌘H` | HEAD로 이동 |
-| `⌘O` | 폴더 열기 |
-| `⌘S` | 편집 중인 파일 저장 |
-| `↑` `↓` | 커밋 이동 |
-| `Esc` | 열린 패널 닫기 |
-
-편집기에서는 VS Code와 같은 키를 써요.
-
-| 키 | 동작 |
-|---|---|
-| `⌘Z` `⌘⇧Z` | 되돌리기 · 다시 하기 (이어서 친 글자는 한 번에) |
-| `⌘F` `⌥⌘F` | 파일 안에서 찾기 · 바꾸기 (`Enter` 다음, `⇧Enter` 이전, `⌘G` `⌘⇧G`도 같아요) |
-| `⌃G` | 줄 번호로 이동 |
-| `⌘/` | 주석 켜고 끄기 |
-| `Tab` `⇧Tab` `⌘]` `⌘[` | 들여쓰기 · 내어쓰기 (여러 줄을 골랐으면 줄마다) |
-| `⌥↑` `⌥↓` | 줄 옮기기 |
-| `⇧⌥↑` `⇧⌥↓` | 줄 복사 |
-| `⌘⇧K` | 줄 지우기 |
-| `⌘L` | 줄 고르기 |
-| `⌘Enter` `⌘⇧Enter` | 아래 · 위에 새 줄 |
-| `⌘C` `⌘X` | 고른 게 없으면 줄 전체 |
-
-- `Enter`는 윗줄 들여쓰기를 이어 가고, 여는 괄호 뒤에서는 한 단계 더 들여써요.
-- 괄호와 따옴표는 짝을 자동으로 닫아요. 닫는 괄호를 치면 넘어가고, 고른 글자에 치면 감싸요.
-- `Esc`를 한 번 누르면 찾기 막대가 닫히거나 편집기에서 커서가 빠지고, 한 번 더 누르면 파일이 닫혀요.
-
-</details>
