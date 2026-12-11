@@ -174,7 +174,8 @@ type Words = { r: number; c: number; s: string; k: Ink; team?: number; small?: b
 /** 팀 이름표 자리 (칸): 마우스를 올리면 칠하고, 두 번 누르면 팀 이름을 바꾼다 */
 export type Plate = { r: number; c: number; w: number; project: string; team: string };
 /** 서버실 콘솔 한 대: r줄의 c0 `[` ~ c1 `]` (화면은 그 사이), 앉는 자리는 그 아래 걷는 줄 */
-export type Console = { r: number; c0: number; c1: number };
+/** 서버실 콘솔 화면 줄·양 끝, 그 위 명령 글 너비 */
+export type Console = { r: number; c0: number; c1: number; tagW: number };
 /** 콘솔에 잠깐 남기는 끝난 명령: 번호 · 명령 · 걸린 밀리초 · 이 시각까지 · 실패 */
 export type Ran = { no: string; text: string; took: number; until: number; failed: boolean };
 /** con = 서버실 콘솔 자리, after = 그 콘솔에 남은 끝난 명령 */
@@ -389,20 +390,29 @@ export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor
   g[er][WALL].tint = true;
   if (depts.length) words(er - 2, WALL - 10, "입구", "muted");
 
-  // 맨 아래: 서버실 = 콘솔 셋 (책상 화면 `[▓▒]`을 길게 늘인 것), 오른쪽 벽에 랙
+  // 맨 아래: 서버실 = 팀 층 책상 자리에 맞춘 콘솔 여섯 (화면은 번호 · 도는 표시 · 시간, 명령은 위에 작게: 책상 번호표처럼),
+  // 남는 오른쪽은 랙 (2026-12-11 「서버실이 가로로 3개 나오고 있는데 디자인 변경」: 그 전에는 콘솔 셋을 건물 너비에 맞춰
+  // 늘여서 넓은 화면에서 40칸짜리 빈 막대 셋이 됐다)
   s = slabs[N - 1];
   a = walks[N - 1][0];
   words(s + 1, 13, "서버실 · 명령", "muted");
-  const cw = Math.floor((WALL - 16) / 3) - 2;
-  for (const c0 of [0, 1, 2].map((i) => 12 + i * (cw + 2))) {
-    const c1 = c0 + cw;
+  const CON = Math.min(SLOT - 1, 13);
+  let conEnd = 0;
+  for (let i = 0; i < PER_ROW; i++) {
+    const x = DESK0 + i * SLOT;
+    const c0 = x + 2 - Math.ceil(CON / 2);
+    const c1 = c0 + CON - 1;
     set(s + 3, c0, "[", "thing");
     set(s + 3, c1, "]", "thing");
     for (let c = c0 + 1; c < c1; c++) set(s + 3, c, " ", "thing");
     for (let c = c0; c <= c1; c++) set(s + 4, c, "▀", "wood");
-    sp("srv", a, c0 + 1, { r: s + 3, c0, c1 });
+    // 명령 글은 다음 콘솔 앞까지, 마지막 콘솔은 랙 앞까지
+    sp("srv", a, x + 1, { r: s + 3, c0, c1, tagW: i === PER_ROW - 1 ? CON + 1 : SLOT - 1 });
+    conEnd = c1;
   }
-  for (let r = s + 1; r <= s + 4; r++) (set(r, WALL - 3, "█", "rack"), set(r, WALL - 2, "▪", "rack"), leds.push({ r, c: WALL - 2 }));
+  // 랙: 오른쪽 벽에서 콘솔 쪽으로 세 칸마다 (█ + 깜빡이는 ▪)
+  for (let rc = WALL - 3; rc >= conEnd + 3; rc -= 3)
+    for (let r = s + 1; r <= s + 4; r++) (set(r, rc, "█", "rack"), set(r, rc + 1, "▪", "rack"), leds.push({ r, c: rc + 1 }));
   for (let c = 0; c <= WALL + 1; c++) set(R - 1, c, "░", "dim");
 
   // 오른쪽 팀별 안내판
@@ -419,7 +429,7 @@ export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor
     extra: { lib: [], lounge: [], srv: [], queue: [], tray: [], wait: [] },
     doors: {
       lib: at(top, Math.floor((L0 + L1) / 2)), lounge: at(top, Math.floor((G0 + G1) / 2)), queue: at(top, desk - 4), tray: at(top, B0 + 4),
-      wait: at(top, desk - 4), srv: at(a, 12 + cw),
+      wait: at(top, desk - 4), srv: at(a, conEnd + 2),
     },
     me, trayCount, board: { r: 2, c: BOARD + 2, w: C - 2 - (BOARD + 2), rows: bottom - 2 }, entry: { r: er, c: WALL }, shaft: SHAFT,
     strip: strip ? R + 1 : -1,

@@ -312,7 +312,7 @@ class Crew {
     if (best) return best;
     // 서버실 콘솔 줄: 그 콘솔에 앉은(앉으러 가는) 직원
     for (const s of this.floor.spots.srv) {
-      if (s.con && s.by && r === s.con.r && c >= s.con.c0 && c <= s.con.c1) return this.actors.get(s.by) ?? null;
+      if (s.con && s.by && (r === s.con.r || r === s.con.r - 1) && c >= s.con.c0 && c <= s.con.c1) return this.actors.get(s.by) ?? null;
     }
     // 작업대 칸(번호표부터 앉는 줄까지, 칠하는 사각형과 같은 범위) 안 어디든
     for (const d of this.floor.desks) {
@@ -492,8 +492,8 @@ function bubble(ctx: CanvasRenderingContext2D, f: Floor, P: Pal, r: number, c: n
 }
 
 /**
- * 서버실 콘솔: 앉은 직원의 번호(팀 색) · `$ 명령` · 도는 표시 · 돈 시간. 끝나면 ✓(실패면 ✗)와 걸린 시간을 잠깐 남기고,
- * 비면 `$ _`. 명령 글은 Claude가 붙인 설명(없으면 명령 첫 줄)이다
+ * 서버실 콘솔: 화면에 앉은 직원의 번호(팀 색) · 도는 표시 · 돈 시간, 화면 위에 작게 `$ 명령`(책상 번호표 자리).
+ * 끝나면 ✓(실패면 ✗)와 걸린 시간을 잠깐 남기고, 비면 `$_`. 명령 글은 Claude가 붙인 설명(없으면 명령 첫 줄)이다
  */
 function drawConsoles(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, k: number) {
   const f = crew.floor;
@@ -505,31 +505,28 @@ function drawConsoles(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, k: numb
     ctx.fillStyle = P.term;
     ctx.fillRect((c0 + 1) * CW, r * LH + 1, (c1 - c0 - 1) * CW, LH - 2);
     const a = s.by ? crew.actors.get(s.by) : undefined;
+    // 화면 안: 번호는 왼쪽, 시간은 오른쪽 끝, 도는 표시(끝나면 ✓·✗)는 그 사이. 좁아서 겹치면 시간을 뺀다
+    const screen = (no: string, noColor: string, mark: string, markColor: string, tm: string) => {
+      text(ctx, r, c0 + 1, no, noColor, true);
+      const noEnd = c0 + 1 + no.length;
+      const tx = c1 - tm.length;
+      const fits = tx - 2 > noEnd;
+      if (fits) text(ctx, r, tx, tm, P.muted);
+      cell(ctx, r, fits ? tx - 2 : Math.min(c1 - 1, noEnd + 1), mark, markColor, true);
+    };
+    const tag = (what: string, color: string) => text(ctx, r - 1, c0, fit(`$ ${what}`, con.tagW), color, false, true);
     if (a?.cmd && a.goal === "srv" && !a.path.length && a.pos.r === s.r && a.pos.c === s.c) {
       const team = a.dept >= 0 ? f.teams[a.dept] : undefined;
       const col = team === undefined ? P.text2 : P.team[team % P.team.length];
       paint(ctx, f, P, r, c0, "[", col, true);
       paint(ctx, f, P, r, c1, "]", col, true);
-      const tm = clock(now - a.cmd.since);
-      const tx = c1 - 1 - tm.length;
-      let x = c0 + 2;
-      text(ctx, r, x, a.no, col, true);
-      x += a.no.length + 1;
-      text(ctx, r, x, "$", P.muted);
-      x += 2;
-      text(ctx, r, x, fit(a.cmd.text, tx - 3 - x), P.text);
-      cell(ctx, r, tx - 2, BRAILLE[k % BRAILLE.length], P.work, true);
-      text(ctx, r, tx, tm, P.muted);
+      screen(a.no, col, BRAILLE[k % BRAILLE.length], P.work, clock(now - a.cmd.since));
+      tag(a.cmd.text, P.text2);
     } else if (s.after && s.after.until > now) {
       const { no, text: what, took, failed } = s.after;
-      const tm = clock(took);
-      const tx = c1 - 1 - tm.length;
-      const x = c0 + 2 + no.length + 1;
-      text(ctx, r, c0 + 2, no, P.muted, true);
-      text(ctx, r, x, `$ ${fit(what, tx - 3 - (x + 2))}`, P.muted);
-      cell(ctx, r, tx - 2, failed ? "✗" : "✓", failed ? P.ask : P.done, true);
-      text(ctx, r, tx, tm, P.muted);
-    } else text(ctx, r, c0 + 2, "$ _", P.dim);
+      screen(no, P.muted, failed ? "✗" : "✓", failed ? P.ask : P.done, clock(took));
+      tag(what, P.muted);
+    } else text(ctx, r, c0 + 1, "$_", P.dim);
   }
 }
 
