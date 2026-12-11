@@ -29,8 +29,6 @@ export type Settings = {
   codexArgs: string;
   /** 사무실에서 직원이 걷는 빠르기: 초당 걸음 수 (`WALK.min`~`WALK.max`, 설정의 밀대) */
   walk: number;
-  /** 사무실 빌딩 아래 지표 띠 (한 시간 흐름 · 직원별 숫자. 2026-12-11 전에는 "최근 일" 네 줄, 키 이름은 그대로) */
-  officeLog: boolean;
   /** 앱을 켤 때 열 탭 (none = 탭 없이 바탕의 사무실) */
   startTab: "none" | "git";
   /** 탭 줄의 + 메뉴에 보일 에이전트 (agents.rs 목록의 id). null이면 아직 안 골랐다: 처음 켤 때 묻는다 */
@@ -55,7 +53,6 @@ export const DEFAULTS: Settings = {
   codexEffort: "",
   codexArgs: "",
   walk: 30,
-  officeLog: true,
   startTab: "none",
   agents: null,
   customAgents: [],

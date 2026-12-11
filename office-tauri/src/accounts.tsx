@@ -1,20 +1,18 @@
 // 상태 줄의 Claude 계정 (ccsw, herdr의 claude-account 플러그인 대신). 지금 계정과 주간 사용량을 보이고,
 // 누르면 계정 창: 계정마다 사용량 막대와 바꾸기. 창을 열면 뒤에서 사용량을 새로 확인한다 (ccsw usage, 30초 안에 본 계정은 건너뛴다).
 // 바꾸면 떠 있는 Claude는 끄지 않고 다음 요청부터 새 계정을 쓴다 (ccsw use).
-// 상태 줄의 사용량은 오른쪽 새로고침 단추로도 새로 본다 (창을 열지 않고). 사무실 아래 지표 띠가 보이는 동안은 5분마다 (`checkUsage`).
+// 상태 줄의 사용량은 오른쪽 새로고침 단추로도 새로 본다 (창을 열지 않고, `checkUsage`).
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useShowBusy } from "./agents";
 import { call } from "./bridge";
 import { Refresh, Spinner } from "./icons";
-import { noteUsage } from "./officeStats";
 import type { Account, Limit } from "./types";
 
-/** 계정 목록 (null = 아직 모름 또는 ccsw가 없다). 상태 줄과 사무실 지표 띠가 같이 본다, 받을 때마다 사용량 기록에 적는다 */
+/** 계정 목록 (null = 아직 모름 또는 ccsw가 없다). 상태 줄과 계정 창이 같이 본다 */
 let accounts: Account[] | null = null;
 const listeners = new Set<() => void>();
 function setAccounts(list: Account[] | null) {
   accounts = list;
-  noteUsage(list);
   listeners.forEach((f) => f());
 }
 const useAccounts = () =>

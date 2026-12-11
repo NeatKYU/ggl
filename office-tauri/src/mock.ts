@@ -1,8 +1,6 @@
 // 브라우저 미리보기(`npm run dev`)용 가짜 에이전트와 저장소. 화면을 손볼 때 키퍼 없이 볼 수 있게.
 // 주소 뒤에 `?pick=<에이전트 id>&git=1&theme=dark`를 붙여 연다 (자세한 것은 App.tsx).
 import { mockEmit } from "./bridge";
-import { seedForPreview } from "./officeStats";
-import type { Tone } from "./officeStats";
 import type { Activity, CommitInfo, Desk, GitBar, GitItem, GitMenu, GitOp, Graph, GraphRow, Office, Project, ToolUse } from "./types";
 
 const HOME = "/Users/sun";
@@ -679,38 +677,4 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
   };
   if (!(cmd in answers)) throw new Error(`가짜 데이터에 없는 명령: ${cmd}`);
   return answers[cmd] as T;
-}
-
-// ── 사무실 지표 띠: 지난 한 시간을 흉내 낸 상태 기록과 Claude 주간 사용량 (이번 주 사흘째부터 봤다) ──
-{
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const ids = [
-    ...OFFICE.rooms.flatMap((r) => [r.lead.id, ...r.desks.map((d) => d.id)]),
-    ...OFFICE.shared.map((d) => d.id),
-  ];
-  const from = ms - 62 * 60_000;
-  seedForPreview(
-    from,
-    (mark) => {
-      for (const id of ids) {
-        let s: Tone = rnd() < 0.6 ? "work" : "idle";
-        for (let t = from; t < ms - 60_000; ) {
-          mark(id, s, t);
-          const x = rnd();
-          if (s === "work") s = x < 0.3 ? "ask" : x < 0.5 ? "done" : "work";
-          else if (s === "ask") s = "work";
-          else if (s === "done") s = "idle";
-          else s = x < 0.5 ? "work" : "idle";
-          t += (s === "ask" ? 1 + rnd() * 2 : 3 + rnd() * 10) * 60_000;
-        }
-      }
-    },
-    Array.from({ length: 19 }, (_, i) => ({
-      t: ms - (18 - i) * 2 * 3600_000,
-      week: Math.round(2 + i * 0.6 + (i > 13 ? (i - 13) * 0.8 : 0)),
-      weekReset: Date.parse(inDays(5.3)),
-    })),
-    "me@example.com",
-  );
 }

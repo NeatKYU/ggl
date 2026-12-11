@@ -1,17 +1,17 @@
 // 사무실 탭(⌃⇧A)의 텍스트 아트: 글자 칸으로 그린 빌딩 단면 (2026-12-11, 그 전에는 한 층 평면도).
-// 맨 위층 = 자료실(웹)·휴게실(쉼)·대표실(나: 허락·보고, 끝낸 직원), 그 아래 팀마다 한 층, 맨 아래 = 서버실(명령, 콘솔 셋).
-// 왼쪽 승강기로 층을 오가고 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판, 아래에 지표 띠 (`officeStrip.ts`).
+// 맨 위층 = 자료실(웹)·휴게실(쉼)·대표실(나: 허락·보고, 끝낸 직원), 그 아래 팀마다 한 층, 맨 아래 = 서버실(명령, 세로로 쌓은 콘솔).
+// 왼쪽 승강기로 층을 오가고 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판 (직원마다 하는 일 · 컨텍스트 · 메모리).
 // 벽(상자 글자)은 글꼴 대신 선으로 그려서 칸 사이가 끊기지 않는다. 한글은 2칸 자리를 잡고 글은 통째로 그린다.
-// 바닥 칸과 정지된 그림은 한 번 그려 두고(paintFloor), 움직이는 것(직원·화면·불빛·안내판·지표)만 장면마다 위에 그린다.
+// 바닥 칸과 정지된 그림은 한 번 그려 두고(paintFloor), 움직이는 것(직원·화면·불빛·안내판)만 장면마다 위에 그린다.
 
 /** 칸 너비는 글꼴로 잰다 (영문 한 글자 폭). 줄 높이는 고정 */
 export let CW = 7.8;
 export const LH = 16;
 const FACE = '"SF Mono", ui-monospace, Menlo, "Apple SD Gothic Neo", monospace';
-const FONT = `13px ${FACE}`;
-const FONT_B = `700 13px ${FACE}`;
+export const FONT = `13px ${FACE}`;
+export const FONT_B = `700 13px ${FACE}`;
 /** 작은 글 (방 이름표의 폴더 이름) */
-const FONT_S = `11px ${FACE}`;
+export const FONT_S = `11px ${FACE}`;
 /** 글꼴로 칸 너비를 잰다 (큰 평면도와 옆 패널의 작은 사무실이 같이 쓴다) */
 export function measure(ctx: CanvasRenderingContext2D) {
   ctx.font = FONT;
@@ -209,8 +209,6 @@ export type Floor = {
   entry: Cell;
   /** 승강기 가운데 칸 (여기 있는 직원은 승강기 칸 `[ ]` 안에 그린다) */
   shaft: number;
-  /** 맨 아래 지표 띠 첫 줄 (안 보이면 -1) */
-  strip: number;
 };
 
 /**
@@ -240,8 +238,6 @@ export const SRV_ROWS = 3;
 /** 콘솔은 이보다 좁게 나누지 않는다 (줄을 더 놓을 자리가 없으면 걷는 줄에 줄 선다) */
 const SRV_W = 24;
 const SRV_RACKS = 4;
-/** 맨 아래 지표 띠 줄 수 (건물과의 사이 한 줄은 뺀 것) */
-export const STRIP_ROWS = 16;
 const deskRows = (seats: number) => Math.max(1, Math.ceil(seats / PER_ROW));
 
 /** name = 프로젝트(폴더) 이름, team = 팀 이름, color = 팀 색 번호 (팀이 없으면 이름표에 폴더 이름만) */
@@ -255,16 +251,16 @@ const heights = (depts: DeptSize[]) => [6, ...depts.map((d) => 2 + 4 * deskRows(
 /** 건물 줄 수 (맨 위 이름 줄 + 층들 + 맨 아래 바닥 줄 + 땅) */
 const buildingRows = (depts: DeptSize[]) => 1 + heights(depts).reduce((a, b) => a + b, 0) + 2;
 
-/** 바닥 전체 줄 수. strip = 아래에 지표 띠를 둔다 */
-export const floorRows = (depts: DeptSize[], strip = true) => buildingRows(depts) + (strip ? 2 + STRIP_ROWS : 0);
+/** 바닥 전체 줄 수. 2026-12-11 「아래쪽에 그래프 다 없애자」 전에는 건물 아래에 지표 띠 16줄이 있었다 */
+export const floorRows = (depts: DeptSize[]) => buildingRows(depts);
 
 /**
  * 바닥을 만든다 (2026-12-11 캔버스 「ggl 텍스트 아트 사무실 시안」의 J: 시안 B의 빌딩 단면). 맨 위층 = 자료실·휴게실·대표실,
  * 그 아래 팀마다 한 층, 맨 아래 = 서버실. 층 번호(4F·3F…) 대신 팀 이름을 단다: 프로젝트가 끝나 층이 빠져도 다른 팀 이름은 그대로다
  * (「프로젝트가 사라질 수 있으니까 층 대신에 팀으로」). 층마다 맨 아래 줄로만 걷고 왼쪽 승강기로 층을 오간다.
- * 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판, strip이면 아래에 지표 띠.
+ * 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판.
  */
-export function buildFloor(depts: DeptSize[], cols: number, strip = true, consoles = SRV_ROWS): Floor {
+export function buildFloor(depts: DeptSize[], cols: number, consoles = SRV_ROWS): Floor {
   const C = Math.max(MIN_COLS, cols);
   /** 오른쪽 팀별 안내판 왼쪽 테두리, 건물 바깥벽 (왼쪽 1, 오른쪽 WALL), 책상 한 자리 칸 수 */
   const BOARD = C - Math.min(BOARD_MAX, BOARD_MIN + Math.floor((C - MIN_COLS) * 0.35));
@@ -448,14 +444,13 @@ export function buildFloor(depts: DeptSize[], cols: number, strip = true, consol
   const at = (r: number, c: number) => ({ r, c });
   return {
     depts: depts.map((d) => d.name), teams: depts.map((d) => (d.team === undefined ? undefined : d.color)), cols: C,
-    rows: floorRows(depts, strip), g, texts, plates, desks, spots, leds,
+    rows: R, g, texts, plates, desks, spots, leds,
     extra: { lib: [], lounge: [], srv: [], queue: [], tray: [], wait: [] },
     doors: {
       lib: at(top, Math.floor((L0 + L1) / 2)), lounge: at(top, Math.floor((G0 + G1) / 2)), queue: at(top, desk - 4), tray: at(top, B0 + 4),
       wait: at(top, desk - 4), srv: at(a, conEnd + 2),
     },
     me, trayCount, board: { r: 2, c: BOARD + 2, w: C - 2 - (BOARD + 2), rows: bottom - 2 }, entry: { r: er, c: WALL }, shaft: SHAFT,
-    strip: strip ? R + 1 : -1,
   };
 }
 
@@ -538,17 +533,6 @@ export function paintFloor(f: Floor, P: Pal, w: number, h: number, scale: number
   x.textBaseline = "middle";
   x.fillStyle = P.bg;
   x.fillRect(0, 0, w, h);
-  // 지표 띠 판: 밝은 테마는 바깥 바탕(베이지)에서 점자 그래프가 묻혀서 건물·안내판처럼 흰 판에 올린다
-  // (2026-12-11 「라이트 모드일 때 밑에 배경색이 어두워서 그래프가 잘 안보이는데」). 띠 위아래로 반 줄씩 띄운다
-  if (f.strip >= 0 && !P.dark) {
-    const top = (f.strip - 0.5) * LH;
-    const bottom = (f.strip + STRIP_ROWS + 0.5) * LH;
-    x.fillStyle = P.floor;
-    x.fillRect(CW / 2, top, w - CW, bottom - top);
-    x.strokeStyle = P.wall;
-    x.lineWidth = 1;
-    x.strokeRect(CW / 2 + 0.5, top + 0.5, w - CW - 1, bottom - top - 1);
-  }
   f.g.forEach((row, r) => row.forEach((t, c) => t.tint && fillTile(x, P, t, c * CW, r * LH, CW + 0.5, LH + 0.5)));
   f.g.forEach((row, r) =>
     row.forEach((t, c) => {
