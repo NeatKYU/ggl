@@ -1,4 +1,4 @@
-// 설정 › 폰 연결: 연결 다리(src-tauri/src/mobile.rs)를 켜고 끄고, 폰 앱(office-tauri/mobile)을 QR로 등록하고, 등록한 폰을 지운다.
+// 설정 › 폰 연결: 브리지(src-tauri/src/mobile.rs)를 켜고 끄고, 폰 앱(office-tauri/mobile)을 QR로 등록하고, 등록한 폰을 지운다.
 // QR 그리기(uqr)는 QR을 띄울 때만 불러온다.
 import { useEffect, useState } from "react";
 import { call, listenTo } from "./bridge";
@@ -15,7 +15,7 @@ export type MobileStatus = {
   error: string | null;
 };
 
-/** 연결 다리 상태. 폰이 붙거나 떨어지거나 등록되면 다시 읽는다 */
+/** 브리지 상태. 폰이 붙거나 떨어지거나 등록되면 다시 읽는다 */
 export function useMobile() {
   const [st, setSt] = useState<MobileStatus | null>(null);
   useEffect(() => {

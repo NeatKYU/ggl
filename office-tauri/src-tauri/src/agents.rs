@@ -1,5 +1,5 @@
 //! Skein이 띄울 수 있는 에이전트 목록과, 화면으로 상태를 읽는 규칙.
-//! 목록·실행 파일 이름·규칙은 herdr(Apache-2.0)를 따른다: 규칙 파일은 `agent-rules/`에 그대로 옮겼다 (README 참고).
+//! 목록·실행 파일 이름·규칙은 herdr(Apache-2.0)를 따른다: 상태 규칙은 `agent-rules/`에 그대로 옮겼다 (README 참고).
 //! Claude와 Codex는 실제로 띄워 맞춘 `detect.rs`가 읽고, 나머지는 여기 엔진이 읽는다.
 //! 규칙이 없는 에이전트(직접 추가한 것 포함)는 화면이 움직이는지로만 본다 (`activity`).
 
@@ -233,7 +233,7 @@ fn parse(text: &str) -> Result<Vec<Rule>, String> {
         .collect()
 }
 
-/// 규칙은 처음 쓸 때 한 번만 읽는다. 못 읽은 파일은 건너뛴다 (키퍼는 panic이면 모든 창과 같이 끝난다).
+/// 규칙은 처음 쓸 때 한 번만 읽는다. 못 읽은 파일은 건너뛴다 (키퍼는 panic이면 모든 자리와 같이 끝난다).
 fn compiled() -> &'static HashMap<&'static str, Vec<Rule>> {
     static RULES: OnceLock<HashMap<&'static str, Vec<Rule>>> = OnceLock::new();
     RULES.get_or_init(|| {
@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(compiled().len(), CATALOG.iter().filter(|a| a.rules.is_some()).count());
     }
 
-    /// 한 번 읽는 데 드는 시간 (키퍼는 화면이 바뀐 창마다 0.25초에 한 번 읽는다):
+    /// 한 번 읽는 데 드는 시간 (키퍼는 화면이 바뀐 자리마다 0.25초에 한 번 읽는다):
     /// `cargo test --release agents_measure -- --ignored --nocapture`
     #[test]
     #[ignore]

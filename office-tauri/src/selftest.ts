@@ -333,7 +333,7 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     return;
   }
   if (kind === "screen") {
-    // 열린 대화창(pick=<키퍼 창>)에 온 화면: 앱을 껐다 켠 뒤 키퍼에 다시 붙었을 때 화면이 그대로인지 본다
+    // 열린 대화창(pick=<키퍼 자리>)에 온 화면: 앱을 껐다 켠 뒤 키퍼에 다시 붙었을 때 화면이 그대로인지 본다
     const until = performance.now() + 20_000;
     while (!hooks.term && performance.now() < until) await sleep(200);
     await sleep(4000);

@@ -1,6 +1,6 @@
-//! 키퍼(keep.rs)가 띄운 에이전트와 Claude 도우미 기록으로 에이전트 목록을 만든다.
-//! - 일하는 도우미가 있는 에이전트는 `Room`(팀)이 되고, 도우미가 그 아래에 하나씩 붙는다.
-//! - 마지막 도우미가 끝나도 결과를 볼 수 있게 팀을 `ROOM_GRACE` 동안 남긴다.
+//! 키퍼(keep.rs)가 띄운 에이전트와 Claude 팀원 기록으로 에이전트 목록을 만든다.
+//! - 일하는 팀원이 있는 에이전트(팀장)는 `Room`(팀)이 되고, 팀원이 그 아래에 하나씩 붙는다.
+//! - 마지막 팀원이 끝나도 결과를 볼 수 있게 팀을 `ROOM_GRACE` 동안 남긴다.
 //! - 나머지는 혼자 일하는 에이전트(`shared`)다. 퇴근한 에이전트는 퇴근 명부에 있다.
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::sleep::{self, Sleeper};
 use crate::{keep, payroll};
 
-/// 마지막 도우미가 끝난 뒤 방을 남겨 두는 시간
+/// 마지막 팀원이 끝난 뒤 방을 남겨 두는 시간
 const ROOM_GRACE: Duration = Duration::from_secs(30 * 60);
-/// 이 시간 넘게 기록이 늘지 않은 도우미는 "조용함"으로 본다
+/// 이 시간 넘게 기록이 늘지 않은 팀원은 "조용함"으로 본다
 const QUIET_AFTER: Duration = Duration::from_secs(5 * 60);
 /// 끝났다는 표시가 없어도 이만큼 조용하면 이미 멈춘 것으로 보고 책상을 치운다
 const STALE_AFTER: Duration = Duration::from_secs(30 * 60);
@@ -22,7 +22,7 @@ pub struct Office {
     pub rooms: Vec<Room>,
     pub shared: Vec<Desk>,
     pub sleepers: Vec<Sleeper>,
-    /// 키퍼의 셸 창 (탭 줄 + → 새 터미널, 에이전트가 끝나고 남은 셸). Skein을 꺼도 남는다
+    /// 키퍼의 셸 자리 (탭 줄 + → 새 터미널, 에이전트가 끝나고 남은 셸). Skein을 꺼도 남는다
     pub shells: Vec<Shell>,
     /// 깨어 있는 에이전트가 쓰는 메모리 합 (MB)
     pub payroll_mb: u32,
@@ -32,7 +32,7 @@ pub struct Office {
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct Shell {
-    /// 키퍼 창 (`k3`)
+    /// 키퍼 자리 (`k3`)
     pub pane: String,
     /// 지금 셸이 있는 폴더
     pub cwd: String,
@@ -49,7 +49,7 @@ pub struct Room {
     pub id: String,
     pub lead: Desk,
     pub desks: Vec<Desk>,
-    /// 최근(`ROOM_GRACE` 안에) 일을 끝내고 책상을 치운 도우미 수
+    /// 최근(`ROOM_GRACE` 안에) 일을 끝내고 책상을 치운 팀원 수
     pub done_helpers: usize,
 }
 
@@ -62,15 +62,15 @@ pub struct Desk {
     pub project: String,
     /// working | idle | blocked | done | quiet | unknown
     pub status: String,
-    /// 키퍼 창 (도우미는 창이 없다)
+    /// 키퍼 자리 (팀원은 자리가 없다)
     pub pane: Option<String>,
     /// 일하는 폴더 (코드와 커밋을 보여 줄 저장소)
     pub cwd: String,
-    /// 이 에이전트가 쓰는 메모리 (MB). 도우미는 팀장 프로세스 안에서 돌아서 따로 없다.
+    /// 이 에이전트가 쓰는 메모리 (MB). 팀원은 팀장 프로세스 안에서 돌아서 따로 없다.
     pub mem_mb: Option<u32>,
-    /// 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 도우미 없음)
+    /// 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 팀원 없음)
     pub can_sleep: bool,
-    /// Claude 대화 번호 (활동 기록을 읽을 때 쓴다). 도우미는 없다.
+    /// Claude 대화 번호 (활동 기록을 읽을 때 쓴다). 팀원은 없다.
     pub session: Option<String>,
 }
 
@@ -88,11 +88,11 @@ pub(crate) struct Helper {
     pub live: bool,
     pub quiet: bool,
     pub last: SystemTime,
-    /// 도우미의 대화 기록
+    /// 팀원의 대화 기록
     pub log: PathBuf,
 }
 
-/// 목록에 앉힐 에이전트 하나 (키퍼 창)
+/// 목록에 앉힐 에이전트 하나 (키퍼 자리)
 struct Seat {
     pane: String,
     /// claude | codex | 목록의 다른 에이전트 id | 직접 추가한 에이전트 id
@@ -107,7 +107,7 @@ struct Seat {
     mem_mb: Option<u32>,
 }
 
-/// 키퍼 창의 터미널 제목에서 앞의 상태 글자(Claude의 ✳·돌아가는 점)를 뗀다.
+/// 키퍼 자리의 터미널 제목에서 앞의 상태 글자(Claude의 ✳·돌아가는 점)를 뗀다.
 /// Codex 제목은 `⠋ 할 일 | 폴더`, 허락을 기다리면 `[ ! ] Action Required | 할 일 | 폴더`라서 할 일만 남긴다
 /// (폴더만 있으면 빈 제목: 목록이 "폴더 · Codex"로 부른다).
 pub fn strip_title(kind: &str, title: &str) -> String {
@@ -122,7 +122,7 @@ pub fn strip_title(kind: &str, title: &str) -> String {
 
 pub fn build(sleepers_file: &Path) -> Office {
     let kept = keep::list().unwrap_or_default();
-    // 키퍼 창은 에이전트가 앞에 떠 있는 동안만 에이전트다 (끝나면 셸만 남는다). 상태는 키퍼가 화면으로 매긴다.
+    // 키퍼 자리는 에이전트가 앞에 떠 있는 동안만 에이전트다 (끝나면 셸만 남는다). 상태는 키퍼가 화면으로 매긴다.
     let seats: Vec<Seat> = kept
         .iter()
         .filter(|p| p.busy && p.kind != "shell")
@@ -208,7 +208,7 @@ pub fn build(sleepers_file: &Path) -> Office {
     office
 }
 
-/// 키퍼의 셸 창들: 셸 창과, 에이전트가 끝나고 셸만 남은 창
+/// 키퍼의 셸 자리들: 셸 자리와, 에이전트가 끝나고 셸만 남은 자리
 fn office_shells(kept: &[keep::Info]) -> Vec<Shell> {
     kept.iter()
         .filter(|p| p.kind == "shell" || !p.busy)
@@ -226,7 +226,7 @@ fn claude_projects() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude/projects")
 }
 
-/// 세션이 띄운 도우미: `<프로젝트>/<세션>/subagents/agent-*.meta.json` (+ 같은 이름의 .jsonl 기록)
+/// 세션이 띄운 팀원: `<프로젝트>/<세션>/subagents/agent-*.meta.json` (+ 같은 이름의 .jsonl 기록)
 pub(crate) fn claude_helpers(projects: &Path, session: &str, now: SystemTime) -> Vec<Helper> {
     let Ok(dirs) = std::fs::read_dir(projects) else { return Vec::new() };
     let mut helpers = Vec::new();
@@ -244,7 +244,7 @@ pub(crate) fn claude_helpers(projects: &Path, session: &str, now: SystemTime) ->
             let last = last.unwrap_or(SystemTime::UNIX_EPOCH);
             let idle = now.duration_since(last).unwrap_or_default();
             let live = meta.finished != Some(true) && idle < STALE_AFTER;
-            let title = if meta.description.is_empty() { "도우미".into() } else { meta.description };
+            let title = if meta.description.is_empty() { "팀원".into() } else { meta.description };
             helpers.push(Helper { id: id.into(), title, live, quiet: live && idle > QUIET_AFTER, last, log });
         }
     }
@@ -300,7 +300,7 @@ mod tests {
         assert!(!super::is_launch_command("Rust 기반 ggl IDE"));
     }
 
-    /// 키퍼 창 제목: Claude가 앞에 붙이는 상태 글자를 뗀다
+    /// 키퍼 자리 제목: Claude가 앞에 붙이는 상태 글자를 뗀다
     #[test]
     fn strips_status_marks_from_titles() {
         assert_eq!(strip_title("claude", "✳ Rust 기반 ggl IDE"), "Rust 기반 ggl IDE");

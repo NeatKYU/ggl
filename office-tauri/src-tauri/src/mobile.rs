@@ -1,4 +1,4 @@
-//! 연결 다리 (2026-12-09): 폰 앱(`office-tauri/mobile`, Flutter)이 같은 Wi-Fi에서 맥의 키퍼 에이전트를 보고, 글을 보내고,
+//! 브리지 (2026-12-09, 예전 이름 연결 다리): 폰 앱(`office-tauri/mobile`, Flutter)이 같은 Wi-Fi에서 맥의 키퍼 에이전트를 보고, 글을 보내고,
 //! 허락·거절한다. 키퍼는 그대로 두고 키퍼에 이미 있는 지켜보기(`keep::watch`·`list`)와 붙기(`keep::attach`)를 폰에 이어 준다.
 //!
 //! - 켰을 때만 TCP 포트(`PORT`, 쓰고 있으면 아무 포트)를 열고 Bonjour(`_skein._tcp`)로 알린다. 설정 › 폰 연결에서 켜고 끈다.
@@ -6,10 +6,10 @@
 //!   폰은 그 열쇠만 믿는다. 폰도 자기 열쇠를 만들어 첫 메시지에 (암호화해서) 보내고, 맥은 등록된 폰 열쇠만 받는다.
 //!   처음 등록은 QR에 든 한 번 쓰는 코드(5분)로. 같은 Wi-Fi의 다른 사람이 가로채도 못 읽고, 등록 안 된 폰은 못 붙는다.
 //!   2단계(중계 서버)도 이 암호화를 그대로 써서 서버는 내용을 못 읽는다.
-//! - 틀: [길이 2바이트(빅 엔디언)][Noise 메시지]. 풀린 내용은 첫 바이트가 `{`면 JSON, `OUT`이면 붙은 창의 화면 출력.
+//! - 틀: [길이 2바이트(빅 엔디언)][Noise 메시지]. 풀린 내용은 첫 바이트가 `{`면 JSON, `OUT`이면 붙은 자리의 화면 출력.
 //!   폰 → 맥: attach {id, rows, cols, dark} · detach · input {data} · send {text}(글 + 잠깐 뒤 Enter) · resize {rows, cols}
 //!   · answer {yes}(허락 = Enter, 거절 = Esc) · ping. 맥 → 폰: panes {panes} · attached {id} · ended {id} · error {error} · pong.
-//! - 폰이 붙으면 그 창을 폰 크기로 바꾼다. 폰이 떨어지면 `left`로 Skein 화면에 알려서 대화창이 제 크기를 다시 보낸다.
+//! - 폰이 붙으면 그 자리를 폰 크기로 바꾼다. 폰이 떨어지면 `left`로 Skein 화면에 알려서 대화창이 제 크기를 다시 보낸다.
 //! - Skein 앱이 켜져 있을 때만 돈다 (키퍼처럼 따로 떠 있지 않는다).
 
 use serde::{Deserialize, Serialize};
@@ -112,7 +112,7 @@ pub struct PhoneStatus {
     #[serde(flatten)]
     pub phone: Phone,
     pub online: bool,
-    /// 지금 보고 있는 창
+    /// 지금 보고 있는 자리
     pub viewing: Option<String>,
 }
 
@@ -138,7 +138,7 @@ pub struct Bridge {
     dir: PathBuf,
     state: Mutex<State>,
     next: AtomicU64,
-    /// 폰이 창에서 떨어졌다 (Skein 대화창이 크기를 다시 보낸다)
+    /// 폰이 자리에서 떨어졌다 (Skein 대화창이 크기를 다시 보낸다)
     left: Box<dyn Fn(&str) + Send + Sync>,
     /// 설정 화면이 다시 읽을 것이 생겼다 (폰이 붙거나 떨어지거나 등록됐다)
     changed: Box<dyn Fn() + Send + Sync>,
@@ -299,7 +299,7 @@ impl Bridge {
         Ok(Listening { stop, port, _bonjour: Bonjour::register(&mac_name(), port, &public[..public.len().min(16)]) })
     }
 
-    /// 창이 생기거나 끝나거나 상태가 바뀌면 붙어 있는 폰들에 목록을 보낸다. 키퍼가 없으면 3초마다 다시 본다.
+    /// 자리가 생기거나 끝나거나 상태가 바뀌면 붙어 있는 폰들에 목록을 보낸다. 키퍼가 없으면 3초마다 다시 본다.
     fn watch(self: Arc<Self>) {
         loop {
             let me = self.clone();
@@ -450,7 +450,7 @@ impl Bridge {
                 }
                 let info = keep::list().ok().and_then(|l| l.into_iter().find(|p| p.id == id));
                 let Some(info) = info else {
-                    return conn.json(&json!({ "t": "error", "error": "그 창이 없어요" }));
+                    return conn.json(&json!({ "t": "error", "error": "그 자리가 없어요" }));
                 };
                 let gen = conn.gen.fetch_add(1, Ordering::SeqCst) + 1;
                 let (tx, slow, end, ended, behind) = (conn.tx.clone(), conn.clone(), conn.clone(), id.clone(), id.clone());
@@ -555,7 +555,7 @@ impl Conn {
         }
     }
 
-    /// 붙기를 끝낸다. 붙어 있던 창 id
+    /// 붙기를 끝낸다. 붙어 있던 자리 id
     fn detach(&self) -> Option<String> {
         self.gen.fetch_add(1, Ordering::SeqCst);
         let a = self.attached.lock_ok().take()?;
@@ -632,7 +632,7 @@ fn load_key(dir: &Path) -> (Vec<u8>, Vec<u8>) {
     (kp.private, kp.public)
 }
 
-/// 폰에 보낼 창 목록 (에이전트가 앞에 떠 있는 창 = 에이전트, 나머지 = 터미널)
+/// 폰에 보낼 자리 목록 (에이전트가 앞에 떠 있는 자리 = 에이전트, 나머지 = 터미널)
 fn panes() -> Vec<Value> {
     let home = std::env::var("HOME").unwrap_or_default();
     keep::list()
@@ -804,13 +804,13 @@ impl Drop for Bonjour {
     }
 }
 
-/// `skein bridge-test <폴더>`: 창 없이 연결 다리만 띄운다 (폰 앱 시험 `mobile/test/bridge_test.dart`가 쓴다).
-/// 따로 둔 키퍼(GGL_KEEP_DIR)에 셸 창 하나를 띄우고, 한 줄 JSON(port, key, code, pane)을 찍은 뒤 표준 입력이 닫히면
-/// 창과 키퍼를 끄고 끝난다.
+/// `skein bridge-test <폴더>`: 창 없이 브리지만 띄운다 (폰 앱 시험 `mobile/test/bridge_test.dart`가 쓴다).
+/// 따로 둔 키퍼(GGL_KEEP_DIR)에 셸 자리 하나를 띄우고, 한 줄 JSON(port, key, code, pane)을 찍은 뒤 표준 입력이 닫히면
+/// 자리와 키퍼를 끄고 끝난다.
 pub fn serve_test(dir: &Path) {
     let b = Bridge::new(dir.to_path_buf(), |_| {}, || {});
     keep::ensure().expect("키퍼를 띄워요");
-    let pane = keep::spawn("shell", "/tmp", &[]).expect("셸 창");
+    let pane = keep::spawn("shell", "/tmp", &[]).expect("셸 자리");
     let qr = b.pair().expect("QR");
     let q: HashMap<&str, &str> = qr.split_once('?').map(|(_, q)| q.split('&').filter_map(|kv| kv.split_once('=')).collect()).unwrap_or_default();
     println!("{}", json!({ "port": q["p"].parse::<u16>().unwrap_or(0), "key": q["k"], "code": q["c"], "pane": pane, "qr": qr }));

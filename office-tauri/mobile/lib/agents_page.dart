@@ -1,4 +1,4 @@
-// 에이전트 목록: 맥 Skein처럼 프로젝트 폴더별로, 그 아래 터미널. 누르면 그 창 화면 (agent_page.dart).
+// 에이전트 목록: 맥 Skein처럼 프로젝트 폴더별로, 그 아래 터미널. 누르면 그 자리 화면 (agent_page.dart).
 import 'package:flutter/material.dart';
 
 import 'agent_page.dart';

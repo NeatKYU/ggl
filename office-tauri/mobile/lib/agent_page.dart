@@ -1,4 +1,4 @@
-// 창 하나의 화면: 맥 키퍼에 붙어 화면을 받는다. 폰 크기로 창 크기를 바꾸고, 나가면 떨어진다(맥 Skein 화면이 제 크기로 돌아간다).
+// 자리 하나의 화면: 맥 키퍼에 붙어 화면을 받는다. 폰 크기로 자리 크기를 바꾸고, 나가면 떨어진다(맥 Skein 화면이 제 크기로 돌아간다).
 // 터미널은 보기만 한다 (폰 자판으로 터미널에 바로 치지 않는다: 한글 조합이 깨진다). 글은 아래 입력칸에 다 쓴 뒤 보내고,
 // 허락을 기다리면 허락·거절 단추가 뜬다. 키 줄은 Esc · ↑ · ↓ · Enter (고르는 창에서 쓴다).
 import 'dart:async';
@@ -43,7 +43,7 @@ class _AgentPageState extends State<AgentPage> {
         case 'ended' when m['slow'] == true:
           _attach(); // 폰이 화면을 못 따라왔다: 지금 화면부터 다시
         case 'ended':
-          setState(() => _ended = '이 창이 끝났어요');
+          setState(() => _ended = '이 자리가 끝났어요');
         case 'error':
           setState(() => _ended = m['error'] as String?);
       }
@@ -113,7 +113,7 @@ class _AgentPageState extends State<AgentPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  p?.name ?? '창',
+                  p?.name ?? '자리',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),

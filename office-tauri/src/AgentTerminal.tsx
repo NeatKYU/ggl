@@ -1,4 +1,4 @@
-// 에이전트 대화창: 키퍼 창의 화면을 그대로 띄운다 (Rust가 키퍼 소켓에 붙는다, term.rs).
+// 에이전트 대화창: 키퍼 자리의 화면을 그대로 띄운다 (Rust가 키퍼 소켓에 붙는다, term.rs).
 // 눌러서 고르면 키가 에이전트로 간다. 탭을 닫거나 다른 탭으로 가면 붙은 것만 끊고 에이전트는 그대로다.
 // 파일을 창 어디에 끌어다 놓아도 iTerm처럼 경로를 붙여 넣는다 (Claude Code가 그림 경로를 [Image #1]로 바꾼다).
 // xterm.js는 이 화면을 처음 열 때만 불러온다.
@@ -235,7 +235,7 @@ function smoothWheel(t: Terminal, el: HTMLElement, send: (d: string) => void): (
 }
 
 /**
- * 터미널에 묻는 말(커서 위치, 터미널 종류, 글자·바탕 색)에 답하지 않는다. 키퍼(keep.rs) 창은 키퍼가 이미 답해서,
+ * 터미널에 묻는 말(커서 위치, 터미널 종류, 글자·바탕 색)에 답하지 않는다. 키퍼(keep.rs) 자리는 키퍼가 이미 답해서,
  * xterm도 답하면 에이전트 입력칸에 `^[[12;1R` 같은 글자가 한 번 더 들어간다. `on()`이 거짓이면 xterm이 평소처럼 답한다.
  */
 function muteQueries(t: Terminal, on: () => boolean): () => void {
@@ -271,11 +271,11 @@ type Props = {
   dark: boolean;
   /** 주면 키퍼에 붙는 대신 Skein 안에서 이 폴더의 셸을 띄운다 (키퍼를 못 쓸 때의 새 터미널, 빈 값이면 홈) */
   cwd?: string;
-  /** 에이전트가 목록에 있다. 닫혔던 키퍼 창이 같은 번호로 다시 뜨면(깨우기·되살리기) 대화창을 다시 붙인다 */
+  /** 에이전트가 목록에 있다. 닫혔던 키퍼 자리가 같은 번호로 다시 뜨면(깨우기·복구) 대화창을 다시 붙인다 */
   alive?: boolean;
-  /** 키퍼의 셸 창이다 (끝나면 "셸이 끝났어요") */
+  /** 키퍼의 셸 자리다 (끝나면 "셸이 끝났어요") */
   shell?: boolean;
-  /** 바뀌면(그리고 처음 뜰 때 0이 아니면) 입력칸에 포커스: 옆 패널·탭 줄 등에서 이 창을 연 것 (App.tsx의 `focusTerm`) */
+  /** 바뀌면(그리고 처음 뜰 때 0이 아니면) 입력칸에 포커스: 옆 패널·탭 줄 등에서 이 자리를 연 것 (App.tsx의 `focusTerm`) */
   focusKey?: number;
 };
 
@@ -287,12 +287,12 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey 
   const term = useRef<Terminal | null>(null);
   /** 지금 붙어 있는 attach. 다른 에이전트로 바꾸면 이것만 갈아 끼우고 화면(xterm, GPU)은 그대로 쓴다. */
   const attach = useRef<{ id: number; opened: boolean } | null>(null);
-  /** 지금 붙은 것이 키퍼 창이다 (터미널 물음에 답하지 않는다) */
+  /** 지금 붙은 것이 키퍼 자리다 (터미널 물음에 답하지 않는다) */
   const kept = useRef(false);
   /** term-output을 듣기 시작했다 (그 뒤에 attach를 열어야 첫 화면을 놓치지 않는다) */
   const listening = useRef<Promise<unknown> | null>(null);
   const [state, setState] = useState<"opening" | "open" | "ended">("opening");
-  /** 다시 붙인 횟수 (같은 창 번호로 다시 떴을 때) */
+  /** 다시 붙인 횟수 (같은 자리 번호로 다시 떴을 때) */
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (alive && state === "ended" && isKeep(pane)) setRound((r) => r + 1);
@@ -335,7 +335,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey 
     const offs = [
       listenTo<{ id: number; data: string }>("term-output", (o) => o.id === attach.current?.id && t.write(o.data)),
       listenTo<number>("term-exit", (x) => x === attach.current?.id && setState("ended")),
-      // 폰이 이 키퍼 창에서 떨어지면 창 크기가 폰 크기로 남아 있어서 이 화면 크기를 다시 보낸다 (mobile.rs)
+      // 폰이 이 키퍼 자리에서 떨어지면 자리 크기가 폰 크기로 남아 있어서 이 화면 크기를 다시 보낸다 (mobile.rs)
       listenTo<string>("mobile-left", (id) => {
         const a = attach.current;
         if (id === paneNow.current && a?.opened) call("term_resize", { id: a.id, rows: t.rows, cols: t.cols }).catch(() => {});
@@ -479,7 +479,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey 
     box.current?.dispatchEvent(new Event("ggl-refit"));
   }, [termFontSize]);
 
-  // 옆 패널·탭 줄에서 이 창을 열었으면 바로 칠 수 있게 입력칸에 포커스 (2026-12-10 「사이드에서 탭을 클릭해서 열었으면
+  // 옆 패널·탭 줄에서 이 자리를 열었으면 바로 칠 수 있게 입력칸에 포커스 (2026-12-10 「사이드에서 탭을 클릭해서 열었으면
   // 포커싱이 가도록, 탭 클릭하고 터미널 또 클릭해야함」). 탭이 막 그려지는 중이면 숨은 칸이 포커스를 못 받아서 다음 그림에서
   useEffect(() => {
     if (!focusKey) return;
@@ -500,7 +500,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey 
         <div className="agt-note">
           {cwd !== undefined || shell
             ? "셸이 끝났어요. 탭을 닫아도 돼요"
-            : "창이 닫혔어요. 퇴근했다면 깨우면 여기에 다시 붙어요"}
+            : "자리가 닫혔어요. 퇴근했다면 깨우면 여기에 다시 붙어요"}
         </div>
       )}
       {state === "open" && !focused && !dropping && <div className="agt-hint">눌러서 입력</div>}

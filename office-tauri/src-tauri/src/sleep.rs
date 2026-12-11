@@ -1,10 +1,10 @@
-//! 퇴근시키기와 깨우기 (키퍼 창의 Claude). hide의 에이전트 재우기(ADR 0020)를 따른다.
+//! 퇴근시키기와 깨우기 (키퍼 자리의 Claude). hide의 에이전트 재우기(ADR 0020)를 따른다.
 //! - 퇴근: 쉬는 Claude 에이전트에 Ctrl+C를 눌러 스스로 나가게 한다. 시그널로 강제로 끄지 않는다.
 //!   한 번 더 누르는 것은 화면에 "Press Ctrl-C again to exit"가 보일 때뿐이다. 정해진 시간마다 누르면
 //!   이미 나가는 중인 에이전트 대신 셸이 키를 받는다.
 //!   입력창에 쓰던 글이 있으면 Ctrl+C가 그 글을 지우므로 퇴근시키지 않는다.
-//!   내린 뒤 창까지 닫는다 (Skein 목록에 안 보이는 셸이 쌓이지 않게).
-//! - 깨우기: 같은 대화가 다른 창에 열려 있지 않을 때만, 같은 창 번호로 키퍼에 `claude --resume`으로 다시 띄운다.
+//!   내린 뒤 자리까지 닫는다 (Skein 목록에 안 보이는 셸이 쌓이지 않게).
+//! - 깨우기: 같은 대화가 다른 자리에 열려 있지 않을 때만, 같은 자리 번호로 키퍼에 `claude --resume`으로 다시 띄운다.
 //! 퇴근 명부는 앱 데이터 폴더의 sleepers.json에 남겨서 앱을 다시 켜도 기억한다.
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -160,17 +160,17 @@ fn ready(status: &str, what: &str) -> Result<(), String> {
     match status {
         "idle" | "done" => Ok(()),
         "working" => Err(format!("일하는 중이라 {what} 않았어요")),
-        "blocked" => Err(format!("결재를 기다리는 중이라 {what} 않았어요")),
+        "blocked" => Err(format!("허락을 기다리는 중이라 {what} 않았어요")),
         _ => Err(format!("상태를 알 수 없어서 {what} 않았어요")),
     }
 }
 
-/// 키퍼 창 하나 (에이전트가 끝나 셸만 남았어도)
+/// 키퍼 자리 하나 (에이전트가 끝나 셸만 남았어도)
 fn kept(pane: &str) -> Result<keep::Info, String> {
     keep::list()?.into_iter().find(|p| p.id == pane).ok_or_else(|| "에이전트를 찾지 못했어요".to_string())
 }
 
-/// 키퍼 창의 에이전트를 Ctrl+C로 내린다 (셸이 앞에 올 때까지). 한 번 더 누르는 것은 다시 물을 때만.
+/// 키퍼 자리의 에이전트를 Ctrl+C로 내린다 (셸이 앞에 올 때까지). 한 번 더 누르는 것은 다시 물을 때만.
 fn quit_kept(pane: &str) -> Result<(), String> {
     keep::write(pane, "\u{3}")?;
     let mut presses = 1;
@@ -188,7 +188,7 @@ fn quit_kept(pane: &str) -> Result<(), String> {
     Err("Ctrl+C를 눌러도 나가지 않았어요. 대화창에서 확인해 주세요".into())
 }
 
-/// 퇴근시킨다. 내린 뒤 창까지 닫는다 (깨우면 같은 창 번호로 다시 띄운다). 성공하면 명부에 적을 기록을 돌려준다.
+/// 퇴근시킨다. 내린 뒤 자리까지 닫는다 (깨우면 같은 자리 번호로 다시 띄운다). 성공하면 명부에 적을 기록을 돌려준다.
 pub fn sleep_one(pane: &str, title: &str, project: &str) -> Result<Sleeper, String> {
     let info = kept(pane)?;
     if info.kind != "claude" || !info.busy {
@@ -210,18 +210,18 @@ pub fn sleep_one(pane: &str, title: &str, project: &str) -> Result<Sleeper, Stri
     Ok(Sleeper { pane: pane.into(), session, title, project, kind, slept_at: now_secs(), saved_mb, options, cwd: info.cwd })
 }
 
-/// 이 대화가 이미 키퍼의 어느 창에 떠 있다
+/// 이 대화가 이미 키퍼의 어느 자리에 떠 있다
 fn session_open(session: &str) -> bool {
     keep::list().unwrap_or_default().iter().any(|p| p.busy && p.session.as_deref() == Some(session))
 }
 
-/// 퇴근한 에이전트를 키퍼에 같은 대화로 다시 띄운다. 그 창 번호가 비어 있으면 같은 번호로 (열려 있던 탭이 이어진다)
+/// 퇴근한 에이전트를 키퍼에 같은 대화로 다시 띄운다. 그 자리 번호가 비어 있으면 같은 번호로 (열려 있던 탭이 이어진다)
 pub fn wake(s: &Sleeper) -> Result<(), String> {
     if s.cwd.is_empty() {
         return Err("일하던 폴더를 몰라서 깨울 수 없어요".into());
     }
     if session_open(&s.session) {
-        return Err("이 대화는 이미 다른 창에서 열려 있어요".into());
+        return Err("이 대화는 이미 다른 자리에서 열려 있어요".into());
     }
     let free = keep::is_keep(&s.pane) && !keep::list().unwrap_or_default().iter().any(|p| p.id == s.pane);
     let pane = keep::spawn_with(&s.kind, &s.cwd, &s.options, Some(&s.session), free.then_some(s.pane.as_str()))?;

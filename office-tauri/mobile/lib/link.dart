@@ -1,5 +1,5 @@
-// 맥의 연결 다리와 이어진 줄 하나. 같은 Wi-Fi에서 맥에 바로 붙고(QR의 주소들, 안 되면 Bonjour로 찾는다),
-// Noise로 암호화한 메시지를 [길이 2바이트][메시지] 틀로 주고받는다. 끊기면 다시 붙고, 보던 창에도 다시 붙는다.
+// 맥의 브리지와 이어진 줄 하나. 같은 Wi-Fi에서 맥에 바로 붙고(QR의 주소들, 안 되면 Bonjour로 찾는다),
+// Noise로 암호화한 메시지를 [길이 2바이트][메시지] 틀로 주고받는다. 끊기면 다시 붙고, 보던 자리에도 다시 붙는다.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -44,7 +44,7 @@ class MacInfo {
   }
 }
 
-/// 키퍼의 창 하나 (에이전트나 터미널)
+/// 키퍼의 자리 하나 (에이전트나 터미널)
 class Pane {
   Pane.fromJson(Map<String, dynamic> j)
     : id = j['id'] as String,
@@ -80,14 +80,14 @@ class Link extends ChangeNotifier {
   String? error;
   List<Pane> panes = const [];
 
-  /// 지금 붙은 창 (끊겼다 다시 붙으면 이 창에 다시 붙는다)
+  /// 지금 붙은 자리 (끊겼다 다시 붙으면 이 자리에 다시 붙는다)
   String? attached;
   int _rows = 40, _cols = 50;
 
   final _output = StreamController<Uint8List>.broadcast();
   final _events = StreamController<Map<String, dynamic>>.broadcast();
 
-  /// 붙은 창의 화면 출력
+  /// 붙은 자리의 화면 출력
   Stream<Uint8List> get output => _output.stream;
 
   /// attached · ended · error

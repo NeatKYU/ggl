@@ -1,5 +1,5 @@
 //! 에이전트가 지금 무엇을 하는지: Claude 대화 기록(`~/.claude/projects/<프로젝트>/<세션>.jsonl`)을 따라 읽는다.
-//! 마지막으로 시킨 일, 마지막 답, 최근 도구 사용(어떤 파일을 읽고 고쳤는지, 어떤 명령을 돌렸는지), 도우미마다 마지막 도구,
+//! 마지막으로 시킨 일, 마지막 답, 최근 도구 사용(어떤 파일을 읽고 고쳤는지, 어떤 명령을 돌렸는지), 팀원마다 마지막 도구,
 //! 뒤에서 도는 일(사무실의 하청: 뒤로 돌린 명령과 Monitor).
 //! 화면이 그 에이전트를 볼 때만 부른다. 처음에는 끝부분만 읽고, 그 뒤로는 새로 붙은 줄만 읽는다
 //! (그림을 읽은 기록은 한 줄이 몇 MB라서 매번 다시 읽으면 무겁다).
@@ -25,7 +25,7 @@ const KEEP_TOOLS: usize = 200;
 const MAX_FOLLOWED: usize = 64;
 const MAX_TEXT: usize = 600;
 const MAX_TARGET: usize = 120;
-/// 끝난 도우미를 그래프에 남겨 두는 시간
+/// 끝난 팀원을 그래프에 남겨 두는 시간
 const DONE_GRACE: Duration = Duration::from_secs(30 * 60);
 const MAX_HELPERS: usize = 8;
 /// 화면에 보내는 뒤에서 도는 일 수 (최근 것), 기록에서 따라가는 수
@@ -135,7 +135,7 @@ pub fn read(session: &str, cwd: &str) -> Activity {
         .into_iter()
         .filter(|h| h.live || now.duration_since(h.last).unwrap_or_default() < DONE_GRACE)
         .collect();
-    // 일하는 도우미가 먼저, 그다음 최근에 끝난 순서
+    // 일하는 팀원이 먼저, 그다음 최근에 끝난 순서
     helpers.sort_by(|a, b| b.live.cmp(&a.live).then(b.last.cmp(&a.last)));
     helpers.truncate(MAX_HELPERS);
     let helpers = helpers

@@ -93,7 +93,7 @@ function tabTitle(t: Tab): string {
   return `깃 그래프 · ${base(t.root)}`;
 }
 
-/** 활동이 자주 바뀌는 에이전트: 일하거나 나를 기다리거나 도우미가 일한다 */
+/** 활동이 자주 바뀌는 에이전트: 일하거나 나를 기다리거나 팀원이 일한다 */
 const lively = (a: Agent) =>
   a.lead.status === "working" || a.lead.status === "blocked" || a.lead.status === "quiet" || a.helpers.some((h) => h.status === "working");
 const stateOf = (a: Agent) => `${a.lead.status}:${a.helpers.map((h) => h.status).join()}`;
@@ -180,7 +180,7 @@ export default function App() {
   /** 옆 패널 너비 (끌어서 바꾼다) */
   const side = useStoredSize("ggl.sideWidth", 300, 220, () => Math.max(260, Math.min(720, window.innerWidth - 520)));
   const [leaving, setLeaving] = useState<string[]>([]);
-  /** 종료하는 중인 창들 */
+  /** 종료하는 중인 자리들 */
   const [ending, setEnding] = useState<string[]>([]);
   const [waking, setWaking] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -207,7 +207,7 @@ export default function App() {
   useEffect(() => {
     if (office) noteAgents(agentsOf(office));
   }, [office]);
-  // 에이전트 탭 제목을 지금 이름으로 (+로 막 띄운 에이전트는 목록에 오기 전이라 창 번호로 열린다)
+  // 에이전트 탭 제목을 지금 이름으로 (+로 막 띄운 에이전트는 목록에 오기 전이라 자리 번호로 열린다)
   useEffect(() => {
     setTabs((ts) => {
       let changed = false;
@@ -223,7 +223,7 @@ export default function App() {
   }, [office]);
   const desks = allDesks(agents);
   const activeTab = tabs.find((t) => t.key === active) ?? null;
-  // ── 끝난 에이전트를 Skein에서 보고 있으면 키퍼에 봤다고 알려서 끝남(안 읽음)을 지운다. Skein 창이 앞에 있을 때만. ──
+  // ── 끝난 에이전트를 Skein에서 보고 있으면 키퍼에 봤다고 알려서 안 읽음을 지운다. Skein 창이 앞에 있을 때만. ──
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   useEffect(() => {
     const on = () => setWindowFocused(true);
@@ -364,7 +364,7 @@ export default function App() {
     const i = ts.findIndex((t) => t.key === key);
     if (i < 0) return;
     const rest = ts.filter((t) => t.key !== key);
-    // 이어서 다른 탭을 닫을 때(끈 창의 터미널 탭 + 에이전트 탭) 다음 닫기가 이 결과에서 시작하게
+    // 이어서 다른 탭을 닫을 때(끈 자리의 터미널 탭 + 에이전트 탭) 다음 닫기가 이 결과에서 시작하게
     tabsRef.current = rest;
     setTabs(rest);
     setActive((a) => (a === key ? (rest[Math.min(i, rest.length - 1)]?.key ?? null) : a));
@@ -396,7 +396,7 @@ export default function App() {
       setView((v) => (v ? "files" : v));
     } else if (t.kind === "agent" || t.kind === "term") {
       setView((v) => (v ? "agents" : v));
-      // 도우미 줄을 골라 둔 것이면 그대로 (같은 팀장의 탭)
+      // 팀원 줄을 골라 둔 것이면 그대로 (같은 팀장의 탭)
       setSelected((s) => (t.kind === "term" ? null : s?.split("/")[0] === t.id ? s : t.id));
     }
   };
@@ -570,7 +570,7 @@ export default function App() {
     }
   };
 
-  /** 목록에서 에이전트(또는 도우미)를 눌렀다: 그 팀장의 탭을 오른쪽에 연다 */
+  /** 목록에서 에이전트(또는 팀원)를 눌렀다: 그 팀장의 탭을 오른쪽에 연다 */
   const select = async (id: string, pin: boolean) => {
     setSelected(id);
     openAgent(id.split("/")[0], pin);
@@ -586,8 +586,8 @@ export default function App() {
     const title = desks.find((d) => d.pane === pane)?.title ?? (shell ? shellName(shell.cwd) : pane);
     try {
       await call("end_agent", { pane });
-      // 끈 창에 붙은 탭도 닫는다: 터미널 탭, 에이전트 탭 (끝난 에이전트의 셸을 터미널로도 열었으면 둘 다).
-      // 2026-12-10 「사이드에서 종료시켰는데 탭에 여전히 남아 있어」. 퇴근은 깨우면 같은 창으로 이어지니 탭을 그대로 둔다
+      // 끈 자리에 붙은 탭도 닫는다: 터미널 탭, 에이전트 탭 (끝난 에이전트의 셸을 터미널로도 열었으면 둘 다).
+      // 2026-12-10 「사이드에서 종료시켰는데 탭에 여전히 남아 있어」. 퇴근은 깨우면 같은 자리로 이어지니 탭을 그대로 둔다
       removeTab(`term:${pane}`);
       removeTab(`agent:${pane}`);
       say(shell ? `터미널을 껐어요 · ${title}` : `종료했어요 · ${title}`);
@@ -627,7 +627,7 @@ export default function App() {
   // ── 탭 줄의 +: 폴더는 보고 있는 에이전트의 폴더, 없으면 고른 저장소, 없으면 홈.
   //    새 터미널과 새 에이전트는 Skein의 키퍼(keep.rs)에 띄운다 (Skein을 꺼도 계속 돈다). 에이전트는 그 탭을 연다. ──
   const newTabCwd = activeAgent?.lead.cwd ?? root ?? null;
-  /** 키퍼의 셸 창을 탭으로 연다 (이미 열려 있으면 그 탭으로) */
+  /** 키퍼의 셸 자리를 탭으로 연다 (이미 열려 있으면 그 탭으로) */
   const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${shellName(cwd)} · 터미널` });
   const newTab = async (agent: string | null) => {
     setAddMenu(null);

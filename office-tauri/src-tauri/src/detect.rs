@@ -1,6 +1,6 @@
-//! 키퍼 창의 에이전트 상태를 터미널 제목과 화면 아래쪽으로 알아낸다 (일함, 허락 기다림, 쉼).
+//! 키퍼 자리의 에이전트 상태를 터미널 제목과 화면 아래쪽으로 알아낸다 (일함, 허락 기다림, 쉼).
 //! herdr의 감지 규칙(Apache-2.0, `distribution/agent-detection/claude.toml`·`codex.toml` 2026.10.11.1판)을
-//! 줄여 옮겼다. 위에 있는 규칙이 이긴다. 끝남(done)은 여기서 정하지 않는다: 일하다 쉬면 키퍼가 끝남으로 친다.
+//! 줄여 옮겼다. 위에 있는 규칙이 이긴다. 안 읽음(done)은 여기서 정하지 않는다: 일하다 쉬면 키퍼가 안 읽음으로 친다.
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Seen {
@@ -9,8 +9,8 @@ pub enum Seen {
     Idle,
 }
 
-/// 키퍼가 부르는 곳: Claude·Codex는 여기 규칙, 나머지는 herdr 규칙 파일(`agents.rs`).
-/// `progress`는 마지막 진행 표시(OSC 9;4), 규칙 파일만 쓴다.
+/// 키퍼가 부르는 곳: Claude·Codex는 여기 규칙, 나머지는 herdr 상태 규칙(`agents.rs`).
+/// `progress`는 마지막 진행 표시(OSC 9;4), 상태 규칙만 쓴다.
 pub fn read(kind: &str, title: &str, progress: &str, screen: &str) -> Option<Seen> {
     match kind {
         "claude" | "codex" => detect(kind, title, screen),

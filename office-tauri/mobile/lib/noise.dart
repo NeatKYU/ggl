@@ -1,4 +1,4 @@
-// Noise IK 거는 쪽 (폰). 맥의 연결 다리(src-tauri/src/mobile.rs, snow)와 같은 Noise_IK_25519_ChaChaPoly_SHA256.
+// Noise IK 거는 쪽 (폰). 맥의 브리지(src-tauri/src/mobile.rs, snow)와 같은 Noise_IK_25519_ChaChaPoly_SHA256.
 // 맥 공개 열쇠는 QR로 받아서 안다(IK의 K). 폰 열쇠는 첫 메시지에 암호화해서 보낸다(IK의 I).
 //
 //   -> e, es, s, ss   (내용: 폰 이름, 처음 등록이면 QR의 코드)

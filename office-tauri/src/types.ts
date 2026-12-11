@@ -36,14 +36,14 @@ export type Desk = {
   pane: string | null;
   /** 일하는 폴더 (코드와 커밋을 보여 줄 저장소) */
   cwd: string;
-  /** 이 에이전트가 쓰는 메모리 (MB). 도우미는 팀장 안에서 돌아서 없다. */
+  /** 이 에이전트가 쓰는 메모리 (MB). 팀원은 팀장 안에서 돌아서 없다. */
   mem_mb: number | null;
-  /** 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 도우미 없음) */
+  /** 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 팀원 없음) */
   can_sleep: boolean;
   session: string | null;
 };
 
-/** 도우미를 띄운 에이전트와 그 도우미들 */
+/** 팀원을 띄운 에이전트(팀장)와 그 팀원들 */
 export type Room = {
   id: string;
   lead: Desk;
@@ -62,7 +62,7 @@ export type Sleeper = {
   saved_mb: number;
 };
 
-/** 키퍼의 셸 창 (탭 줄 + → 새 터미널, 에이전트가 끝나고 남은 셸). Skein을 꺼도 남는다 */
+/** 키퍼의 셸 자리 (탭 줄 + → 새 터미널, 에이전트가 끝나고 남은 셸). Skein을 꺼도 남는다 */
 export type Shell = {
   pane: string;
   /** 지금 셸이 있는 폴더 */
@@ -76,7 +76,7 @@ export type Shell = {
 
 export type Office = {
   rooms: Room[];
-  /** 도우미 없이 혼자 일하는 에이전트 */
+  /** 팀원 없이 혼자 일하는 에이전트 */
   shared: Desk[];
   sleepers: Sleeper[];
   shells: Shell[];
@@ -86,7 +86,7 @@ export type Office = {
   ram_mb: number;
 };
 
-/** 화면에서 쓰는 모양: 에이전트 하나와 그 도우미 */
+/** 화면에서 쓰는 모양: 에이전트 하나와 그 팀원 */
 export type Agent = { lead: Desk; helpers: Desk[]; doneHelpers: number };
 
 /** Claude 계정 한도 하나 (5시간, 주간, 모델별 주간). `resets_at`은 ISO 8601 */
