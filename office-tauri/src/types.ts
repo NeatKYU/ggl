@@ -146,6 +146,12 @@ export type Background = {
   time: number;
 };
 
+/** 컨텍스트: 마지막 답이 읽은 토큰, 이 기록에서 본 마지막 자동 압축 직전 토큰 (못 봤으면 0) */
+export type Context = { tokens: number; compact_at: number };
+
+/** 돌린 명령 하나 (지난 1시간): 시작 시각 밀리초 · 걸린 밀리초(돌고 있으면 0) · 실패 · 설명(없으면 명령 첫 줄) */
+export type Command = { time: number; took: number; failed: boolean; target: string };
+
 export type Activity = {
   found: boolean;
   prompt: Said | null;
@@ -155,6 +161,9 @@ export type Activity = {
   helpers: HelperActivity[];
   /** 지금 뒤에서 도는 일, 오래된 것이 먼저 */
   background: Background[];
+  /** 사무실 아래 지표 띠: 컨텍스트, 지난 1시간 돌린 명령 (오래된 것이 먼저) */
+  context?: Context | null;
+  ran?: Command[];
 };
 
 // ── git ──

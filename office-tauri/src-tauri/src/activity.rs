@@ -33,6 +33,9 @@ const MAX_BACKGROUND: usize = 6;
 const KEEP_BACKGROUND: usize = 32;
 /// 결과를 기다리는 Bash·Monitor 사용을 기억해 두는 수
 const MAX_ASKED: usize = 32;
+/// 사무실 아래 지표 띠의 명령 수·실패·가장 오래 걸린 명령: 지난 이만큼의 명령을 보낸다 (기억은 KEEP_RAN개까지)
+const RAN_WINDOW_MS: i64 = 60 * 60 * 1000;
+const KEEP_RAN: usize = 400;
 /// Monitor가 저절로 끝나는 시간: 입력에 없을 때, 가장 길 때
 const WATCH_DEFAULT_MS: i64 = 5 * 60 * 1000;
 const WATCH_MAX_MS: i64 = 60 * 60 * 1000;
@@ -51,6 +54,28 @@ pub struct Activity {
     pub helpers: Vec<HelperActivity>,
     /// 지금 뒤에서 도는 일, 오래된 것이 먼저
     pub background: Vec<Background>,
+    /// 지금 컨텍스트 (마지막 답을 쓸 때 읽은 토큰). 아직 답이 없으면 없다
+    pub context: Option<Context>,
+    /// 지난 1시간 돌린 명령 (Bash), 오래된 것이 먼저
+    pub ran: Vec<Ran>,
+}
+
+/// 컨텍스트: 마지막 답(본 대화, 팀원 빼고)의 usage에서 읽은 토큰 = 입력 + 캐시에서 읽음 + 캐시에 씀.
+/// `compact_at` = 이 기록에서 본 마지막 자동 압축 직전 토큰 (`compact_boundary`의 preTokens, 못 봤으면 0).
+/// 자동 압축이 그쯤에서 일어나서, 사무실은 이 값에 견줘 얼마나 찼는지 보인다
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Context {
+    pub tokens: u64,
+    pub compact_at: u64,
+}
+
+/// 돌린 명령 하나: 시작 시각(유닉스 밀리초) · 걸린 밀리초(아직 돌면 0) · 실패 · 설명(없으면 명령 첫 줄)
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Ran {
+    pub time: i64,
+    pub took: i64,
+    pub failed: bool,
+    pub target: String,
 }
 
 /// 뒤에서 도는 일 (사무실의 하청): 뒤로 돌린 명령(`run_in_background`, 시간이 넘어 뒤로 옮겨진 명령)과 Monitor.
@@ -129,7 +154,18 @@ pub fn read(session: &str, cwd: &str) -> Activity {
         })
         .collect();
     let background = alive(parsed.background);
-    Activity { found: true, prompt: parsed.prompt, reply: parsed.reply, tools: parsed.tools, helpers, background }
+    let since = millis(now) - RAN_WINDOW_MS;
+    let ran = parsed.ran.into_iter().filter(|r| r.time >= since).collect();
+    Activity {
+        found: true,
+        prompt: parsed.prompt,
+        reply: parsed.reply,
+        tools: parsed.tools,
+        helpers,
+        background,
+        context: parsed.context,
+        ran,
+    }
 }
 
 /// 기록에는 아직 도는 일이어도 정말 도는 것만 남긴다. 명령은 그 셸이 살아 있어야 하고 (Claude 화면에서 끄거나
@@ -262,7 +298,34 @@ fn follow(path: &Path, first_tail: u64, cwd: &str) -> Parsed {
     };
     r.feed(&String::from_utf8_lossy(&buf[from..end]), cwd);
     r.offset = start + end as u64;
+    // 처음 읽은 끝부분에 자동 압축이 없으면 그 앞에서 마지막 것을 찾는다 (긴 대화는 압축이 수 MB 앞에 있다)
+    if fresh && start > 0 && r.compact_at == 0 {
+        r.compact_at = last_compact_before(&mut f, start).unwrap_or(0);
+    }
     r.result()
+}
+
+/// 기록의 `before` 바이트 앞에서 마지막 자동 압축 직전 토큰 (`"trigger":"auto","preTokens":N`). 끝에서부터 4MB씩 거꾸로,
+/// 64MB까지만 본다 (그림이 든 기록은 수백 MB라서). 대화마다 처음 한 번만 부른다
+fn last_compact_before(f: &mut File, before: u64) -> Option<u64> {
+    const CHUNK: u64 = 4 * 1024 * 1024;
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    const KEY: &[u8] = br#""trigger":"auto","preTokens":"#;
+    let mut end = before;
+    while end > 0 && before - end < LIMIT {
+        // 조각 사이에 걸린 열쇠도 찾게 조금 겹쳐 읽는다
+        let start = end.saturating_sub(CHUNK);
+        let mut buf = vec![0; (end - start) as usize + KEY.len() + 12];
+        f.seek(SeekFrom::Start(start)).ok()?;
+        let n = f.read(&mut buf).ok()?;
+        let buf = &buf[..n];
+        if let Some(at) = buf.windows(KEY.len()).rposition(|w| w == KEY) {
+            let digits: String = buf[at + KEY.len()..].iter().take_while(|b| b.is_ascii_digit()).map(|&b| b as char).collect();
+            return digits.parse().ok();
+        }
+        end = start;
+    }
+    None
 }
 
 #[derive(Default)]
@@ -272,6 +335,9 @@ struct Parsed {
     tools: Vec<ToolUse>,
     /// 기록상 아직 안 끝난 뒤의 일 (정말 도는지는 `alive`가 본다)
     background: Vec<Background>,
+    context: Option<Context>,
+    /// 돌린 명령, 오래된 것이 먼저 (지난 1시간만 남기는 건 `read`)
+    ran: Vec<Ran>,
 }
 
 /// 기록 한 파일을 읽어 온 상태. 줄을 더 먹일 수 있다.
@@ -289,6 +355,11 @@ struct Reader {
     asked: VecDeque<(String, &'static str, String, i64)>,
     /// 뒤에서 도는 일 (기록상 아직 안 끝남), 오래된 것이 먼저
     background: Vec<Background>,
+    /// 마지막 답의 컨텍스트 토큰, 마지막 자동 압축 직전 토큰
+    context: Option<u64>,
+    compact_at: u64,
+    /// (도구 사용 id, 명령) 오래된 것이 먼저
+    ran: VecDeque<(String, Ran)>,
 }
 
 impl Reader {
@@ -307,6 +378,14 @@ impl Reader {
         let content = &v["message"]["content"];
         match v["type"].as_str() {
             Some("assistant") => {
+                let u = &v["message"]["usage"];
+                let tokens = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+                    .iter()
+                    .map(|k| u[k].as_u64().unwrap_or(0))
+                    .sum::<u64>();
+                if tokens > 0 {
+                    self.context = Some(tokens);
+                }
                 for item in content.as_array().into_iter().flatten() {
                     match item["type"].as_str() {
                         Some("text") => {
@@ -320,6 +399,13 @@ impl Reader {
                             let (group, target) = describe(name, &item["input"], cwd);
                             let id = item["id"].as_str().unwrap_or_default().to_string();
                             self.ask(name, &item["input"], &id, &target);
+                            if name == "Bash" {
+                                let ran = Ran { time, took: 0, failed: false, target: target.clone() };
+                                self.ran.push_back((id.clone(), ran));
+                                if self.ran.len() > KEEP_RAN {
+                                    self.ran.pop_front();
+                                }
+                            }
                             let tool = ToolUse {
                                 name: name.to_string(),
                                 group: group.into(),
@@ -349,9 +435,14 @@ impl Reader {
                     match item["type"].as_str() {
                         Some("tool_result") => {
                             let id = item["tool_use_id"].as_str().unwrap_or_default();
+                            let failed = item["is_error"].as_bool() == Some(true);
                             if let Some((_, t)) = self.tools.iter_mut().rev().find(|(x, _)| x == id) {
                                 t.done = true;
-                                t.failed = item["is_error"].as_bool() == Some(true);
+                                t.failed = failed;
+                            }
+                            if let Some((_, r)) = self.ran.iter_mut().rev().find(|(x, _)| x == id) {
+                                r.took = (time - r.time).max(1);
+                                r.failed = failed;
                             }
                             self.answered(id, &item["content"], time);
                         }
@@ -369,6 +460,14 @@ impl Reader {
             // 에이전트가 바쁠 때 온 알림은 여기 먼저 적히고 나중에 user 줄로 다시 온다
             Some("queue-operation") => self.notified(v["content"].as_str().unwrap_or_default()),
             Some("last-prompt") => self.last_prompt = v["lastPrompt"].as_str().map(str::to_string),
+            // 자동 압축: 그 직전 토큰이 이 대화가 압축되는 자리다. 압축 뒤 컨텍스트는 다음 답에서 다시 읽는다
+            Some("system") if v["subtype"].as_str() == Some("compact_boundary") => {
+                let m = &v["compactMetadata"];
+                if m["trigger"].as_str() == Some("auto") {
+                    self.compact_at = m["preTokens"].as_u64().unwrap_or(self.compact_at);
+                }
+                self.context = None;
+            }
             _ => {}
         }
     }
@@ -435,6 +534,8 @@ impl Reader {
             reply: self.reply.clone(),
             tools: self.tools.iter().rev().take(MAX_TOOLS).map(|(_, t)| t.clone()).collect(),
             background: self.background.clone(),
+            context: self.context.map(|tokens| Context { tokens, compact_at: self.compact_at }),
+            ran: self.ran.iter().map(|(_, r)| r.clone()).collect(),
         }
     }
 }
@@ -600,6 +701,37 @@ mod tests {
                 ("read", "lib/a.dart", true, false),
             ]
         );
+    }
+
+    /// 사무실 지표 띠: 컨텍스트(마지막 답의 usage, 자동 압축 자리)와 돌린 명령의 걸린 시간·실패
+    #[test]
+    fn reads_context_and_commands() {
+        let lines = [
+            r#"{"type":"assistant","timestamp":"2026-12-11T00:00:00Z","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":1000,"cache_creation_input_tokens":95},"content":[
+                {"type":"tool_use","id":"b1","name":"Bash","input":{"command":"cargo build","description":"빌드"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-12-11T00:01:30Z","message":{"content":[
+                {"type":"tool_result","tool_use_id":"b1","is_error":true,"content":"error"}]}}"#,
+            r#"{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"auto","preTokens":368000}}"#,
+            r#"{"type":"assistant","timestamp":"2026-12-11T00:02:00Z","message":{"usage":{"input_tokens":2,"cache_read_input_tokens":30000},"content":[
+                {"type":"tool_use","id":"b2","name":"Bash","input":{"command":"npm test"}}]}}"#,
+        ];
+        let text: String = lines.iter().map(|l| l.replace('\n', "")).collect::<Vec<_>>().join("\n");
+        let p = parse(&text, "/repo");
+        assert_eq!(p.context, Some(Context { tokens: 30_002, compact_at: 368_000 }));
+        let ran: Vec<_> = p.ran.iter().map(|r| (r.target.as_str(), r.took, r.failed)).collect();
+        assert_eq!(ran, [("빌드", 90_000, true), ("npm test", 0, false)]);
+        // 압축 직후 (아직 답이 없으면) 컨텍스트는 모른다
+        let p = parse(&lines[..3].iter().map(|l| l.replace('\n', "")).collect::<Vec<_>>().join("\n"), "/repo");
+        assert_eq!(p.context, None);
+        // 처음 읽은 끝부분 앞에 있는 압축도 찾는다
+        let dir = std::env::temp_dir().join(format!("ggl-compact-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("c.jsonl");
+        let tail = lines[3].replace('\n', "");
+        std::fs::write(&file, format!("{}\n{}\n{tail}\n", lines[2], "x".repeat(5000))).unwrap();
+        let p = follow(&file, tail.len() as u64 + 2, "/repo");
+        assert_eq!(p.context, Some(Context { tokens: 30_002, compact_at: 368_000 }));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
