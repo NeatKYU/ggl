@@ -608,6 +608,24 @@ export default function App() {
     if (copied.length === 1 && list?.includes(copied[0])) openFile({ root: at, path: copied[0] });
   };
 
+  // ── 파일 트리 오른쪽 클릭 → 휴지통으로 (2026-12-11 「삭제하는 기능도 만들어줘야지」, `files.rs`의 `trash`).
+  // 그 파일(폴더면 안의 파일)을 보던 탭은 닫는다. 고치고 저장 안 한 탭은 글을 잃지 않게 남긴다 (저장하면 다시 생긴다)
+  const trashIn = async (path: string, dir: boolean) => {
+    const at = root;
+    if (!at) return;
+    try {
+      await call("trash_files", { root: at, paths: [path] });
+    } catch (e) {
+      return say(String(e));
+    }
+    const gone = (p: string) => p === path || (dir && p.startsWith(`${path}/`));
+    const hit = tabsRef.current.filter((t) => t.kind === "file" && t.file.root === at && !t.file.rev && gone(t.file.path));
+    const kept = hit.filter((t) => flags[t.key]?.dirty);
+    hit.filter((t) => !flags[t.key]?.dirty).forEach((t) => closeTab(t.key));
+    setStamp((n) => n + 1);
+    say(`삭제했어요 · ${base(path)}${dir ? "/" : ""}${kept.length ? ` · 저장 안 한 탭 ${kept.length}개는 남겨 뒀어요` : ""}`);
+  };
+
   // ── 퇴근 · 깨우기 ──
   const sleep = async (panes: string[]) => {
     setLeaving(panes);
@@ -808,6 +826,7 @@ export default function App() {
               onDropIn={(paths, dir) => void dropIn(paths, dir, "ask")}
               clash={clash?.root === root ? clash : null}
               onClash={(choice) => (choice && clash ? void dropIn(clash.paths, clash.dir, choice) : setClash(null))}
+              onTrash={(path, dir) => void trashIn(path, dir)}
             />
           ) : (
             <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 아이콘 줄 맨 위의 + 로 프로젝트를 더해요</p>

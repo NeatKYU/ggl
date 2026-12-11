@@ -608,6 +608,13 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     // 끌어 놓아 더하면 새 배열이어야 다시 그린다
     list_files: [...FILES],
     copy_in: cmd === "copy_in" ? mockCopyIn(args) : null,
+    // 파일 트리에서 휴지통으로: 가짜 목록에서 뺀다 (폴더면 안까지)
+    trash_files:
+      cmd === "trash_files"
+        ? ((args?.paths as string[]) ?? []).forEach((p) => {
+            for (let i = FILES.length - 1; i >= 0; i--) if (FILES[i] === p || FILES[i].startsWith(`${p}/`)) FILES.splice(i, 1);
+          })
+        : null,
     git_bar: cmd === "git_bar" ? gitBar() : null,
     git_menu: cmd === "git_menu" ? gitMenu((args?.sha as string | null) ?? null) : null,
     git_checkouts:

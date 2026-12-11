@@ -387,6 +387,8 @@ svg { flex: 0 0 auto; }
 .tr-group.drop-on { position: relative; }
 .tr-group.drop-on::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--brand); pointer-events: none; }
 .tr-group.drop-on .tr:hover, .pane.files.drop-on .tree .tr:hover { background: transparent; }
+/* 오른쪽 클릭 메뉴를 연 줄 (files.tsx의 FileMenu) */
+.tr.menu-on { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--brand); }
 .drop-note {
   display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 9px 16px; border-top: 1px solid var(--line);
   background: var(--brand-soft); color: var(--brand-ink); font-size: 12px; font-weight: 600; pointer-events: none;

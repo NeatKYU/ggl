@@ -346,6 +346,12 @@ async fn copy_in(root: String, dir: String, paths: Vec<String>, clash: String) -
     blocking(move || files::copy_in(&root, &dir, &paths, &clash)).await
 }
 
+/// 파일 트리 오른쪽 클릭 → 휴지통으로 옮기기 (`files::trash`)
+#[tauri::command]
+async fn trash_files(root: String, paths: Vec<String>) -> Result<(), String> {
+    blocking(move || files::trash(&root, &paths)).await
+}
+
 #[tauri::command]
 async fn head_text(root: String, path: String) -> Result<Option<String>, String> {
     blocking(move || files::head_text(&root, &path)).await
@@ -715,6 +721,7 @@ fn main() {
             open_url,
             write_file,
             copy_in,
+            trash_files,
             head_text,
             project_roots,
             shown_files,

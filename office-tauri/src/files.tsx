@@ -1,10 +1,10 @@
 // 왼쪽 파일 목록(바뀐 파일 표시)과 ⌘P 빠른 열기. 편집기(CodeMirror)를 불러오기 전에도 쓸 수 있게 따로 둔다.
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { IconButton, Loading, revealIn } from "./agents";
+import { IconButton, Loading, revealIn, useMenuBox } from "./agents";
 import { dropFolder, onDrop } from "./drops";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
 import { fuzzy } from "./fuzzy";
-import { ChevronDown, ChevronRight, Folder, Refresh, Search } from "./icons";
+import { ChevronDown, ChevronRight, Folder, Refresh, Search, Trash } from "./icons";
 import { hint } from "./shortcuts";
 import type { Changed, Project } from "./types";
 
@@ -37,10 +37,17 @@ const TreeNode = memo(function TreeNode(props: {
   changedDirs: Set<string>;
   /** 바깥에서 끄는 파일을 넣을 폴더 (칠한다) */
   dropDir: string | null;
+  /** 오른쪽 클릭 메뉴를 연 줄 (칠한다) */
+  menuPath: string | null;
   onToggle: (dir: string) => void;
   onOpen: (path: string) => void;
+  onMenu: (path: string, dir: boolean, at: DOMRect) => void;
 }) {
-  const { node, prefix, depth, expanded, active, changed, changedDirs, dropDir, onToggle, onOpen } = props;
+  const { node, prefix, depth, expanded, active, changed, changedDirs, dropDir, menuPath, onToggle, onOpen, onMenu } = props;
+  const menu = (path: string, dir: boolean) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    onMenu(path, dir, new DOMRect(e.clientX, e.clientY, 0, 0));
+  };
   const dirs = [...node.dirs.keys()].sort((a, b) => a.localeCompare(b));
   const pad = { paddingLeft: 6 + depth * 12 };
   // 파일은 폴더의 꺾쇠 자리만큼 더 들여 쓴다
@@ -53,7 +60,14 @@ const TreeNode = memo(function TreeNode(props: {
         return (
           // 폴더 줄과 펼친 안이 한 덩어리로 끌어 놓을 곳 (`drops.ts`의 dropFolder)
           <div key={full} className={`tr-group${dropDir === full ? " drop-on" : ""}`} data-drop={full}>
-            <button type="button" className="tr dir" style={pad} onClick={() => onToggle(full)} aria-expanded={open}>
+            <button
+              type="button"
+              className={`tr dir${menuPath === full ? " menu-on" : ""}`}
+              style={pad}
+              onClick={() => onToggle(full)}
+              onContextMenu={menu(full, true)}
+              aria-expanded={open}
+            >
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               <FolderIcon open={open} />
               <span className="tr-name">{d}</span>
@@ -70,9 +84,10 @@ const TreeNode = memo(function TreeNode(props: {
           <button
             key={f}
             type="button"
-            className={`tr file${active === f ? " on" : ""}${letter ? ` ch-${letter}` : ""}`}
+            className={`tr file${active === f ? " on" : ""}${letter ? ` ch-${letter}` : ""}${menuPath === f ? " menu-on" : ""}`}
             style={filePad}
             onClick={() => onOpen(f)}
+            onContextMenu={menu(f, false)}
             title={f}
           >
             <FileTypeIcon path={f} />
@@ -104,6 +119,8 @@ type TreeProps = {
   clash: { dir: string; taken: string[] } | null;
   /** 같은 이름 물음의 답: 덮어쓰기 · 둘 다 두기 · 그만두기(null) */
   onClash: (choice: "replace" | "keep" | null) => void;
+  /** 오른쪽 클릭 → 삭제 (휴지통으로 옮긴다, 저장소 기준 경로) */
+  onTrash: (path: string, dir: boolean) => void;
 };
 
 /** 펼친 폴더. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
@@ -191,6 +208,9 @@ export function FilesPanel(props: TreeProps) {
     return () => window.removeEventListener("keydown", key);
   }, [clash, onClash]);
   const where = (dir: string) => `${dir || base(root)}/`;
+  /** 오른쪽 클릭 메뉴를 연 줄과 자리 */
+  const [menu, setMenu] = useState<{ path: string; dir: boolean; at: DOMRect } | null>(null);
+  const onMenu = useMemo(() => (path: string, dir: boolean, at: DOMRect) => setMenu({ path, dir, at }), []);
 
   return (
     <section className={`pane files${drag?.dir === "" ? " drop-on" : ""}`} aria-label="파일" data-drop="">
@@ -264,11 +284,21 @@ export function FilesPanel(props: TreeProps) {
             changed={changed}
             changedDirs={changedDirs}
             dropDir={drag?.dir ?? null}
+            menuPath={menu?.path ?? null}
             onToggle={toggle}
             onOpen={onOpen}
+            onMenu={onMenu}
           />
         )}
       </div>
+      {menu && (
+        <FileMenu
+          {...menu}
+          inside={menu.dir ? (files ?? []).filter((f) => f.startsWith(`${menu.path}/`)).length : 0}
+          onTrash={() => props.onTrash(menu.path, menu.dir)}
+          onClose={() => setMenu(null)}
+        />
+      )}
       {drag && (
         <p className="drop-note" aria-hidden="true">
           <FileTypeIcon path={drag.paths[0] ?? ""} />
@@ -278,6 +308,49 @@ export function FilesPanel(props: TreeProps) {
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * 파일 트리의 오른쪽 클릭 메뉴 (2026-12-11 「삭제하는 기능도 만들어줘야지 파일트리에서 마우스 오른쪽 클릭하면 나오게」).
+ * 삭제 → 메뉴 안에서 한 번 더 묻는다 (VS Code처럼 바로 지우지 않고 휴지통으로, `files.rs`의 trash).
+ * 처음엔 「휴지통으로 옮기기」였는데 「삭제라고 해줘」(2026-12-11)
+ */
+function FileMenu(props: { path: string; dir: boolean; at: DOMRect; inside: number; onTrash: () => void; onClose: () => void }) {
+  const { path, dir, at, inside, onTrash, onClose } = props;
+  const [asking, setAsking] = useState(false);
+  const { box, pos } = useMenuBox(at, ".tr.menu-on", onClose, [asking]);
+  const name = base(path);
+  return (
+    <div className="menu" role="menu" ref={box} style={pos} aria-label={`${name} 메뉴`}>
+      {asking ? (
+        <div className="menu-ask">
+          <b>{name}{dir ? "/" : ""}</b>
+          <span>
+            {dir ? (inside ? `안의 파일 ${inside}개까지 ` : "폴더를 ") : ""}삭제할까요? 휴지통으로 옮겨서 다시 꺼낼 수 있어요.
+          </span>
+          <span className="confirm-btns">
+            <button
+              type="button"
+              className="pill danger"
+              onClick={() => {
+                onClose();
+                onTrash();
+              }}
+            >
+              <Trash size={13} /> 삭제
+            </button>
+            <button type="button" className="pill" onClick={onClose}>
+              그만두기
+            </button>
+          </span>
+        </div>
+      ) : (
+        <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
+          <Trash size={14} /> 삭제
+        </button>
+      )}
+    </div>
   );
 }
 

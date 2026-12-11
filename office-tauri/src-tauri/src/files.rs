@@ -199,6 +199,30 @@ fn copy_any(src: &Path, dest: &Path) -> std::io::Result<()> {
     std::fs::copy(src, dest).map(|_| ())
 }
 
+/// 파일 트리에서 고른 파일·폴더를 macOS 휴지통으로 옮긴다 (2026-12-11 「삭제하는 기능도 만들어줘야지 파일트리에서 마우스 오른쪽 클릭하면」).
+/// 바로 지우지 않아서 휴지통에서 꺼낼 수 있다. 저장소 맨 위·`.git`·저장소 밖은 거절한다.
+pub fn trash(root: &str, paths: &[String]) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let mut full = Vec::new();
+    for path in paths {
+        // `resolve`는 `.`(= 저장소 맨 위)과 빈 칸을 거르지 않는다
+        if path.split('/').any(|p| p.is_empty() || p == ".") || path.split('/').next() == Some(".git") {
+            return Err(format!("{path}은(는) 지울 수 없어요"));
+        }
+        let file = resolve(root, path)?;
+        std::fs::symlink_metadata(&file).map_err(|_| format!("없는 파일이에요: {path}"))?;
+        full.push((path, file));
+    }
+    let manager = NSFileManager::defaultManager();
+    for (path, file) in full {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+        manager
+            .trashItemAtURL_resultingItemURL_error(&url, None)
+            .map_err(|e| format!("{path}을(를) 휴지통에 옮기지 못했어요: {}", e.localizedDescription()))?;
+    }
+    Ok(())
+}
+
 /// HEAD에 있는 그 파일 내용. HEAD에 없는 새 파일이면 없음.
 pub fn head_text(root: &str, path: &str) -> Result<Option<String>, String> {
     text_at(root, "HEAD", path)
@@ -470,6 +494,38 @@ mod tests {
         assert!(copy_in(root, "nope", &[src("shot.png")], "ask").is_err());
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn moves_files_to_the_trash() {
+        let dir = temp_repo("trash");
+        let root = dir.to_str().unwrap();
+        // 맨 위·.git·저장소 밖·없는 파일은 거절하고 아무것도 안 옮긴다
+        for bad in [".", "", "lib/.", "lib//main.dart", ".git", ".git/config", "../x", "/etc/hosts", "nope.txt"] {
+            assert!(trash(root, &[bad.into()]).is_err(), "{bad}");
+        }
+        assert!(trash(root, &["new.txt".into(), "nope.txt".into()]).is_err());
+        assert!(dir.join("new.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 진짜 휴지통으로 옮긴다. 시험 파일(`ggl-trash-test-<번호>.txt`)이 사용자 휴지통에 남으니 따로 켠다
+    /// (`~/.Trash`는 Skein·터미널에 폴더 허락이 없으면 읽지도 지우지도 못한다):
+    /// `cargo test trashes_a_real_file -- --ignored`
+    #[test]
+    #[ignore]
+    fn trashes_a_real_file() {
+        let dir = temp_repo("trash-real");
+        let root = dir.to_str().unwrap();
+        let name = format!("ggl-trash-test-{}.txt", std::process::id());
+        std::fs::write(dir.join(&name), "x").unwrap();
+        let folder = format!("ggl-trash-test-{}-folder", std::process::id());
+        std::fs::create_dir_all(dir.join(&folder).join("sub")).unwrap();
+        std::fs::write(dir.join(&folder).join("sub/a.txt"), "a").unwrap();
+        trash(root, &[name.clone(), folder.clone()]).unwrap();
+        assert!(!dir.join(&name).exists());
+        assert!(!dir.join(&folder).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

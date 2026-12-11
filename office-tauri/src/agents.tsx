@@ -844,7 +844,7 @@ function MoreButton(props: RowsProps & { desk: Desk }) {
 }
 
 /** 메뉴를 `at` 아래에 열고 (화면 아래가 모자라면 위로), 바깥을 누르거나 Esc면 닫는다. `opener`는 다시 누르면 단추가 닫는 그 단추 */
-function useMenuBox(at: DOMRect, opener: string, onClose: () => void, deps: unknown[]) {
+export function useMenuBox(at: DOMRect, opener: string, onClose: () => void, deps: unknown[]) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<React.CSSProperties>({ visibility: "hidden" });
   useLayoutEffect(() => {
