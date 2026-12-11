@@ -640,7 +640,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
   return answers[cmd] as T;
 }
 
-// ── 사무실 지표 띠: 지난 한 시간을 흉내 낸 상태 기록과 Claude 사용량 ──
+// ── 사무실 지표 띠: 지난 한 시간을 흉내 낸 상태 기록과 Claude 주간 사용량 (이번 주 사흘째부터 봤다) ──
 {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -665,11 +665,9 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
         }
       }
     },
-    Array.from({ length: 12 }, (_, i) => ({
-      t: ms - (60 - i * 5) * 60_000,
-      five: 18 + i * 1.9 + (i > 8 ? (i - 8) * 0.8 : 0),
-      fiveReset: Date.parse(inDays(0.1)),
-      week: 16.5,
+    Array.from({ length: 19 }, (_, i) => ({
+      t: ms - (18 - i) * 2 * 3600_000,
+      week: Math.round(2 + i * 0.6 + (i > 13 ? (i - 13) * 0.8 : 0)),
       weekReset: Date.parse(inDays(5.3)),
     })),
     "me@example.com",

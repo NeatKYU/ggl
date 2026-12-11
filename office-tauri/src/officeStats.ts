@@ -102,9 +102,15 @@ export const compactAt = () => compact || DEFAULT_COMPACT;
 // ── Claude 사용량 ──
 
 /** 본 시각 · 5시간 % · 그 초기화 시각 · 주간 % · 그 초기화 시각 (모르면 null) */
-export type Use = { t: number; five: number | null; fiveReset: number | null; week: number | null; weekReset: number | null };
+/**
+ * Claude 주간 사용량 기록 하나 (확인 시각, %, 초기화 시각). 2026-12-11 「5시간 사용량이 어차피 안 나오는데 200달러짜리라
+ * 주간 사용량만」: 이 요금제는 ccsw의 five_hour가 비어 있어 주간만 적는다 (예전 기록의 five·fiveReset은 읽지 않는다)
+ */
+export type Use = { t: number; week: number | null; weekReset: number | null };
 const USE_KEY = "ggl.usageLog";
-const USE_KEEP_MS = 6 * 3600_000;
+/** 한 주 그래프를 그리게 8일 남긴다. 값이 그대로면 30분에 하나만 (5분마다 확인해도 기록이 늘지 않게) */
+const USE_KEEP_MS = 8 * 24 * 3600_000;
+const USE_EVERY_MS = 30 * 60_000;
 
 /** 계정(이메일)마다 본 값, 오래된 것이 먼저 */
 let uses: Record<string, Use[]> = {};
@@ -121,18 +127,24 @@ const resetAt = (l: Limit | undefined) => {
   return Number.isFinite(t) ? t : null;
 };
 
-/** ccsw에서 받은 계정 목록: 지금 계정의 5시간·주간 값을 적는다 (같은 확인 시각이면 건너뛴다) */
+/** ccsw에서 받은 계정 목록: 지금 계정의 주간 값을 적는다 (같은 확인 시각이면 건너뛴다) */
 export function noteUsage(list: Account[] | null) {
   const cur = list?.find((a) => a.current);
   const u = cur?.usage;
   if (!cur || !u || u.error || !u.fetched_at) return;
-  const five = u.limits.find((l) => l.name === "5시간");
   const week = u.limits.find((l) => l.name === "주간");
+  if (!week) return;
   const t = u.fetched_at * 1000;
   const mine = (uses[cur.email] ??= []);
   current = cur.email;
-  if (mine.length && mine[mine.length - 1].t >= t) return;
-  mine.push({ t, five: five?.percent ?? null, fiveReset: resetAt(five), week: week?.percent ?? null, weekReset: resetAt(week) });
+  const last = mine[mine.length - 1];
+  if (last && last.t >= t) return;
+  const use = { t, week: week.percent, weekReset: resetAt(week) };
+  // 값·초기화가 그대로고 30분이 안 지났으면 마지막 것만 늦춘다 (마지막 확인 시각은 남긴다)
+  const prev = mine[mine.length - 2];
+  if (last && prev && last.week === use.week && last.weekReset === use.weekReset && prev.week === use.week && prev.weekReset === use.weekReset && t - prev.t < USE_EVERY_MS)
+    mine[mine.length - 1] = use;
+  else mine.push(use);
   for (const k of Object.keys(uses)) {
     uses[k] = uses[k].filter((x) => x.t >= t - USE_KEEP_MS);
     if (!uses[k].length) delete uses[k];
@@ -147,7 +159,7 @@ export function noteUsage(list: Account[] | null) {
 /** 지금 계정의 사용량 기록 (오래된 것이 먼저) */
 export const usageLog = (): Use[] => (current ? uses[current] ?? [] : []);
 
-/** 미리보기(mock)만: 지난 한 시간을 흉내 낸 기록을 넣는다 */
+/** 미리보기(mock)만: 지난 한 시간을 흉내 낸 상태 기록과 며칠의 주간 사용량을 넣는다 */
 export function seedForPreview(from: number, fill: (mark: (id: string, s: Tone | null, t: number) => void) => void, use: Use[], who: string) {
   startedAt = from;
   fill(push);
