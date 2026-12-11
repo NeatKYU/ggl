@@ -17,6 +17,7 @@ import GitGraph from "./GitGraph";
 import { getSettings, launchArgs, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
 import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
+import { onDrop, overTerminal } from "./drops";
 import { agentName, commandWord, menuAgents, useCatalog } from "./agentKinds";
 import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
@@ -393,6 +394,9 @@ export default function App() {
     if (!t || query.has("view")) return;
     if (t.kind === "file") {
       if (t.file.rev) return;
+      // 프로젝트 밖 파일(끌어 놓은 바탕화면 사진, ⌘+클릭한 ~/Desktop 스크린숏)은 파일 목록에 없으니 패널을 그대로 둔다
+      // (2026-12-11 「사이드에 파일목록으로 바뀌는데 파일에 없으면 바뀌지않게」)
+      if (!allRoots.includes(t.file.root)) return;
       if (t.file.root !== root) setRoot(t.file.root);
       setView((v) => (v ? "files" : v));
     } else if (t.kind === "agent" || t.kind === "term") {
@@ -549,6 +553,35 @@ export default function App() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   });
+
+  // ── 끌어 놓은 파일 (drops.ts): 대화창 위가 아니면 새 탭으로 연다 (2026-12-11 「사진을 끌어오면 새로운 탭에서 사진이 열리게」).
+  // 저장소 안 파일은 그 저장소의 파일로, 밖이면 그 파일이 든 폴더를 root로 (`shown_files`). 대화창 위는 AgentTerminal이 대화에 붙인다
+  /** 대화창 밖에서 끄는 중인 파일들 (탭 줄에 새 탭이 생길 자리를 보여 준다) */
+  const [dropTab, setDropTab] = useState<string[] | null>(null);
+  const openDropped = async (paths: string[]) => {
+    const found: (FileRef | null)[] = await call<(FileRef | null)[]>("shown_files", { pane: "", cwd: null, paths, roots: allRoots }).catch(() => []);
+    const files = found.filter((f): f is FileRef => !!f);
+    // 탭마다 편집기가 열기 요청을 받게 한 번에 하나씩 (한꺼번에 바꾸면 React가 마지막 요청만 남긴다)
+    for (const f of files) {
+      openFile({ root: f.root, path: f.path });
+      await new Promise((r) => window.setTimeout(r, 30));
+    }
+    if (files.length < paths.length) say(files.length ? "폴더는 빼고 열었어요" : "폴더는 탭으로 열 수 없어요");
+  };
+  const openDroppedNow = useRef(openDropped);
+  openDroppedNow.current = openDropped;
+  useEffect(
+    () =>
+      onDrop((d) => {
+        if (d.type === "leave") return setDropTab(null);
+        const here = !overTerminal(d.x, d.y);
+        // over 알림은 같은 경로 배열을 다시 주므로 끄는 동안 다시 그리지 않는다
+        if (d.type !== "drop") return setDropTab(here ? d.paths : null);
+        setDropTab(null);
+        if (here && d.paths.length) void openDroppedNow.current(d.paths);
+      }),
+    [],
+  );
 
   // ── 퇴근 · 깨우기 ──
   const sleep = async (panes: string[]) => {
@@ -781,7 +814,7 @@ export default function App() {
                 <GitIcon size={13} />
               );
             const preview = t.kind === "agent" && t.preview;
-            return (
+            return [
               <div key={t.key} className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}`} role="tab" aria-selected={on}>
                 <button
                   type="button"
@@ -807,9 +840,12 @@ export default function App() {
                 >
                   {f?.dirty ? <i className="dirty-dot" /> : <Close size={12} />}
                 </button>
-              </div>
-            );
+              </div>,
+              on && dropTab && <DropGhost key="drop-ghost" paths={dropTab} />,
+            ];
           })}
+          {/* 고른 탭이 없으면(사무실) 새 탭은 맨 끝에 붙는다 */}
+          {dropTab && !tabs.some((t) => t.key === active) && <DropGhost paths={dropTab} />}
           <button
             type="button"
             className={`tab-add${addMenu && !addFolder ? " open" : ""}`}
@@ -1066,6 +1102,33 @@ function AddMenu(props: {
       <button type="button" role="menuitem" className="menu-more" onClick={props.onMore}>
         에이전트 고르기·더하기…
       </button>
+    </div>
+  );
+}
+
+/** 끄는 동안 탭 줄에 뜨는 유령 탭: 놓으면 새 탭이 이 자리(지금 탭 바로 뒤, `addTab`)에 생긴다.
+ *  2026-12-11 「놓으면 새 탭을 열어요 위치가 제일 상단 탭에」 (처음엔 화면 위쪽 가운데에 떠 있는 안내였다) */
+function DropGhost({ paths }: { paths: string[] }) {
+  const first = paths[0] ?? "";
+  const name = first.slice(first.lastIndexOf("/") + 1);
+  return (
+    <div
+      className="tab ghost"
+      aria-hidden="true"
+      ref={(el) => {
+        // 탭이 많아 넘치면 보이게 탭 줄만 민다 (scrollIntoView는 바깥 화면까지 민다)
+        const bar = el?.parentElement;
+        if (!el || !bar) return;
+        if (el.offsetLeft + el.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = el.offsetLeft + el.offsetWidth - bar.clientWidth;
+        else if (el.offsetLeft < bar.scrollLeft) bar.scrollLeft = el.offsetLeft;
+      }}
+    >
+      <span className="tab-name">
+        <FileTypeIcon path={first} size={15} />
+        {name}
+        {paths.length > 1 && <em>외 {paths.length - 1}개</em>}
+      </span>
+      <span className="tab-ghost-note">놓으면 새 탭에서 열어요</span>
     </div>
   );
 }

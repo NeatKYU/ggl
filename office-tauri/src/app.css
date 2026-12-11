@@ -403,6 +403,13 @@ svg { flex: 0 0 auto; }
 .tab.preview .tab-name { font-style: italic; font-weight: 500; }
 .tab.git .tab-name svg { color: var(--report); }
 .tab.file .tab-name svg { color: var(--muted); }
+/* 끄는 동안 새 탭이 생길 자리 (App.tsx의 DropGhost) */
+.tab.ghost, .tab.ghost:hover {
+  max-width: 340px; padding-right: 11px; gap: 8px; background: var(--brand-soft); color: var(--brand-ink);
+  box-shadow: inset 0 0 0 1.5px var(--brand); outline: 1.5px dashed var(--surface); outline-offset: -1.5px; pointer-events: none;
+}
+.tab.ghost .tab-name em { font-style: normal; font-weight: 500; opacity: 0.75; }
+.tab-ghost-note { flex: 0 0 auto; font-size: 11.5px; font-weight: 500; opacity: 0.8; white-space: nowrap; }
 .tab-x { display: grid; place-items: center; width: 22px; height: 22px; margin-left: 4px; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 0.55; cursor: pointer; }
 .tab-x:hover { background: var(--tab-press); opacity: 1; }
 .tab-x.dirty { opacity: 1; }

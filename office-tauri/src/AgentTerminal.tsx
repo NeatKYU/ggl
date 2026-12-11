@@ -11,6 +11,7 @@ import "@xterm/xterm/css/xterm.css";
 import { isKeep, Loading } from "./agents";
 import { call, listenTo } from "./bridge";
 import { getSettings, useSettings } from "./settings";
+import { onDrop } from "./drops";
 import { linkClicks, type ResolvePaths } from "./termLinks";
 import type { FileRef } from "./types";
 
@@ -424,24 +425,20 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
       t.focus();
     };
     live.paste = paste;
-    // Tauri가 창에 떨어진 파일을 먼저 받아서, HTML drop 대신 경로가 담긴 알림으로 준다.
-    // 대화창이 열려 있으면 창 어디에 놓아도 대화에 붙인다 (예전에는 위치를 대화창 칸과 비교했는데, 가운데쯤에서만 됐다).
-    let stopDrop: (() => void) | undefined;
-    let alive = true;
-    if ("__TAURI_INTERNALS__" in window) {
-      import("@tauri-apps/api/webview").then(async ({ getCurrentWebview }) => {
-        const off = await getCurrentWebview().onDragDropEvent(({ payload: p }) => {
-          if (p.type === "enter" || p.type === "over") setDropping(true);
-          else if (p.type === "leave") setDropping(false);
-          else if (p.type === "drop") {
-            setDropping(false);
-            paste(p.paths);
-          }
-        });
-        if (alive) stopDrop = off;
-        else off();
-      });
-    }
+    // 끌어다 놓은 파일 (drops.ts): 이 대화창 위에 놓은 것만 대화에 붙인다. 그 밖에 놓으면 App이 새 탭으로 연다
+    // (2026-12-11 「사진을 끌어오면 새로운 탭에서 사진이 열리게」, 그 전에는 대화창이 열려 있으면 창 어디에 놓아도 붙였다)
+    const mine = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y);
+      return !!el && !!box.current?.contains(el);
+    };
+    const stopDrop = onDrop((d) => {
+      if (d.type === "leave") return setDropping(false);
+      const here = mine(d.x, d.y);
+      if (d.type === "drop") {
+        setDropping(false);
+        if (here) paste(d.paths);
+      } else setDropping(here);
+    });
     const size = t.onResize(({ rows, cols }) => {
       const a = attach.current;
       if (a?.opened) call("term_resize", { id: a.id, rows, cols }).catch(() => {});
@@ -468,8 +465,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
     textarea?.addEventListener("focus", onFocus);
     textarea?.addEventListener("blur", onBlur);
     return () => {
-      alive = false;
-      stopDrop?.();
+      stopDrop();
       stopWheel();
       stopQueries();
       if (live.paste === paste) live.paste = undefined;

@@ -162,8 +162,10 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     await sleep(3000);
     const file = q?.get("file");
     if (!file) return write("  file 값이 없어요");
-    // 대화창 밖, 창 왼쪽 위 구석에 떨어뜨린다 (어디에 놓아도 붙어야 한다)
-    const position = { x: 12, y: 12 };
+    // 대화창 가운데에 떨어뜨린다 (2026-12-11부터 대화창 밖에 놓으면 새 탭으로 연다. 자리는 CSS px 그대로, drops.ts)
+    const box = document.querySelector(".agt-screen")?.getBoundingClientRect();
+    if (!box) return write("  대화창 화면이 없어요");
+    const position = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
     let how = "Tauri 알림";
     try {
       const { getCurrentWebview } = await import("@tauri-apps/api/webview");

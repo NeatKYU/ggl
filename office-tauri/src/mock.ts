@@ -609,6 +609,8 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
         ? ((args?.paths as string[] | undefined) ?? []).map((p) => {
             const rel = p.replace(/^\.\//, "");
             if (p === "~/Desktop/스크린샷 2026-12-10 오후 5.29.43.png") return { root: `${HOME}/Desktop`, path: p.slice(10) };
+            // 끌어 놓은 파일 (절대 경로): 확장자가 있으면 파일, 없으면 폴더
+            if (p.startsWith("/")) return /\.[a-z]+$/i.test(p) ? { root: p.slice(0, p.lastIndexOf("/")), path: p.slice(p.lastIndexOf("/") + 1) } : null;
             return FILES.includes(rel) ? { root: `${HOME}/dev/Sun-Onboarding`, path: rel } : null;
           })
         : null,
