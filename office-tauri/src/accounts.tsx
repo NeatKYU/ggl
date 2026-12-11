@@ -1,12 +1,29 @@
 // 상태 줄의 Claude 계정 (ccsw, herdr의 claude-account 플러그인 대신). 지금 계정과 주간 사용량을 보이고,
 // 누르면 계정 창: 계정마다 사용량 막대와 바꾸기. 창을 열면 뒤에서 사용량을 새로 확인한다 (ccsw usage, 30초 안에 본 계정은 건너뛴다).
 // 바꾸면 떠 있는 Claude는 끄지 않고 다음 요청부터 새 계정을 쓴다 (ccsw use).
-// 상태 줄의 사용량은 오른쪽 새로고침 단추로도 새로 본다 (창을 열지 않고).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// 상태 줄의 사용량은 오른쪽 새로고침 단추로도 새로 본다 (창을 열지 않고). 사무실 아래 지표 띠가 보이는 동안은 5분마다 (`checkUsage`).
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useShowBusy } from "./agents";
 import { call } from "./bridge";
 import { Refresh, Spinner } from "./icons";
+import { noteUsage } from "./officeStats";
 import type { Account, Limit } from "./types";
+
+/** 계정 목록 (null = 아직 모름 또는 ccsw가 없다). 상태 줄과 사무실 지표 띠가 같이 본다, 받을 때마다 사용량 기록에 적는다 */
+let accounts: Account[] | null = null;
+const listeners = new Set<() => void>();
+function setAccounts(list: Account[] | null) {
+  accounts = list;
+  noteUsage(list);
+  listeners.forEach((f) => f());
+}
+const useAccounts = () =>
+  useSyncExternalStore(
+    (f) => (listeners.add(f), () => void listeners.delete(f)),
+    () => accounts,
+  );
+/** 사용량을 새로 본다 (`ccsw usage --quiet`, 네트워크라 몇 초) */
+export const checkUsage = () => call<Account[]>("account_usage").then(setAccounts);
 
 /** 리셋까지 남은 시간 ("5일 7시간", "3시간 12분", "40분"). 지났거나 모르면 빈 글 */
 function untilReset(iso: string | null, now: number): string {
@@ -39,7 +56,7 @@ const PROBLEM: Record<string, string> = {
 
 export function AccountButton({ say }: { say: (text: string) => void }) {
   /** null = ccsw가 없다 (단추를 띄우지 않는다) */
-  const [list, setList] = useState<Account[] | null>(null);
+  const list = useAccounts();
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [switching, setSwitching] = useState<number | null>(null);
@@ -48,7 +65,7 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<React.CSSProperties>({ visibility: "hidden" });
 
-  const load = () => call<Account[] | null>("accounts").then(setList).catch(() => {});
+  const load = () => call<Account[] | null>("accounts").then(setAccounts).catch(() => {});
   // 켤 때, 창이 앞으로 올 때 (다른 곳에서 /login 했을 수 있다)
   useEffect(() => {
     load();
@@ -60,8 +77,7 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
     setOpen(true);
     setError(null);
     setChecking(true);
-    call<Account[]>("account_usage")
-      .then(setList)
+    checkUsage()
       .catch((e) => setError(String(e)))
       .finally(() => setChecking(false));
   };
@@ -72,8 +88,7 @@ export function AccountButton({ say }: { say: (text: string) => void }) {
     if (checking) return;
     setError(null);
     setChecking(true);
-    call<Account[]>("account_usage")
-      .then(setList)
+    checkUsage()
       .catch((e) => say(`사용량을 확인하지 못했어요: ${e}`))
       .finally(() => setChecking(false));
   };

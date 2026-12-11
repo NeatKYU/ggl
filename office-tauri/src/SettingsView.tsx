@@ -385,7 +385,7 @@ export default function SettingsView(props: Props) {
           words: "이동 빠르기 슬라이더",
           node: <Slider label="걷는 속도" value={s.walk} min={WALK.min} max={WALK.max} ends={["느리게", "빠르게"]} unit="걸음" onChange={set("walk")} />,
         },
-        { key: "log", title: "최근 일 보이기", desc: "평면도 아래 네 줄", node: <Toggle on={s.officeLog} onChange={set("officeLog")} label="최근 일 보이기" /> },
+        { key: "log", title: "지표 띠 보이기", desc: "빌딩 아래 한 시간 흐름 · 직원별 숫자", node: <Toggle on={s.officeLog} onChange={set("officeLog")} label="지표 띠 보이기" /> },
       ],
     },
     {

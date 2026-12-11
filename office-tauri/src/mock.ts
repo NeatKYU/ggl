@@ -1,6 +1,8 @@
 // 브라우저 미리보기(`npm run dev`)용 가짜 에이전트와 저장소. 화면을 손볼 때 키퍼 없이 볼 수 있게.
 // 주소 뒤에 `?pick=<에이전트 id>&git=1&theme=dark`를 붙여 연다 (자세한 것은 App.tsx).
 import { mockEmit } from "./bridge";
+import { seedForPreview } from "./officeStats";
+import type { Tone } from "./officeStats";
 import type { Activity, CommitInfo, Desk, GitBar, GitItem, GitMenu, GitOp, Graph, GraphRow, Office, Project, ToolUse } from "./types";
 
 const HOME = "/Users/sun";
@@ -103,6 +105,16 @@ function tool(name: string, group: ToolUse["group"], target: string, secondsAgo:
   return { name, group, target, time: ms - secondsAgo * 1000, done, failed: false };
 }
 
+/** 지난 1시간 돌린 명령 n개 (fails개 실패, 가장 오래 걸린 것 하나) */
+function ran(n: number, fails: number, longest: string, tookSec: number) {
+  return Array.from({ length: n }, (_, i) => ({
+    time: ms - (55 - i * 4) * 60_000,
+    took: i === 2 ? tookSec * 1000 : (8 + ((i * 7) % 30)) * 1000,
+    failed: i % 5 === 1 && i / 5 < fails,
+    target: i === 2 ? longest : ["git status", "npm test", "cargo test", "ls"][i % 4],
+  }));
+}
+
 const ACTIVITY: Record<string, Activity> = {
   "w1:p1": {
     found: true,
@@ -123,11 +135,13 @@ const ACTIVITY: Record<string, Activity> = {
     ],
     helpers: [
       { id: "agent-a1", title: "에이전트 그래프 화면 만들기", status: "working", last: tool("Edit", "write", "src/AgentGraph.tsx", 3, false), time: ms - 3000 },
-      { id: "agent-a2", title: "깃 그래프 레인 옮기기", status: "working", last: tool("Read", "read", "src/graph.rs", 6), time: ms - 6000 },
+      { id: "agent-a2", title: "깃 그래프 레인 옮기기", status: "working", last: tool("Bash", "shell", "Run graph lane tests", 25, false), time: ms - 6000 },
       { id: "agent-a3", title: "아이콘 정리", status: "quiet", last: tool("Read", "read", "src/icons.tsx", 400), time: ms - 400_000 },
       { id: "agent-a0", title: "사무실 도트 지우기", status: "done", last: tool("Bash", "shell", "git rm desks.tsx", 900), time: ms - 900_000 },
     ],
     background: [{ id: "bvite01", kind: "shell", label: "vite 개발 서버", time: ms - 25 * 60_000 }],
+    context: { tokens: 231_000, compact_at: 368_000 },
+    ran: ran(13, 1, "cargo build --release", 250),
   },
   "w3:pP": {
     found: true,
@@ -140,6 +154,8 @@ const ACTIVITY: Record<string, Activity> = {
     ],
     helpers: [],
     background: [],
+    context: { tokens: 322_000, compact_at: 0 },
+    ran: ran(7, 2, "npm run migrate -- --env dev", 40),
   },
   "w4:p1": {
     found: true,
@@ -151,6 +167,8 @@ const ACTIVITY: Record<string, Activity> = {
     tools: [tool("Bash", "shell", "flutter test", 200), tool("Edit", "write", "lib/payment/toss.dart", 400)],
     helpers: [],
     background: [{ id: "bwatch1", kind: "watch", label: "개발계 배포 CI 결과", time: ms - 4 * 60_000 }],
+    context: { tokens: 120_000, compact_at: 0 },
+    ran: ran(9, 0, "flutter test", 95),
   },
   // 쉬는 에이전트도 뒤에 돌려 둔 일(하청)이 있다
   "w2:p6": {
@@ -620,4 +638,40 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
   };
   if (!(cmd in answers)) throw new Error(`가짜 데이터에 없는 명령: ${cmd}`);
   return answers[cmd] as T;
+}
+
+// ── 사무실 지표 띠: 지난 한 시간을 흉내 낸 상태 기록과 Claude 사용량 ──
+{
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const ids = [
+    ...OFFICE.rooms.flatMap((r) => [r.lead.id, ...r.desks.map((d) => d.id)]),
+    ...OFFICE.shared.map((d) => d.id),
+  ];
+  const from = ms - 62 * 60_000;
+  seedForPreview(
+    from,
+    (mark) => {
+      for (const id of ids) {
+        let s: Tone = rnd() < 0.6 ? "work" : "idle";
+        for (let t = from; t < ms - 60_000; ) {
+          mark(id, s, t);
+          const x = rnd();
+          if (s === "work") s = x < 0.3 ? "ask" : x < 0.5 ? "done" : "work";
+          else if (s === "ask") s = "work";
+          else if (s === "done") s = "idle";
+          else s = x < 0.5 ? "work" : "idle";
+          t += (s === "ask" ? 1 + rnd() * 2 : 3 + rnd() * 10) * 60_000;
+        }
+      }
+    },
+    Array.from({ length: 12 }, (_, i) => ({
+      t: ms - (60 - i * 5) * 60_000,
+      five: 18 + i * 1.9 + (i > 8 ? (i - 8) * 0.8 : 0),
+      fiveReset: Date.parse(inDays(0.1)),
+      week: 16.5,
+      weekReset: Date.parse(inDays(5.3)),
+    })),
+    "me@example.com",
+  );
 }

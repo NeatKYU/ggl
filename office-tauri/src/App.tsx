@@ -5,6 +5,7 @@ import AgentTab from "./AgentTab";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
 import OfficeFloor from "./OfficeFloor";
+import { noteAgents } from "./officeStats";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
 import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, useShowBusy } from "./agents";
@@ -202,6 +203,10 @@ export default function App() {
   const roots_ = useRef(new Map<string, string | null>());
 
   const agents = office ? agentsOf(office) : [];
+  // 사무실 지표 띠의 한 시간 흐름: 목록이 올 때마다 바뀐 상태만 적는다 (사무실이 안 보여도)
+  useEffect(() => {
+    if (office) noteAgents(agentsOf(office));
+  }, [office]);
   // 에이전트 탭 제목을 지금 이름으로 (+로 막 띄운 에이전트는 목록에 오기 전이라 창 번호로 열린다)
   useEffect(() => {
     setTabs((ts) => {
@@ -924,6 +929,7 @@ export default function App() {
                 focusTerm();
               }}
               selected={selected}
+              ramMb={office?.ram_mb ?? 0}
             />
           )}
           {toast && <div className="toast">{toast}</div>}

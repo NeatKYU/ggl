@@ -1,16 +1,24 @@
-// 사무실 탭 (⌃⇧A): 에이전트를 회사 직원처럼 보여 주는 텍스트 아트 평면도 (그림은 officeArt.ts).
-// 프로젝트 = 부서 방, 도우미를 부른 에이전트 = 팀장, 도우미 = 팀원 (입구로 들어와 빈 책상에 앉고, 끝나면 팀장에게 보고하고 나간다).
+// 사무실 (고른 탭이 없을 때의 바탕, ⌃⇧A): 에이전트를 회사 직원처럼 보여 주는 텍스트 아트 빌딩 단면 (그림은 officeArt.ts).
+// 프로젝트 = 팀 층, 팀원(하위 에이전트)을 부른 에이전트 = 팀장. 팀원은 입구로 들어와 빈 책상에 앉고, 끝나면 팀장에게 보고하고 나간다.
 // 하청(⚙) = 에이전트가 뒤에 돌려 둔 명령·Monitor: 앉아 있다가 그 일이 끝나면 맡긴 에이전트에게 보고하고 나간다
 // (앉아 있는 동안은 움직이지 않아서 다시 그리지 않는다).
-// 자리 (`seatRows`): 방 한 줄에 넷. 도우미·하청은 맡긴 에이전트 바로 오른쪽부터 이어 앉고 같은 줄이면 점선으로 잇는다.
-// 마우스를 올리거나 탭을 고르면 그 무리(에이전트 + 도우미·하청)를 같이 칠한다.
-// 직원은 실제 상태와 지금 쓰는 도구를 따라 걷는다: 웹 = 자료실, 명령 = 서버실, 허락 기다림 = 대표실 앞 줄(!),
-// 끝남 = 결재함에 보고서(≡)를 넣고 대표실에서 기다림, 쉼 = 휴게실. 누르면 그 에이전트 탭, 두 번 누르면 고정해서 연다.
-// 걷거나 일하는 직원이 있을 때만 장면을 다시 그리고(일할 때 초당 6번, 걸을 때 14번), 모두 쉬면 타이머도 없다. 움직임을 끄면 걷지 않고 바로 옮긴다.
+// 책상 배치 (`seatRows`): 층 한 줄에 여섯. 팀원·하청은 맡긴 에이전트 바로 오른쪽부터 이어 앉고 같은 줄이면 점선으로 잇는다.
+// 마우스를 올리거나 탭을 고르면 그 무리(에이전트 + 팀원·하청)를 같이 칠한다.
+// 직원은 실제 상태와 지금 쓰는 도구를 따라 승강기로 층을 오간다: 웹 = 자료실, 명령 = 서버실 콘솔(번호 · 명령 · 돈 시간, 비운 책상엔 `>_`),
+// 허락 기다림 = 대표실 앞 줄(!), 안 읽음 = 보고함에 보고서(≡)를 넣고 대표실에서 기다림, 쉼 = 휴게실. 누르면 그 에이전트 탭, 두 번 누르면 고정해서 연다.
+// 오른쪽 팀별 안내판 = 팀마다 직원의 번호 · 이름 · 하는 일, 아래 지표 띠 = 한 시간 흐름과 직원별 숫자 (officeStrip.ts).
+// 걷거나 일하는 직원이 있을 때만 장면을 다시 그리고(일할 때 초당 6번, 걸을 때 14번), 모두 쉬면 지표 띠의 시각만 1분에 한 번. 움직임을 끄면 걷지 않고 바로 옮긴다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { checkUsage } from "./accounts";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
-import { CW, LH, PER_ROW, buildFloor, cell, cellsOf, fit, floorRows, measure, overflow, paint, paintFloor, paintWords, palette, route, text, textMid } from "./officeArt";
+import {
+  CW, LH, MIN_COLS, PER_ROW, buildFloor, cell, cellsOf, fit, floorRows, line, measure, overflow, paint, paintFloor, paintWords, palette, route, text,
+  textMid,
+} from "./officeArt";
 import type { Cell, Desk as Seat, Floor, Pal, Place, Plate, Spot } from "./officeArt";
+import { compactAt, noteCompact, toneOf as tone, usageLog } from "./officeStats";
+import { drawStrip } from "./officeStrip";
+import type { StripData } from "./officeStrip";
 import { getSettings, useSettings, WALK } from "./settings";
 import { autoTeam, renameTeam, teamNames, useTeams } from "./teams";
 import { onFrame, reducedMotion } from "./ticker";
@@ -28,30 +36,38 @@ const OK_SECONDS = 0.8;
 /** Claude Code의 로딩 글자처럼 돈다 */
 const SPIN = ["✢", "✶", "✻", "✽", "✻", "✶"];
 const SCREEN = ["▓▒", "▒▓", "▓▓", "▒░", "░▓", "▓░"];
+/** 서버실 콘솔에서 도는 명령 (터미널 도는 표시처럼) */
+const BRAILLE = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+/** 끝난 명령을 콘솔에 남겨 두는 시간 (✓·✗와 걸린 시간) */
+const AFTER_MS = 5000;
 /** 하청 (뒤에서 도는 명령·Monitor) */
 const SUB = "⚙";
-const DONE_SUB = "하청 일이 끝났어요 · 보고하고 나가요";
+/** 넓은 화면에서 안내판을 이만큼까지 넓힌다 (칸) */
+const MAX_COLS = 176;
+/** 지표 띠의 Claude 사용량을 새로 보는 간격 (보이는 동안만) */
+const USAGE_EVERY = 5 * 60_000;
 
 type Goal = "desk" | Place | "lead" | "exit";
-type Tone = "work" | "ask" | "done" | "idle";
+/** 지금 돌리는 명령: 설명(없으면 명령 첫 줄) · 시작한 시각 (밀리초, 그 도구를 찾는 열쇠도 된다) */
+type Cmd = { text: string; since: number };
 
 type Actor = {
   id: string;
-  /** 팀장 id (도우미면) 또는 자기 id: 누르면 이 탭을 연다 */
+  /** 팀장 id (팀원이면) 또는 자기 id: 누르면 이 탭을 연다 */
   lead: string;
   kind: Kind;
   name: string;
-  /** 사무실에 그리는 번호표: 팀장·혼자 일하는 에이전트는 `3`, 도우미·하청은 팀장 번호를 붙여 `3-1` (제목은 마우스를 올리면) */
+  /** 사무실에 그리는 번호표: 팀장·혼자 일하는 에이전트는 `3`, 팀원·하청은 팀장 번호를 붙여 `3-1` (제목은 마우스를 올리면) */
   no: string;
   /** 번호표의 내 몫 (`3-1`이면 1). 있는 동안 그대로 둔다 */
   n: number;
   status: Status;
   helper: boolean;
-  /** 하청: 에이전트가 뒤에 돌려 둔 일 (helper도 참이라 도우미처럼 앉고 나간다) */
+  /** 하청: 에이전트가 뒤에 돌려 둔 일 (helper도 참이라 팀원처럼 앉고 나간다) */
   sub: boolean;
   /** 하청: 그 일을 시작한 시각 (밀리초) */
   since: number;
-  /** 도우미를 데리고 있다 */
+  /** 팀원을 데리고 있다 */
   team: boolean;
   dept: number;
   project: string;
@@ -67,19 +83,19 @@ type Actor = {
   /** 보고서를 들고 간다 */
   carry: boolean;
   leaving: boolean;
-  /** 끝남을 보고했다 (다시 일할 때까지 결재함에 또 가지 않는다) */
+  /** 안 읽음을 보고했다 (다시 일할 때까지 보고함에 또 가지 않는다) */
   reported: boolean;
   /** 허락받은 뒤 ✓를 보여 줄 남은 걸음 */
   ok: number;
   seed: number;
+  /** 지금 돌리는 명령 (서버실 콘솔에 띄운다) */
+  cmd: Cmd | null;
 };
-type Info = Pick<Actor, "lead" | "kind" | "name" | "no" | "n" | "status" | "helper" | "sub" | "since" | "team" | "dept" | "project" | "act"> & {
+type Info = Pick<Actor, "lead" | "kind" | "name" | "no" | "n" | "status" | "helper" | "sub" | "since" | "team" | "dept" | "project" | "act" | "cmd"> & {
   want: Goal | "done";
+  /** 그 에이전트의 최근 도구 (끝난 명령이 실패했는지 본다) */
+  tools?: ToolUse[];
 };
-/** 색: 상태, 하청은 화면 색 */
-type LogLine = { at: string; glyph: string; tone: Tone | "screen"; name: string; text: string };
-
-const tone = (s: Status): Tone => (s === "working" || s === "quiet" ? "work" : s === "blocked" ? "ask" : s === "done" ? "done" : "idle");
 const glyph = (a: Pick<Actor, "kind" | "status" | "seed" | "sub">, k: number) => {
   if (a.sub) return SUB;
   if (a.kind === "codex") return a.status === "working" && k % 2 ? "◇" : "◆";
@@ -91,9 +107,12 @@ const ran = (since: number) => {
   return m < 1 ? "방금 시작" : m < 60 ? `${m}분째` : `${Math.floor(m / 60)}시간째`;
 };
 const placeOf = (t: ToolUse | null): Goal => (t?.group === "web" ? "lib" : t?.group === "shell" ? "srv" : "desk");
-const hhmm = () => {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const cmdOf = (t: ToolUse | null): Cmd | null => (t?.group === "shell" ? { text: t.target || "명령", since: t.time } : null);
+/** 돈 시간: 0:42, 1:05:09 */
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const mm = `${Math.floor(s / 60) % 60}`;
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mm.padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${mm}:${String(s % 60).padStart(2, "0")}`;
 };
 
 function wantOf(s: Status, t: ToolUse | null): Goal | "done" {
@@ -113,10 +132,10 @@ function actText(s: Status, t: ToolUse | null, act: Activity | undefined): strin
 const subIds = (acts: Record<string, Activity>, ag: Agent) => (acts[ag.lead.id]?.background ?? []).map((b) => `${ag.lead.id}#${b.id}`);
 
 /**
- * 부서 방 자리: 줄마다 PER_ROW칸의 직원 id (k번째 줄 = 그 방 책상 PER_ROW·k부터). `list`는 그 부서 에이전트를 목록 순서로.
- * 에이전트와 그 도우미·하청은 한 무리로 붙여 앉힌다: 에이전트 바로 오른쪽부터 데려온 사람 (누구의 하청인지 자리로 보이게).
+ * 팀 층 자리: 줄마다 PER_ROW칸의 직원 id (k번째 줄 = 그 층 책상 PER_ROW·k부터). `list`는 그 팀 에이전트를 목록 순서로.
+ * 에이전트와 그 팀원·하청은 한 무리로 붙여 앉힌다: 에이전트 바로 오른쪽부터 데려온 사람 (누구의 하청인지 자리로 보이게).
  * 무리가 지금 채우는 줄의 남은 자리에 다 들어가면 거기에, 아니면 새 줄 왼쪽부터 (한 줄보다 크면 다음 줄로 이어서).
- * 혼자 일하는 에이전트는 한 줄에 넷씩 채운다.
+ * 혼자 일하는 에이전트는 한 줄에 PER_ROW씩 채운다.
  */
 export function seatRows(list: Agent[], acts: Record<string, Activity>): (string | null)[][] {
   const rows: (string | null)[][] = [];
@@ -170,9 +189,10 @@ class Crew {
   private seq = 0;
   /** 이번에 앉힐 책상 (`seatRows`대로) */
   private plan = new Map<string, Seat | null>();
+  /** 안내판·지표 띠 차례: 팀(층) 차례, 그 안에서 목록 차례로 에이전트 · 팀원 · 하청 */
+  order: string[] = [];
   constructor(
     public floor: Floor,
-    public log: LogLine[],
     public instant: boolean,
   ) {}
 
@@ -190,9 +210,10 @@ class Crew {
       );
     }
     this.reseat(plan);
+    this.order = list.flatMap((ag) => [ag.lead.id, ...ag.helpers.map((h) => h.id), ...subIds(acts, ag)]);
     const prev = (id: string) => (this.actors.get(id) ?? before?.get(id))?.n;
     const leadNo = numbers(list.map((ag) => ag.lead.id), prev);
-    // 도우미·하청은 팀장마다 따로 1, 2… (하청 id = `<팀장>#<작업 번호>`)
+    // 팀원·하청은 팀장마다 따로 1, 2… (하청 id = `<팀장>#<작업 번호>`)
     const crewNo = new Map<string, string>();
     for (const ag of list) {
       const ids = [...ag.helpers.map((h) => h.id), ...(acts[ag.lead.id]?.background ?? []).map((b) => `${ag.lead.id}#${b.id}`)];
@@ -207,6 +228,7 @@ class Crew {
       const info: Info = {
         lead: d.id, kind: d.kind, name: d.title, no, n: mine(no), status: d.status, helper: false, sub: false, since: 0, team: ag.helpers.length > 0,
         dept: deptOf.get(d.project) ?? 0, project: d.project, act: actText(d.status, t, act), want: wantOf(d.status, t),
+        cmd: d.status === "blocked" ? null : cmdOf(t), tools: act?.tools,
       };
       this.upsert(d.id, info, before?.get(d.id), mount);
       seen.add(d.id);
@@ -222,6 +244,7 @@ class Crew {
           lead: ag.lead.id, kind: ag.lead.kind, name: h.title, no, n: mine(no), status: h.status, helper: true, sub: false, since: 0, team: false,
           dept: deptOf.get(ag.lead.project) ?? 0, project: ag.lead.project,
           act: t ? toolText(t) : ha?.last ? toolText(ha.last) : STATUS_TEXT[h.status], want: working ? placeOf(t) : "desk",
+          cmd: cmdOf(t), tools: ha?.last ? [ha.last] : undefined,
         };
         this.upsert(h.id, info, before?.get(h.id), mount);
         seen.add(h.id);
@@ -233,9 +256,9 @@ class Crew {
         const id = `${ag.lead.id}#${b.id}`;
         const no = crewNo.get(id) ?? "";
         const info: Info = {
-          lead: ag.lead.id, kind: ag.lead.kind, name: b.label || (b.kind === "watch" ? "지켜보기" : "명령"), no, n: mine(no), status: "idle",
+          lead: ag.lead.id, kind: ag.lead.kind, name: b.label || (b.kind === "watch" ? "모니터" : "명령"), no, n: mine(no), status: "idle",
           helper: true, sub: true, since: b.time, team: false, dept: deptOf.get(ag.lead.project) ?? 0, project: ag.lead.project,
-          act: b.kind === "watch" ? "지켜보는 중 (Monitor)" : "뒤에서 명령을 돌리는 중", want: "desk",
+          act: b.kind === "watch" ? "지켜보는 중 (Monitor)" : "뒤에서 명령을 돌리는 중", want: "desk", cmd: null,
         };
         this.upsert(id, info, before?.get(id), mount);
         seen.add(id);
@@ -245,9 +268,8 @@ class Crew {
     if (this.instant) for (const a of [...this.actors.values()]) this.settle(a);
   }
 
-  /** 바닥을 다시 깔 때 목록에서 빠진 직원: 자기 부서 방(도우미면 팀장 옆)에서 입구로 걸어 나간다 */
+  /** 바닥을 다시 깔 때 목록에서 빠진 직원: 자기 부서 방(팀원이면 팀장 옆)에서 입구로 걸어 나간다 */
   adopt(old: Actor) {
-    if (!old.leaving) this.say(old, old.sub ? DONE_SUB : old.helper ? "팀장에게 보고하고 나가요" : "퇴근했어요", old.sub ? "done" : old.status);
     const dept = this.floor.depts.indexOf(old.project);
     const lead = old.helper ? this.actors.get(old.lead) : undefined;
     const desk = this.floor.desks.find((d) => d.dept === dept && !d.owner);
@@ -276,7 +298,9 @@ class Crew {
   /** 다시 그릴 것이 있다: 걷거나, 일하거나(화면·로딩 글자), 허락을 기다리거나(!) */
   animating(): boolean {
     for (const a of this.actors.values()) if (a.path.length || a.ok > 0 || a.status === "working" || a.status === "blocked") return true;
-    return false;
+    // 콘솔에 남긴 끝난 명령이 사라질 때까지
+    const now = Date.now();
+    return this.floor.spots.srv.some((s) => s.after && s.after.until > now);
   }
 
   /** 그 칸에 있는 직원 (책상·이름표·알림판 줄도) */
@@ -287,10 +311,14 @@ class Crew {
       if (!best || Math.abs(a.pos.c - c) < Math.abs(best.pos.c - c)) best = a;
     }
     if (best) return best;
-    // 작업대 칸(모니터부터 이름표까지, 칠하는 사각형과 같은 범위) 안 어디든
+    // 서버실 콘솔 줄: 그 콘솔에 앉은(앉으러 가는) 직원
+    for (const s of this.floor.spots.srv) {
+      if (s.con && s.by && r === s.con.r && c >= s.con.c0 && c <= s.con.c1) return this.actors.get(s.by) ?? null;
+    }
+    // 작업대 칸(번호표부터 앉는 줄까지, 칠하는 사각형과 같은 범위) 안 어디든
     for (const d of this.floor.desks) {
       if (!d.owner) continue;
-      if (r >= d.r && r <= d.nameRow && c >= d.nameCol && c < d.nameCol + d.nameW) return this.actors.get(d.owner) ?? null;
+      if (r >= d.nameRow && r <= d.seat.r && c >= d.nameCol && c < d.nameCol + d.nameW) return this.actors.get(d.owner) ?? null;
     }
     const b = this.floor.board;
     const id = board.get(r);
@@ -310,7 +338,7 @@ class Crew {
   }
 
   private upsert(id: string, info: Info, before: Actor | undefined, mount: boolean) {
-    const { want, ...rest } = info;
+    const { want, tools, ...rest } = info;
     let a = this.actors.get(id);
     const fresh = !a;
     if (!a) {
@@ -320,12 +348,10 @@ class Crew {
       };
       this.seq = Math.max(this.seq, a.seed) + 1;
       this.actors.set(id, a);
-      if (!before && !mount) {
-        const boss = this.actors.get(info.lead)?.name;
-        this.say(a, info.sub ? `하청으로 들어왔어요${boss ? ` · ${boss}의 일` : ""}` : info.helper ? "도우미로 들어왔어요" : "출근했어요");
-      }
     }
     if (!mount) this.changed(a, info);
+    // 콘솔에서 돌리던 명령이 끝났으면(다른 명령으로 바뀌었어도) 그 콘솔에 잠깐 남긴다. 자리를 내주기(go) 전에
+    if (!fresh && a.cmd && a.cmd.since !== info.cmd?.since) this.ran(a, tools);
     // 자리: 무리가 생기거나 흩어지면 옆 사람이 한 자리 옮겨 간다
     const desk = this.plan.get(id) ?? null;
     const moved = !fresh && a.seat !== desk;
@@ -341,7 +367,7 @@ class Crew {
      */
     const onTheWay = (g: Goal) => !fresh && a.path.length > 0 && a.goal !== g && a.goal !== "exit" && a.goal !== "lead";
     if (want === "done") {
-      // 끝냈으면 결재함에 보고서를 넣고 대표실에서 기다린다 (내가 볼 때까지. 보고 나면 쉼이라 휴게실로)
+      // 끝냈으면 보고함에 보고서를 넣고 대표실에서 기다린다 (내가 볼 때까지. 보고 나면 쉼이라 휴게실로)
       if (a.reported && !fresh) return;
       const had = a.reported;
       a.reported = true;
@@ -352,11 +378,9 @@ class Crew {
     } else {
       a.reported = false;
       if (fresh || a.goal !== want || a.next.length || (moved && want === "desk")) {
-        // 갈 곳이 새로 바뀐 때만 남긴다 (가던 곳에 닿기를 기다리는 동안 또 남기지 않게)
-        if (!fresh && a.goal !== want && a.next[0] !== want && (want === "lib" || want === "srv")) this.say(a, `${want === "lib" ? "자료실" : "서버실"}로 · ${a.act}`);
         if (onTheWay(want)) {
           a.next = [want];
-          // 결재함에 가는 길이 아니면 들고 있던 보고서는 내려놓는다 (결재함에 안 들르니 계속 들고 다니게 된다)
+          // 보고함에 가는 길이 아니면 들고 있던 보고서는 내려놓는다 (보고함에 안 들르니 계속 들고 다니게 된다)
           if (a.goal !== "tray") a.carry = false;
         } else {
           a.carry = false;
@@ -367,15 +391,19 @@ class Crew {
     if (now) this.settle(a);
   }
 
-  /** 상태가 바뀌었을 때 남길 말 */
+  /** 콘솔 앞에 앉아 돌리던 명령이 끝났다: 번호 · 명령 · 걸린 시간 · ✓·✗를 그 콘솔에 AFTER_MS 동안 */
+  private ran(a: Actor, tools: ToolUse[] | undefined) {
+    const s = a.spot;
+    const cmd = a.cmd;
+    if (!cmd || !s?.con || a.goal !== "srv" || a.path.length || a.pos.r !== s.r || a.pos.c !== s.c) return;
+    const now = Date.now();
+    const failed = !!tools?.find((t) => t.time === cmd.since)?.failed;
+    s.after = { no: a.no, text: cmd.text, took: now - cmd.since, until: now + AFTER_MS, failed };
+  }
+
+  /** 허락받아 다시 일하면 머리 위에 ✓를 잠깐 */
   private changed(a: Actor, info: Info) {
-    if (a.status === info.status) return;
-    if (info.status === "blocked") this.say(a, `허락이 필요해요 · ${info.act.replace(/^허락: /, "")}`, info.status);
-    else if (a.status === "blocked" && info.status === "working") {
-      a.ok = Math.max(1, Math.round(OK_SECONDS * getSettings().walk));
-      this.say(a, "허락받았어요", info.status);
-    } else if (info.status === "done" && !info.helper) this.say(a, "일을 끝냈어요 · 결재함으로", info.status);
-    else if (info.status === "working" && (a.status === "idle" || a.status === "done")) this.say(a, "일을 시작했어요", info.status);
+    if (a.status === "blocked" && info.status === "working") a.ok = Math.max(1, Math.round(OK_SECONDS * getSettings().walk));
   }
 
   private leave(a: Actor) {
@@ -383,11 +411,9 @@ class Crew {
     if (a.helper) {
       a.status = "done";
       a.carry = true;
-      this.say(a, a.sub ? DONE_SUB : "팀장에게 보고하고 나가요");
       this.go(a, "lead", ["exit"]);
     } else {
       a.status = "idle";
-      this.say(a, "퇴근했어요");
       this.go(a, "exit");
     }
   }
@@ -450,13 +476,6 @@ class Crew {
       this.arrive(a);
     }
   }
-
-  private say(a: Actor, s: string, status: Status = a.status) {
-    // 하청은 도는 동안(쉼) 화면 색, 끝나면 끝남 색
-    const t = a.sub && status === "idle" ? "screen" : tone(status);
-    this.log.unshift({ at: hhmm(), glyph: glyph({ ...a, status: "idle" }, 0), tone: t, name: a.name, text: s });
-    this.log.length = Math.min(this.log.length, 4);
-  }
 }
 
 /** 말풍선: r줄에, c칸이 가운데가 되게 (바닥 밖으로 나가지 않게) */
@@ -473,28 +492,142 @@ function bubble(ctx: CanvasRenderingContext2D, f: Floor, P: Pal, r: number, c: n
   text(ctx, r, tc + 1, s, P.text);
 }
 
-/** hover = 마우스를 올린 직원, plate = 마우스를 올린 방 이름표 */
+/**
+ * 서버실 콘솔: 앉은 직원의 번호(팀 색) · `$ 명령` · 도는 표시 · 돈 시간. 끝나면 ✓(실패면 ✗)와 걸린 시간을 잠깐 남기고,
+ * 비면 `$ _`. 명령 글은 Claude가 붙인 설명(없으면 명령 첫 줄)이다
+ */
+function drawConsoles(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, k: number) {
+  const f = crew.floor;
+  const now = Date.now();
+  for (const s of f.spots.srv) {
+    const con = s.con;
+    if (!con) continue;
+    const { r, c0, c1 } = con;
+    ctx.fillStyle = P.term;
+    ctx.fillRect((c0 + 1) * CW, r * LH + 1, (c1 - c0 - 1) * CW, LH - 2);
+    const a = s.by ? crew.actors.get(s.by) : undefined;
+    if (a?.cmd && a.goal === "srv" && !a.path.length && a.pos.r === s.r && a.pos.c === s.c) {
+      const team = a.dept >= 0 ? f.teams[a.dept] : undefined;
+      const col = team === undefined ? P.text2 : P.team[team % P.team.length];
+      paint(ctx, f, P, r, c0, "[", col, true);
+      paint(ctx, f, P, r, c1, "]", col, true);
+      const tm = clock(now - a.cmd.since);
+      const tx = c1 - 1 - tm.length;
+      let x = c0 + 2;
+      text(ctx, r, x, a.no, col, true);
+      x += a.no.length + 1;
+      text(ctx, r, x, "$", P.muted);
+      x += 2;
+      text(ctx, r, x, fit(a.cmd.text, tx - 3 - x), P.text);
+      cell(ctx, r, tx - 2, BRAILLE[k % BRAILLE.length], P.work, true);
+      text(ctx, r, tx, tm, P.muted);
+    } else if (s.after && s.after.until > now) {
+      const { no, text: what, took, failed } = s.after;
+      const tm = clock(took);
+      const tx = c1 - 1 - tm.length;
+      const x = c0 + 2 + no.length + 1;
+      text(ctx, r, c0 + 2, no, P.muted, true);
+      text(ctx, r, x, `$ ${fit(what, tx - 3 - (x + 2))}`, P.muted);
+      cell(ctx, r, tx - 2, failed ? "✗" : "✓", failed ? P.ask : P.done, true);
+      text(ctx, r, tx, tm, P.muted);
+    } else text(ctx, r, c0 + 2, "$ _", P.dim);
+  }
+}
+
+/**
+ * 오른쪽 팀별 안내판: 대표실(보고함 · 허락 기다림, 허락을 기다리는 일) · 팀마다 직원(번호 · 이름 · 하는 일) · 서버실.
+ * 시안 J (2026-12-11): 이름과 하는 일은 여기에만 두고 아래 지표 띠는 번호로 잇는다. 줄을 누르면 그 직원
+ */
+function drawBoard(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, k: number, board: Map<number, string>, lit: (a: Actor) => boolean) {
+  const f = crew.floor;
+  const b = f.board;
+  const end = b.r + b.rows;
+  board.clear();
+  const people = crew.order.map((id) => crew.actors.get(id)).filter((a): a is Actor => !!a && !a.leaving);
+  const asks = people.filter((a) => a.status === "blocked" && !a.helper);
+  const reports = people.filter((a) => a.status === "done" && !a.helper && !a.sub);
+  /** 직원 한 줄 (마우스를 올린 무리면 칠한다) */
+  const row = (r: number, a: Actor, draw: () => void) => {
+    if (lit(a)) {
+      ctx.fillStyle = P.pick;
+      ctx.fillRect((b.c - 1) * CW, r * LH, (b.w + 2) * CW, LH);
+    }
+    draw();
+    board.set(r, a.id);
+  };
+  let r = b.r;
+  line(ctx, r++, b.c, [["대표실", P.text, true], [`   보고함 ${reports.length} · 허락 기다림 ${asks.length}`, P.muted]]);
+  for (const a of asks) {
+    if (r >= end - 1) break;
+    row(r, a, () => {
+      cell(ctx, r, b.c + 1, "!", P.ask, true);
+      text(ctx, r, b.c + 3, a.no, P.text2, true);
+      text(ctx, r, b.c + 8, fit(a.act.replace(/^허락: /, ""), b.w - 8), P.ask);
+    });
+    r++;
+  }
+  r++;
+  const nameW = 14;
+  let hidden = 0;
+  f.depts.forEach((_, i) => {
+    const mine = people.filter((a) => a.dept === i);
+    if (r >= end - 1) return void (hidden += mine.length);
+    const staff = mine.filter((a) => !a.sub);
+    const busy = staff.filter((a) => a.status === "working" || a.status === "quiet").length;
+    const subs = mine.length - staff.length;
+    const team = f.teams[i];
+    line(ctx, r++, b.c, [
+      [f.plates[i]?.team ?? f.depts[i], team === undefined ? P.text : P.team[team % P.team.length], true],
+      [`   ${busy}/${staff.length} 일함${subs ? ` · 하청 ${subs}` : ""}`, P.muted],
+    ]);
+    for (const a of mine) {
+      if (r >= end - 1) {
+        hidden++;
+        continue;
+      }
+      const y = r;
+      row(y, a, () => {
+        cell(ctx, y, b.c + 1, glyph(a, k), a.sub ? P.screen : P[tone(a.status)], true);
+        text(ctx, y, b.c + 3, a.no, a.helper ? P.muted : P.text, !a.helper);
+        text(ctx, y, b.c + 8, fit(a.name, nameW), a.helper ? P.muted : P.text2);
+        const srv = !!a.cmd && (a.goal === "srv" || a.next.includes("srv"));
+        const what = a.sub ? `${a.act} · ${ran(a.since)}` : srv ? `$ ${a.cmd!.text}` : a.act;
+        const col = a.sub ? P.muted : srv ? P.work : a.status === "blocked" ? P.ask : a.status === "idle" ? P.muted : P.text;
+        text(ctx, y, b.c + 9 + nameW, fit(what, b.w - 9 - nameW), col);
+      });
+      r++;
+    }
+    r++;
+  });
+  if (hidden) text(ctx, end - 1, b.c, `… ${hidden}명 더 (안내판이 모자라요)`, P.muted);
+  else if (r < end) {
+    const down = people.filter((a) => a.goal === "srv" && !a.path.length).length;
+    line(ctx, r, b.c, [["서버실", P.text, true], [`   명령 ${down}명`, P.muted]]);
+  }
+}
+
+/** hover = 마우스를 올린 직원, plate = 마우스를 올린 팀 이름표, strip = 아래 지표 띠에 넣을 값 (띠가 없으면 null) */
 function drawScene(
   ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, layer: HTMLCanvasElement, k: number,
-  hover: string | null, plate: Plate | null, selected: string | null, board: Map<number, string>,
+  hover: string | null, plate: Plate | null, selected: string | null, board: Map<number, string>, strip: StripData | null,
 ) {
   const f = crew.floor;
   ctx.drawImage(layer, 0, 0, f.cols * CW, f.rows * LH);
   ctx.textBaseline = "middle";
   const actors = [...crew.actors.values()];
   const floorAt = (r: number, c: number) => !!f.g[r]?.[c]?.tint;
-  // 마우스를 올린 직원의 무리(맡긴 에이전트 + 도우미·하청)는 같이 칠한다
+  // 마우스를 올린 직원의 무리(맡긴 에이전트 + 팀원·하청)는 같이 칠한다
   const hoverLead = hover ? crew.actors.get(hover)?.lead ?? null : null;
   const inHover = (a: Actor) => a.id === hover || (hoverLead !== null && a.lead === hoverLead);
 
   f.desks.forEach((d, i) => {
     const a = d.owner ? crew.actors.get(d.owner) : null;
-    // 마우스를 올린 무리의 작업대: 바탕을 칠하고 책상·화면 틀을 강조색으로
+    // 마우스를 올린 무리의 작업대(번호표부터 앉는 줄까지): 바탕을 칠하고 책상·화면 틀을 강조색으로
     const lit = !!a && inHover(a);
     if (lit) {
       ctx.fillStyle = P.pick;
       ctx.beginPath();
-      ctx.roundRect((deskMid(d) - d.nameW / 2) * CW - 2, d.r * LH - 2, d.nameW * CW + 4, (d.nameRow - d.r + 1) * LH + 4, 6);
+      ctx.roundRect((deskMid(d) - d.nameW / 2) * CW - 2, d.nameRow * LH - 2, d.nameW * CW + 4, (d.seat.r - d.nameRow + 1) * LH + 4, 6);
       ctx.fill();
       cell(ctx, d.r, d.c, "[", P.hl, true);
       cell(ctx, d.r, d.c + 3, "]", P.hl, true);
@@ -508,16 +641,18 @@ function drawScene(
       // 하청은 화면이 켜진 채 멈춰 있다 (계속 다시 그리지 않게)
       else if (here && a.sub && !a.leaving) (s = "▓▒"), (col = P.screen);
       else if (here) (s = "▒▒"), (col = P.muted);
+      // 서버실에 명령을 돌리러 갔다 (시안 D의 자리 표시, 2026-12-11 「d처럼 자리에 >_ 표시」)
+      else if (a.goal === "srv" || a.next.includes("srv")) (s = ">_"), (col = P.work);
       else s = "░░";
       const on = lit || a.lead === selected;
-      // 제목은 다 들어가지도 않아서 번호만 (2026-12-09). 제목·상태·하는 일은 마우스를 올리면 말풍선에
+      // 제목은 다 들어가지도 않아서 번호만 (2026-12-09). 이름·하는 일은 오른쪽 안내판과 마우스를 올린 말풍선에
       textMid(ctx, d.nameRow, deskMid(d), a.no, lit ? P.text : a.helper ? P.muted : a.team || on ? P.text : P.text2, a.team || on);
     }
     const bg = lit ? P.pick : undefined;
     paint(ctx, f, P, d.r, d.c + 1, s[0], col, false, bg);
     paint(ctx, f, P, d.r, d.c + 2, s[1], col, false, bg);
   });
-  // 같은 무리가 한 줄에 나란히 앉으면 이웃한 책상끼리 점선으로 잇는다 (책상은 방마다 줄마다 왼쪽부터 차례)
+  // 같은 무리가 한 줄에 나란히 앉으면 이웃한 책상끼리 점선으로 잇는다 (책상은 층마다 줄마다 왼쪽부터 차례)
   for (let i = 0; i + 1 < f.desks.length; i++) {
     const [L, R] = [f.desks[i], f.desks[i + 1]];
     const a = L.owner ? crew.actors.get(L.owner) : null;
@@ -538,37 +673,20 @@ function drawScene(
     const v = (Math.sin(k * 0.9 + l.r * 2.3 + l.c * 1.1) + 1) / 2;
     paint(ctx, f, P, l.r, l.c, "▪", v > 0.45 ? P.led1 : v > 0.25 ? P.led2 : P.dim);
   }
+  drawConsoles(ctx, crew, P, k);
 
-  // 대표실: 나, 결재함, 알림판 (기다리는 일)
+  // 대표실: 나 (허락을 기다리는 직원이 있으면 깜박), 보고함
   const asks = actors.filter((a) => a.status === "blocked" && !a.helper);
   const reports = actors.filter((a) => a.status === "done" && !a.helper && !a.leaving);
   paint(ctx, f, P, f.me.r, f.me.c, "@", asks.length && k % 4 < 2 ? P.ask : P.me, true);
   text(ctx, f.trayCount.r, f.trayCount.c, `×${reports.length}`, P.text2, true);
-  const b = f.board;
-  board.clear();
-  let r = b.r;
-  text(ctx, r++, b.c, `기다리는 일 ${asks.length + reports.length}`, P.text, true);
-  // 이름 대신 책상 번호 (남는 자리는 하는 일에)
-  const nameW = Math.max(2, ...[...asks, ...reports].map((a) => a.no.length));
-  for (const a of asks) {
-    if (r >= b.r + b.rows) break;
-    cell(ctx, r, b.c, "!", P.ask, true);
-    text(ctx, r, b.c + 2, a.no, P.text2, true);
-    text(ctx, r, b.c + 3 + nameW, fit(a.act.replace(/^허락: /, ""), b.w - nameW - 3), P.ask);
-    board.set(r++, a.id);
-  }
-  for (const a of reports) {
-    if (r >= b.r + b.rows) break;
-    cell(ctx, r, b.c, "▤", P.done, true);
-    text(ctx, r, b.c + 2, a.no, P.text2, true);
-    text(ctx, r, b.c + 3 + nameW, "보고서", P.muted);
-    board.set(r++, a.id);
-  }
-  if (r === b.r + 1) text(ctx, r, b.c, "없어요", P.muted);
+  drawBoard(ctx, crew, P, k, board, (a) => inHover(a) || a.lead === selected);
 
   for (const a of actors) {
     const { r: y, c: x } = a.pos;
     const on = inHover(a) || a.lead === selected;
+    // 승강기 안: 칸 `[ ]`에 탄 모습
+    if (x === f.shaft) (paint(ctx, f, P, y, x - 1, "[", P.thing), paint(ctx, f, P, y, x + 1, "]", P.thing));
     paint(ctx, f, P, y, x, glyph(a, k), a.sub && !a.leaving ? P.screen : P[tone(a.status)], true, on ? P.pick : undefined);
     if (a.status === "blocked" && !a.path.length && k % 2 === 0 && floorAt(y - 1, x)) paint(ctx, f, P, y - 1, x, "!", P.ask, true);
     else if (a.ok > 0 && floorAt(y - 1, x)) paint(ctx, f, P, y - 1, x, "✓", P.done, true);
@@ -582,15 +700,15 @@ function drawScene(
     const s = fit(
       h.sub
         ? `${h.no} 하청 · ${h.name}${boss ? ` · ${boss}의 일` : ""} · ${h.leaving ? "끝남" : `${h.act} · ${ran(h.since)}`}`
-        : `${h.no} ${h.helper ? "도우미 · " : ""}${h.name} · ${STATUS_TEXT[h.status]}${h.act !== STATUS_TEXT[h.status] ? ` · ${h.act}` : ""}`,
+        : `${h.no} ${h.helper ? "팀원 · " : ""}${h.name} · ${STATUS_TEXT[h.status]}${h.act !== STATUS_TEXT[h.status] ? ` · ${h.act}` : ""}`,
       72,
     );
-    // 자리에 앉아 있으면 칠한 작업대 위에, 아니면 머리 위 두 줄에
+    // 자리에 앉아 있으면 번호표 위에, 아니면 머리 위 두 줄에
     const seated = h.seat && h.pos.r === h.seat.seat.r && h.pos.c === h.seat.seat.c;
-    bubble(ctx, f, P, seated ? h.seat!.r - 1 : h.pos.r >= 2 ? h.pos.r - 2 : h.pos.r + 2, h.pos.c, s);
+    bubble(ctx, f, P, seated ? h.seat!.nameRow - 1 : h.pos.r >= 2 ? h.pos.r - 2 : h.pos.r + 2, h.pos.c, s);
   }
 
-  // 마우스를 올린 방 이름표: 칠하고 팀 이름 · 폴더 · 바꾸는 법
+  // 마우스를 올린 팀 이름표: 칠하고 팀 이름 · 폴더 · 바꾸는 법
   if (plate) {
     ctx.fillStyle = P.pick;
     ctx.beginPath();
@@ -600,17 +718,7 @@ function drawScene(
     bubble(ctx, f, P, plate.r + 1, plate.c + Math.floor(plate.w / 2), fit(`${plate.team} · 폴더 ${plate.project} · 두 번 눌러 이름 바꾸기`, 72));
   }
 
-  const L = f.logRow;
-  if (L < 0) return;
-  text(ctx, L, 1, "최근 일", P.text, true);
-  if (!crew.log.length) text(ctx, L + 1, 1, "아직 없어요", P.muted);
-  crew.log.forEach((e, i) => {
-    const y = L + 1 + i;
-    text(ctx, y, 1, e.at, P.muted);
-    cell(ctx, y, 7, e.glyph, P[e.tone], true);
-    text(ctx, y, 9, fit(e.name, 18), P.text2);
-    text(ctx, y, 29, fit(e.text, f.cols - 31), P.text);
-  });
+  if (f.strip >= 0 && strip) drawStrip(ctx, P, f.strip, strip, Date.now());
 }
 
 /** 자가 시험용: 지금 직원들의 자리 (캔버스 안 좌표)와 장면을 그린 횟수 */
@@ -631,9 +739,11 @@ type Props = {
   activities: Record<string, Activity>;
   onOpen: (id: string, pin: boolean) => void;
   selected: string | null;
+  /** 이 맥의 메모리 (MB, 지표 띠의 메모리 합에 견준다) */
+  ramMb: number;
 };
 
-export default function OfficeFloor({ agents, activities, onOpen, selected }: Props) {
+export default function OfficeFloor({ agents, activities, onOpen, selected, ramMb }: Props) {
   const settings = useSettings();
   const instant = !settings.motion || reducedMotion();
   const scroller = useRef<HTMLDivElement>(null);
@@ -649,8 +759,7 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
   /** 누가 나가서 사라졌다: 빈 방을 치우러 배치를 다시 본다 */
   const [gone, setGone] = useState(0);
   const crew = useRef<Crew | null>(null);
-  const log = useRef<LogLine[]>([]);
-  /** 부서마다 한 번 늘린 책상 수 (도우미가 들고 날 때마다 방이 줄었다 늘었다 하지 않게) */
+  /** 팀마다 한 번 늘린 책상 수 (팀원이 들고 날 때마다 층이 줄었다 늘었다 하지 않게) */
   const caps = useRef(new Map<string, number>());
   const shape = useRef("");
   const look = useRef<{ dark: boolean; floor: Floor; P: Pal; layer: HTMLCanvasElement } | null>(null);
@@ -664,11 +773,37 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
   selectedRef.current = selected;
   /** 그 에이전트가 뒤에 돌려 둔 일(하청) 수 */
   const subsOf = (a: Agent) => activities[a.lead.id]?.background?.length ?? 0;
-  /** 부서 = 팀: 이름과 색 (teams.ts) */
+  /** 프로젝트 = 팀: 이름과 색 (teams.ts) */
   const teams = useTeams(projectOrder(agents));
   /** 이름을 바꾸는 중인 팀 (프로젝트 이름). ref는 Enter·Esc 뒤 입력칸이 사라지며 오는 blur를 한 번 더 받지 않게 */
   const [editing, setEditing] = useState<string | null>(null);
   const editingRef = useRef<string | null>(null);
+
+  /** 그리는 때의 목록·활동 (타이머가 부르는 draw도 지금 값을 보게) */
+  const latest = useRef({ agents, activities, ramMb });
+  latest.current = { agents, activities, ramMb };
+  /** 지표 띠 값: 안내판 차례대로 에이전트·팀원 (하청은 빼고). 컨텍스트·명령은 그 에이전트 대화 기록, 메모리는 키퍼가 잰 값 */
+  const stripOf = (c: Crew, P: Pal, k: number): StripData => {
+    const { agents, activities, ramMb } = latest.current;
+    const leads = new Map(agents.map((a) => [a.lead.id, a.lead]));
+    const rows = c.order
+      .map((id) => c.actors.get(id))
+      .filter((a): a is Actor => !!a && !a.sub)
+      .map((a) => {
+        const lead = a.helper ? undefined : leads.get(a.id);
+        const act = lead ? activities[a.id] : undefined;
+        const team = c.floor.teams[a.dept];
+        const ctx = act?.context;
+        return {
+          id: a.id, no: a.no, glyph: glyph(a, k), tone: tone(a.status),
+          color: a.helper ? null : team === undefined ? P.text2 : P.team[team % P.team.length],
+          context: ctx ? { tokens: ctx.tokens, limit: Math.max(ctx.compact_at || compactAt(), ctx.tokens) } : null,
+          ran: act?.found && act.ran ? act.ran : null,
+          memMb: lead?.mem_mb ?? null,
+        };
+      });
+    return { rows, ramMb };
+  };
 
   const draw = () => {
     const c = crew.current;
@@ -681,7 +816,11 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
     }
     const ctx = el.getContext("2d")!;
     ctx.setTransform(dpr * zoom.current, 0, 0, dpr * zoom.current, 0, 0);
-    drawScene(ctx, c, look.current.P, look.current.layer, frame.current, hover.current, plateHover.current, selectedRef.current, board.current);
+    const P = look.current.P;
+    drawScene(
+      ctx, c, P, look.current.layer, frame.current, hover.current, plateHover.current, selectedRef.current, board.current,
+      c.floor.strip >= 0 ? stripOf(c, P, frame.current) : null,
+    );
     officeLive.draws++;
     officeLive.instant = c.instant;
     officeLive.busy = busyRef.current;
@@ -718,33 +857,27 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
     measure(ctx);
     const old = crew.current;
     const staying = new Set(old ? [...old.actors.values()].map((a) => a.project) : []);
-    // 에이전트가 다 끝난 부서도 직원이 남아 있으면(나가는 중) 원래 자리에 방을 둔다
+    // 에이전트가 다 끝난 팀도 직원이 남아 있으면(나가는 중) 원래 자리에 층을 둔다
     const order = projectOrder(agents);
     old?.floor.depts.forEach((n, i) => !order.includes(n) && staying.has(n) && order.splice(Math.min(i, order.length), 0, n));
     const names = teamNames(order, teams);
     const depts = order.map((name) => {
-      // 자리 줄 수만큼 (seatRows). 도우미나 하청이 와서 모자라면 늘린다 (그때 바닥을 다시 깐다)
+      // 자리 줄 수만큼 (seatRows). 팀원이나 하청이 와서 모자라면 늘린다 (그때 바닥을 다시 깐다)
       const need = PER_ROW * seatRows(agentOrder(agents.filter((a) => a.lead.project === name)), activities).length;
       const cap = Math.max(caps.current.get(name) ?? 0, PER_ROW, need);
       caps.current.set(name, cap);
       return { name, seats: cap, team: names.get(name), color: teams[name]?.color };
     });
-    // 화면에 한눈에: 방을 한 띠에 몇 개 놓을지 여러 폭으로 깔아 보고, 덜 줄여도 다 들어가는 폭을 고른다
-    const base = Math.floor((box.w - 2) / CW);
-    let cols = base;
-    let z = 0;
-    for (const k of [1, 1.2, 1.45, 1.75, 2.1, 2.6, 3.2]) {
-      const c = Math.max(104, Math.floor(base * k));
-      const fitZ = Math.min(1, (box.w - 2) / (c * CW), (box.h - 2) / (floorRows(depts, c, settings.officeLog) * LH));
-      if (fitZ > z + 0.01) (cols = c), (z = fitZ);
-    }
-    z = Math.max(MIN_ZOOM, Math.round(z * 100) / 100);
+    // 화면에 한눈에: 건물 폭은 그대로, 넓은 화면이면 안내판을 넓히고, 모자라면 줄여 그린다
+    const cols = Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((box.w - 2) / CW)));
+    const fitZ = Math.min(1, (box.w - 2) / (cols * CW), (box.h - 2) / (floorRows(depts, settings.officeLog) * LH));
+    const z = Math.max(MIN_ZOOM, Math.floor(fitZ * 100) / 100);
     const key = `${cols}|${z}|${settings.officeLog}|${depts.map((d) => `${d.name}:${d.seats}:${d.team}:${d.color}`).join(",")}`;
     let before: Map<string, Actor> | null = null;
     if (!old || key !== shape.current) {
       shape.current = key;
       const floor = buildFloor(depts, cols, settings.officeLog);
-      crew.current = new Crew(floor, log.current, instant);
+      crew.current = new Crew(floor, instant);
       before = old?.actors ?? null;
       plateHover.current = null;
       zoom.current = z;
@@ -758,6 +891,8 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
     const deptOf = new Map(order.map((n, i) => [n, i]));
     // 탭을 막 열었으면(아직 아무도 없었으면) 모두 제자리에서 시작한다
     c.sync(order.flatMap((n) => agentOrder(agents.filter((a) => a.lead.project === n))), activities, deptOf, before, !old || !old.actors.size);
+    // 대화 기록에서 본 자동 압축 자리는 기억해 두고, 압축을 못 본 대화의 컨텍스트도 그것에 견준다
+    for (const a of Object.values(activities)) if (a.context?.compact_at) noteCompact(a.context.compact_at);
     // 바닥을 다시 깔 때 목록에서 빠진 직원은 새 바닥에서 입구로 걸어 나간다
     if (before) for (const a of before.values()) if (!c.actors.has(a.id)) c.adopt(a);
     draw();
@@ -765,6 +900,26 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
   }, [agents, activities, box, instant, gone, settings.officeLog, teams]);
 
   useEffect(draw, [dark, selected]);
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
+
+  // 지표 띠: 시각이 1분마다 바뀐다 (모두 쉬어 장면을 받지 않아도 그 분에 한 번), Claude 사용량은 5분마다 새로 본다
+  useEffect(() => {
+    if (!settings.officeLog) return;
+    let t = 0;
+    const next = () => (t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50));
+    const tick = () => {
+      if (!document.hidden) drawRef.current();
+      next();
+    };
+    next();
+    const check = () => document.hidden || checkUsage().then(() => drawRef.current(), () => {});
+    const log = usageLog();
+    const last = log[log.length - 1];
+    if (!last || last.t < Date.now() - USAGE_EVERY) check();
+    const u = window.setInterval(check, USAGE_EVERY);
+    return () => (window.clearTimeout(t), window.clearInterval(u));
+  }, [settings.officeLog]);
 
   // 움직이는 동안만 장면을 받는다 (타이머 하나, 창이 가려지면 멈춘다)
   const step = 1 / settings.walk;
@@ -874,7 +1029,7 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
         <span className="ag-title">
           <b>사무실</b>
           <span>
-            부서 {new Set(agents.map((a) => a.lead.project)).size} · 직원 {people}
+            팀 {new Set(agents.map((a) => a.lead.project)).size} · 직원 {people}
             {subs > 0 && ` · 하청 ${subs}`}
           </span>
         </span>
@@ -894,14 +1049,14 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
           <span>
             <b>@</b> 나
           </span>
-          <span>웹 = 자료실 · 명령 = 서버실 · 허락·끝남 = 대표실</span>
+          <span>웹 = 자료실 · 명령 = 서버실 · 허락·안 읽음 = 대표실</span>
         </span>
       </header>
       <div className="of-scroll" ref={scroller}>
         <canvas
           ref={canvas}
           role="img"
-          aria-label="사무실: 부서 방마다 직원이 앉아 일하고, 하는 일에 따라 자료실·서버실·대표실·휴게실로 걸어간다"
+          aria-label="사무실: 팀 층마다 직원이 앉아 일하고, 하는 일에 따라 승강기로 자료실·서버실·대표실·휴게실로 간다. 오른쪽은 팀별 안내, 아래는 지표"
           onPointerMove={(e) => {
             const a = at(e);
             const id = a?.id ?? null;

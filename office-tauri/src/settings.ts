@@ -29,7 +29,7 @@ export type Settings = {
   codexArgs: string;
   /** 사무실에서 직원이 걷는 빠르기: 초당 걸음 수 (`WALK.min`~`WALK.max`, 설정의 밀대) */
   walk: number;
-  /** 사무실 평면도 아래 "최근 일" 네 줄 */
+  /** 사무실 빌딩 아래 지표 띠 (한 시간 흐름 · 직원별 숫자. 2026-12-11 전에는 "최근 일" 네 줄, 키 이름은 그대로) */
   officeLog: boolean;
   /** 앱을 켤 때 열 탭 (none = 탭 없이 바탕의 사무실) */
   startTab: "none" | "git";
