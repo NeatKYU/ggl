@@ -107,16 +107,6 @@ function tool(name: string, group: ToolUse["group"], target: string, secondsAgo:
   return { name, group, target, time: ms - secondsAgo * 1000, done, failed: false };
 }
 
-/** 지난 1시간 돌린 명령 n개 (fails개 실패, 가장 오래 걸린 것 하나) */
-function ran(n: number, fails: number, longest: string, tookSec: number) {
-  return Array.from({ length: n }, (_, i) => ({
-    time: ms - (55 - i * 4) * 60_000,
-    took: i === 2 ? tookSec * 1000 : (8 + ((i * 7) % 30)) * 1000,
-    failed: i % 5 === 1 && i / 5 < fails,
-    target: i === 2 ? longest : ["git status", "npm test", "cargo test", "ls"][i % 4],
-  }));
-}
-
 const ACTIVITY: Record<string, Activity> = {
   "w1:p1": {
     found: true,
@@ -143,7 +133,6 @@ const ACTIVITY: Record<string, Activity> = {
     ],
     background: [{ id: "bvite01", kind: "shell", label: "vite 개발 서버", time: ms - 25 * 60_000 }],
     context: { tokens: 231_000, compact_at: 368_000 },
-    ran: ran(13, 1, "cargo build --release", 250),
   },
   "w3:pP": {
     found: true,
@@ -157,7 +146,6 @@ const ACTIVITY: Record<string, Activity> = {
     helpers: [],
     background: [],
     context: { tokens: 322_000, compact_at: 0 },
-    ran: ran(7, 2, "npm run migrate -- --env dev", 40),
   },
   "w4:p1": {
     found: true,
@@ -170,7 +158,6 @@ const ACTIVITY: Record<string, Activity> = {
     helpers: [],
     background: [{ id: "bwatch1", kind: "watch", label: "개발계 배포 CI 결과", time: ms - 4 * 60_000 }],
     context: { tokens: 120_000, compact_at: 0 },
-    ran: ran(9, 0, "flutter test", 95),
   },
   // 쉬는 에이전트도 뒤에 돌려 둔 일(하청)이 있다
   "w2:p6": {

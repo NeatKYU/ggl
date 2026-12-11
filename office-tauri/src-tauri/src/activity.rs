@@ -33,9 +33,6 @@ const MAX_BACKGROUND: usize = 6;
 const KEEP_BACKGROUND: usize = 32;
 /// 결과를 기다리는 Bash·Monitor 사용을 기억해 두는 수
 const MAX_ASKED: usize = 32;
-/// 사무실 아래 지표 띠의 명령 수·실패·가장 오래 걸린 명령: 지난 이만큼의 명령을 보낸다 (기억은 KEEP_RAN개까지)
-const RAN_WINDOW_MS: i64 = 60 * 60 * 1000;
-const KEEP_RAN: usize = 400;
 /// Monitor가 저절로 끝나는 시간: 입력에 없을 때, 가장 길 때
 const WATCH_DEFAULT_MS: i64 = 5 * 60 * 1000;
 const WATCH_MAX_MS: i64 = 60 * 60 * 1000;
@@ -54,10 +51,9 @@ pub struct Activity {
     pub helpers: Vec<HelperActivity>,
     /// 지금 뒤에서 도는 일, 오래된 것이 먼저
     pub background: Vec<Background>,
-    /// 지금 컨텍스트 (마지막 답을 쓸 때 읽은 토큰). 아직 답이 없으면 없다
+    /// 지금 컨텍스트 (마지막 답을 쓸 때 읽은 토큰, 사무실 팀별 안내판). 아직 답이 없으면 없다.
+    /// 2026-12-11 아래 지표 띠를 빼며 지난 1시간 돌린 명령(`ran`)은 뺐다
     pub context: Option<Context>,
-    /// 지난 1시간 돌린 명령 (Bash), 오래된 것이 먼저
-    pub ran: Vec<Ran>,
 }
 
 /// 컨텍스트: 마지막 답(본 대화, 팀원 빼고)의 usage에서 읽은 토큰 = 입력 + 캐시에서 읽음 + 캐시에 씀.
@@ -67,15 +63,6 @@ pub struct Activity {
 pub struct Context {
     pub tokens: u64,
     pub compact_at: u64,
-}
-
-/// 돌린 명령 하나: 시작 시각(유닉스 밀리초) · 걸린 밀리초(아직 돌면 0) · 실패 · 설명(없으면 명령 첫 줄)
-#[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct Ran {
-    pub time: i64,
-    pub took: i64,
-    pub failed: bool,
-    pub target: String,
 }
 
 /// 뒤에서 도는 일 (사무실의 하청): 뒤로 돌린 명령(`run_in_background`, 시간이 넘어 뒤로 옮겨진 명령)과 Monitor.
@@ -154,8 +141,6 @@ pub fn read(session: &str, cwd: &str) -> Activity {
         })
         .collect();
     let background = alive(parsed.background);
-    let since = millis(now) - RAN_WINDOW_MS;
-    let ran = parsed.ran.into_iter().filter(|r| r.time >= since).collect();
     Activity {
         found: true,
         prompt: parsed.prompt,
@@ -164,7 +149,6 @@ pub fn read(session: &str, cwd: &str) -> Activity {
         helpers,
         background,
         context: parsed.context,
-        ran,
     }
 }
 
@@ -365,8 +349,6 @@ struct Parsed {
     /// 기록상 아직 안 끝난 뒤의 일 (정말 도는지는 `alive`가 본다)
     background: Vec<Background>,
     context: Option<Context>,
-    /// 돌린 명령, 오래된 것이 먼저 (지난 1시간만 남기는 건 `read`)
-    ran: Vec<Ran>,
 }
 
 /// 기록 한 파일을 읽어 온 상태. 줄을 더 먹일 수 있다.
@@ -387,8 +369,6 @@ struct Reader {
     /// 마지막 답의 컨텍스트 토큰, 마지막 자동 압축 직전 토큰
     context: Option<u64>,
     compact_at: u64,
-    /// (도구 사용 id, 명령) 오래된 것이 먼저
-    ran: VecDeque<(String, Ran)>,
 }
 
 impl Reader {
@@ -428,13 +408,6 @@ impl Reader {
                             let (group, target) = describe(name, &item["input"], cwd);
                             let id = item["id"].as_str().unwrap_or_default().to_string();
                             self.ask(name, &item["input"], &id, &target);
-                            if name == "Bash" {
-                                let ran = Ran { time, took: 0, failed: false, target: target.clone() };
-                                self.ran.push_back((id.clone(), ran));
-                                if self.ran.len() > KEEP_RAN {
-                                    self.ran.pop_front();
-                                }
-                            }
                             let tool = ToolUse {
                                 name: name.to_string(),
                                 group: group.into(),
@@ -468,10 +441,6 @@ impl Reader {
                             if let Some((_, t)) = self.tools.iter_mut().rev().find(|(x, _)| x == id) {
                                 t.done = true;
                                 t.failed = failed;
-                            }
-                            if let Some((_, r)) = self.ran.iter_mut().rev().find(|(x, _)| x == id) {
-                                r.took = (time - r.time).max(1);
-                                r.failed = failed;
                             }
                             self.answered(id, &item["content"], time);
                         }
@@ -564,7 +533,6 @@ impl Reader {
             tools: self.tools.iter().rev().take(MAX_TOOLS).map(|(_, t)| t.clone()).collect(),
             background: self.background.clone(),
             context: self.context.map(|tokens| Context { tokens, compact_at: self.compact_at }),
-            ran: self.ran.iter().map(|(_, r)| r.clone()).collect(),
         }
     }
 }
@@ -732,9 +700,9 @@ mod tests {
         );
     }
 
-    /// 사무실 지표 띠: 컨텍스트(마지막 답의 usage, 자동 압축 자리)와 돌린 명령의 걸린 시간·실패
+    /// 사무실 팀별 안내판의 컨텍스트 (마지막 답의 usage, 자동 압축 자리)
     #[test]
-    fn reads_context_and_commands() {
+    fn reads_context() {
         let lines = [
             r#"{"type":"assistant","timestamp":"2026-12-11T00:00:00Z","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":1000,"cache_creation_input_tokens":95},"content":[
                 {"type":"tool_use","id":"b1","name":"Bash","input":{"command":"cargo build","description":"빌드"}}]}}"#,
@@ -747,8 +715,6 @@ mod tests {
         let text: String = lines.iter().map(|l| l.replace('\n', "")).collect::<Vec<_>>().join("\n");
         let p = parse(&text, "/repo");
         assert_eq!(p.context, Some(Context { tokens: 30_002, compact_at: 368_000 }));
-        let ran: Vec<_> = p.ran.iter().map(|r| (r.target.as_str(), r.took, r.failed)).collect();
-        assert_eq!(ran, [("빌드", 90_000, true), ("npm test", 0, false)]);
         // 압축 직후 (아직 답이 없으면) 컨텍스트는 모른다
         let p = parse(&lines[..3].iter().map(|l| l.replace('\n', "")).collect::<Vec<_>>().join("\n"), "/repo");
         assert_eq!(p.context, None);
