@@ -175,7 +175,7 @@ type Words = { r: number; c: number; s: string; k: Ink; team?: number; small?: b
 export type Plate = { r: number; c: number; w: number; project: string; team: string };
 /** 서버실 콘솔 한 대: r줄의 c0 `[` ~ c1 `]` (화면은 그 사이), 앉는 자리는 그 아래 걷는 줄 */
 /** 서버실 콘솔 화면 줄·양 끝, 그 위 명령 글 너비 */
-export type Console = { r: number; c0: number; c1: number; tagW: number };
+export type Console = { r: number; c0: number; c1: number };
 /** 콘솔에 잠깐 남기는 끝난 명령: 번호 · 명령 · 걸린 밀리초 · 이 시각까지 · 실패 */
 export type Ran = { no: string; text: string; took: number; until: number; failed: boolean };
 /** con = 서버실 콘솔 자리, after = 그 콘솔에 남은 끝난 명령 */
@@ -230,6 +230,16 @@ const SHAFT = 5;
 export const MIN_COLS = 140;
 const BOARD_MIN = 43;
 const BOARD_MAX = 70;
+/**
+ * 서버실 콘솔 (2026-12-11 「서버실 가로로 말고 세로로, 개수가 많아지면 그리드처럼 옆에 늘어나고」): 한 줄에 SRV_ROWS대씩 세로로 쌓고
+ * (한 줄 띄워), 모자라면 줄을 하나 더 놓는다. 줄들이 랙 앞까지 너비를 나눠 쓴다 (한 줄이면 꽉 차게, 2026-12-11 「처음에 화면 꽉 채우게,
+ * 늘어나면 그때 분할해서」). 콘솔 화면에 번호 · `$ 명령` · 도는 표시 · 시간, 직원은 콘솔
+ * 왼쪽 통로에 선다. 오른쪽 벽 앞 SRV_RACKS줄은 랙. 줄을 더 놓을 자리가 없으면 걷는 줄에 줄 선다
+ */
+export const SRV_ROWS = 3;
+/** 콘솔은 이보다 좁게 나누지 않는다 (줄을 더 놓을 자리가 없으면 걷는 줄에 줄 선다) */
+const SRV_W = 24;
+const SRV_RACKS = 4;
 /** 맨 아래 지표 띠 줄 수 (건물과의 사이 한 줄은 뺀 것) */
 export const STRIP_ROWS = 16;
 const deskRows = (seats: number) => Math.max(1, Math.ceil(seats / PER_ROW));
@@ -237,8 +247,11 @@ const deskRows = (seats: number) => Math.max(1, Math.ceil(seats / PER_ROW));
 /** name = 프로젝트(폴더) 이름, team = 팀 이름, color = 팀 색 번호 (팀이 없으면 이름표에 폴더 이름만) */
 type DeptSize = { name: string; seats: number; team?: string; color?: number };
 
-/** 층마다 높이 (바닥 줄 포함): 맨 위층 · 팀 층들 · 서버실. 팀 층 = 바닥 + 이름표 + 책상 줄마다 (번호 · 책상 · 받침 · 걷는 줄) */
-const heights = (depts: DeptSize[]) => [6, ...depts.map((d) => 2 + 4 * deskRows(d.seats)), 6];
+/**
+ * 층마다 높이 (바닥 줄 포함): 맨 위층 · 팀 층들 · 서버실. 팀 층 = 바닥 + 이름표 + 책상 줄마다 (번호 · 책상 · 받침 · 걷는 줄),
+ * 서버실 = 바닥 + 이름 + 콘솔마다 (콘솔 · 띄움, 마지막은 걷는 줄)
+ */
+const heights = (depts: DeptSize[]) => [6, ...depts.map((d) => 2 + 4 * deskRows(d.seats)), 2 + 2 * SRV_ROWS];
 /** 건물 줄 수 (맨 위 이름 줄 + 층들 + 맨 아래 바닥 줄 + 땅) */
 const buildingRows = (depts: DeptSize[]) => 1 + heights(depts).reduce((a, b) => a + b, 0) + 2;
 
@@ -251,7 +264,7 @@ export const floorRows = (depts: DeptSize[], strip = true) => buildingRows(depts
  * (「프로젝트가 사라질 수 있으니까 층 대신에 팀으로」). 층마다 맨 아래 줄로만 걷고 왼쪽 승강기로 층을 오간다.
  * 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판, strip이면 아래에 지표 띠.
  */
-export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor {
+export function buildFloor(depts: DeptSize[], cols: number, strip = true, consoles = SRV_ROWS): Floor {
   const C = Math.max(MIN_COLS, cols);
   /** 오른쪽 팀별 안내판 왼쪽 테두리, 건물 바깥벽 (왼쪽 1, 오른쪽 WALL), 책상 한 자리 칸 수 */
   const BOARD = C - Math.min(BOARD_MAX, BOARD_MIN + Math.floor((C - MIN_COLS) * 0.35));
@@ -300,7 +313,7 @@ export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor
   let y = 1;
   for (const h of hs) (slabs.push(y), (y += h));
   const bottom = y;
-  const walks = hs.map((h, i) => (i === 0 || i === N - 1 ? [slabs[i] + 5] : Array.from({ length: (h - 2) / 4 }, (_, j) => slabs[i] + 5 + 4 * j)));
+  const walks = hs.map((h, i) => (i === 0 || i === N - 1 ? [slabs[i] + h - 1] : Array.from({ length: (h - 2) / 4 }, (_, j) => slabs[i] + 5 + 4 * j)));
   for (let i = 0; i < N; i++) {
     const d = i >= 1 && i <= depts.length ? depts[i - 1] : undefined;
     const team = d?.team === undefined ? undefined : d.color;
@@ -390,29 +403,39 @@ export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor
   g[er][WALL].tint = true;
   if (depts.length) words(er - 2, WALL - 10, "입구", "muted");
 
-  // 맨 아래: 서버실 = 팀 층 책상 자리에 맞춘 콘솔 여섯 (화면은 번호 · 도는 표시 · 시간, 명령은 위에 작게: 책상 번호표처럼),
-  // 남는 오른쪽은 랙 (2026-12-11 「서버실이 가로로 3개 나오고 있는데 디자인 변경」: 그 전에는 콘솔 셋을 건물 너비에 맞춰
-  // 늘여서 넓은 화면에서 40칸짜리 빈 막대 셋이 됐다)
+  // 맨 아래: 서버실 = 콘솔을 세로로 SRV_ROWS대씩 쌓은 줄들 (consoles = 지금까지 동시에 가장 많이 온 직원 수, 줄 수는 그만큼만).
+  // 위에서부터 채우고 다 차면 다음 줄 (OfficeFloor `target`). 2026-12-11 「서버실 가로로 말고 세로로」: 그 전에는 팀 층 책상 자리에 맞춘
+  // 콘솔 여섯을 가로 한 줄로, 그 전에는 건물 너비에 맞춰 늘인 콘솔 셋
   s = slabs[N - 1];
   a = walks[N - 1][0];
   words(s + 1, 13, "서버실 · 명령", "muted");
-  const CON = Math.min(SLOT - 1, 13);
+  const rackFrom = WALL - 3 * SRV_RACKS;
+  /** 첫 통로부터 마지막 콘솔 끝까지 쓸 칸 수. 줄마다 통로 1 + 띄움 1 + 콘솔, 줄 사이 띄움 2 */
+  const room = rackFrom - 3 - DESK0 + 1;
+  const widthOf = (n: number) => Math.floor((room - (n - 1) * 2) / n) - 2;
+  let fits = 1;
+  while (widthOf(fits + 1) >= SRV_W) fits++;
+  const lines = Math.min(fits, Math.max(1, Math.ceil(consoles / SRV_ROWS)));
+  const conW = widthOf(lines);
+  const pitch = conW + 4;
   let conEnd = 0;
-  for (let i = 0; i < PER_ROW; i++) {
-    const x = DESK0 + i * SLOT;
-    const c0 = x + 2 - Math.ceil(CON / 2);
-    const c1 = c0 + CON - 1;
-    set(s + 3, c0, "[", "thing");
-    set(s + 3, c1, "]", "thing");
-    for (let c = c0 + 1; c < c1; c++) set(s + 3, c, " ", "thing");
-    for (let c = c0; c <= c1; c++) set(s + 4, c, "▀", "wood");
-    // 명령 글은 다음 콘솔 앞까지, 마지막 콘솔은 랙 앞까지
-    sp("srv", a, x + 1, { r: s + 3, c0, c1, tagW: i === PER_ROW - 1 ? CON + 1 : SLOT - 1 });
+  for (let j = 0; j < lines; j++) {
+    const aisle = DESK0 + j * pitch;
+    const c0 = aisle + 2;
+    const c1 = c0 + conW - 1;
+    for (let r = s + 2; r < a; r++) g[r][aisle].walk = true;
+    for (let k = 0; k < SRV_ROWS; k++) {
+      const r = s + 2 + 2 * k;
+      set(r, c0, "[", "thing");
+      set(r, c1, "]", "thing");
+      for (let c = c0 + 1; c < c1; c++) set(r, c, " ", "thing");
+      sp("srv", r, aisle, { r, c0, c1 });
+    }
     conEnd = c1;
   }
-  // 랙: 오른쪽 벽에서 콘솔 쪽으로 세 칸마다 (█ + 깜빡이는 ▪)
-  for (let rc = WALL - 3; rc >= conEnd + 3; rc -= 3)
-    for (let r = s + 1; r <= s + 4; r++) (set(r, rc, "█", "rack"), set(r, rc + 1, "▪", "rack"), leds.push({ r, c: rc + 1 }));
+  // 랙: 오른쪽 벽 앞 SRV_RACKS줄, 세 칸마다 (█ + 깜빡이는 ▪)
+  for (let rc = WALL - 3; rc >= rackFrom; rc -= 3)
+    for (let r = s + 1; r < a; r++) (set(r, rc, "█", "rack"), set(r, rc + 1, "▪", "rack"), leds.push({ r, c: rc + 1 }));
   for (let c = 0; c <= WALL + 1; c++) set(R - 1, c, "░", "dim");
 
   // 오른쪽 팀별 안내판

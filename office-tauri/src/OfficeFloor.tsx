@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { checkUsage } from "./accounts";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
 import {
-  CW, LH, MIN_COLS, PER_ROW, buildFloor, cell, cellsOf, fit, floorRows, line, measure, overflow, paint, paintFloor, paintWords, palette, route, text,
+  CW, LH, MIN_COLS, PER_ROW, SRV_ROWS, buildFloor, cell, cellsOf, fit, floorRows, line, measure, overflow, paint, paintFloor, paintWords, palette, route, text,
   textMid,
 } from "./officeArt";
 import type { Cell, Desk as Seat, Floor, Pal, Place, Plate, Spot } from "./officeArt";
@@ -312,7 +312,7 @@ class Crew {
     if (best) return best;
     // 서버실 콘솔 줄: 그 콘솔에 앉은(앉으러 가는) 직원
     for (const s of this.floor.spots.srv) {
-      if (s.con && s.by && (r === s.con.r || r === s.con.r - 1) && c >= s.con.c0 && c <= s.con.c1) return this.actors.get(s.by) ?? null;
+      if (s.con && s.by && r === s.con.r && c >= s.con.c0 && c <= s.con.c1) return this.actors.get(s.by) ?? null;
     }
     // 작업대 칸(번호표부터 앉는 줄까지, 칠하는 사각형과 같은 범위) 안 어디든
     for (const d of this.floor.desks) {
@@ -439,8 +439,9 @@ class Crew {
     }
     const list = f.spots[g];
     let s = a.spot && (list.includes(a.spot) || f.extra[g].includes(a.spot)) ? a.spot : undefined;
+    // 서버실은 위에서부터 차례로 (한 줄이 다 차면 오른쪽 줄), 나머지 방은 직원마다 흩어서
     for (let i = 0; !s && i < list.length; i++) {
-      const x = list[(a.seed * 7 + i) % list.length];
+      const x = list[g === "srv" ? i : (a.seed * 7 + i) % list.length];
       if (!x.by) s = x;
     }
     // 자리가 다 찼으면 그 방 문 앞 복도에 줄 선다
@@ -492,8 +493,8 @@ function bubble(ctx: CanvasRenderingContext2D, f: Floor, P: Pal, r: number, c: n
 }
 
 /**
- * 서버실 콘솔: 화면에 앉은 직원의 번호(팀 색) · 도는 표시 · 돈 시간, 화면 위에 작게 `$ 명령`(책상 번호표 자리).
- * 끝나면 ✓(실패면 ✗)와 걸린 시간을 잠깐 남기고, 비면 `$_`. 명령 글은 Claude가 붙인 설명(없으면 명령 첫 줄)이다
+ * 서버실 콘솔 (한 줄 화면): 앉은 직원의 번호(팀 색) · `$ 명령` · 도는 표시 · 돈 시간. 끝나면 ✓(실패면 ✗)와 걸린 시간을 잠깐 남기고,
+ * 비면 `$_`. 명령 글은 Claude가 붙인 설명(없으면 명령 첫 줄)이다. 2026-12-11 세로로 쌓기 전에는 명령을 화면 위 줄에 작게 썼다
  */
 function drawConsoles(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, k: number) {
   const f = crew.floor;
@@ -505,27 +506,24 @@ function drawConsoles(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, k: numb
     ctx.fillStyle = P.term;
     ctx.fillRect((c0 + 1) * CW, r * LH + 1, (c1 - c0 - 1) * CW, LH - 2);
     const a = s.by ? crew.actors.get(s.by) : undefined;
-    // 화면 안: 번호는 왼쪽, 시간은 오른쪽 끝, 도는 표시(끝나면 ✓·✗)는 그 사이. 좁아서 겹치면 시간을 뺀다
-    const screen = (no: string, noColor: string, mark: string, markColor: string, tm: string) => {
+    // 번호는 왼쪽, 시간은 오른쪽 끝, 도는 표시(끝나면 ✓·✗)는 그 앞, 명령은 그 사이에 남는 만큼
+    const screen = (no: string, noColor: string, what: string, whatColor: string, mark: string, markColor: string, tm: string) => {
       text(ctx, r, c0 + 1, no, noColor, true);
-      const noEnd = c0 + 1 + no.length;
       const tx = c1 - tm.length;
-      const fits = tx - 2 > noEnd;
-      if (fits) text(ctx, r, tx, tm, P.muted);
-      cell(ctx, r, fits ? tx - 2 : Math.min(c1 - 1, noEnd + 1), mark, markColor, true);
+      text(ctx, r, tx, tm, P.muted);
+      cell(ctx, r, tx - 2, mark, markColor, true);
+      const x = c0 + 1 + no.length + 1;
+      if (tx - 3 - x >= 3) text(ctx, r, x, fit(`$ ${what}`, tx - 3 - x), whatColor);
     };
-    const tag = (what: string, color: string) => text(ctx, r - 1, c0, fit(`$ ${what}`, con.tagW), color, false, true);
     if (a?.cmd && a.goal === "srv" && !a.path.length && a.pos.r === s.r && a.pos.c === s.c) {
       const team = a.dept >= 0 ? f.teams[a.dept] : undefined;
       const col = team === undefined ? P.text2 : P.team[team % P.team.length];
       paint(ctx, f, P, r, c0, "[", col, true);
       paint(ctx, f, P, r, c1, "]", col, true);
-      screen(a.no, col, BRAILLE[k % BRAILLE.length], P.work, clock(now - a.cmd.since));
-      tag(a.cmd.text, P.text2);
+      screen(a.no, col, a.cmd.text, P.text2, BRAILLE[k % BRAILLE.length], P.work, clock(now - a.cmd.since));
     } else if (s.after && s.after.until > now) {
       const { no, text: what, took, failed } = s.after;
-      screen(no, P.muted, failed ? "✗" : "✓", failed ? P.ask : P.done, clock(took));
-      tag(what, P.muted);
+      screen(no, P.muted, what, P.muted, failed ? "✗" : "✓", failed ? P.ask : P.done, clock(took));
     } else text(ctx, r, c0 + 1, "$_", P.dim);
   }
 }
@@ -757,6 +755,8 @@ export default function OfficeFloor({ agents, activities, onOpen, selected, ramM
   const crew = useRef<Crew | null>(null);
   /** 팀마다 한 번 늘린 책상 수 (팀원이 들고 날 때마다 층이 줄었다 늘었다 하지 않게) */
   const caps = useRef(new Map<string, number>());
+  /** 서버실 콘솔 수: 동시에 가장 많이 온 직원 수 (줄어들지 않는다, 바닥을 다시 까는 기준) */
+  const srvCap = useRef(SRV_ROWS);
   const shape = useRef("");
   const look = useRef<{ dark: boolean; floor: Floor; P: Pal; layer: HTMLCanvasElement } | null>(null);
   const frame = useRef(0);
@@ -851,47 +851,55 @@ export default function OfficeFloor({ agents, activities, onOpen, selected, ramM
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ctx = el.getContext("2d")!;
     measure(ctx);
-    const old = crew.current;
-    const staying = new Set(old ? [...old.actors.values()].map((a) => a.project) : []);
-    // 에이전트가 다 끝난 팀도 직원이 남아 있으면(나가는 중) 원래 자리에 층을 둔다
-    const order = projectOrder(agents);
-    old?.floor.depts.forEach((n, i) => !order.includes(n) && staying.has(n) && order.splice(Math.min(i, order.length), 0, n));
-    const names = teamNames(order, teams);
-    const depts = order.map((name) => {
-      // 자리 줄 수만큼 (seatRows). 팀원이나 하청이 와서 모자라면 늘린다 (그때 바닥을 다시 깐다)
-      const need = PER_ROW * seatRows(agentOrder(agents.filter((a) => a.lead.project === name)), activities).length;
-      const cap = Math.max(caps.current.get(name) ?? 0, PER_ROW, need);
-      caps.current.set(name, cap);
-      return { name, seats: cap, team: names.get(name), color: teams[name]?.color };
-    });
-    // 화면을 꽉 채운다 (2026-12-11 「화면 꽉차게」): 가장 좁은 폭으로 높이·너비에 맞는 배율을 고르고 (키우기도 한다),
-    // 남는 너비만큼 칸을 늘려 건물·안내판·지표 띠를 넓힌다. 그 전에는 배율 1까지만, 폭은 176칸까지라 넓은 화면에서 가운데만 찼다
-    const fitZ = Math.min(MAX_ZOOM, (box.w - 2) / (MIN_COLS * CW), (box.h - 2) / (floorRows(depts, settings.officeLog) * LH));
-    const z = Math.max(MIN_ZOOM, Math.floor(fitZ * 100) / 100);
-    const cols = Math.max(MIN_COLS, Math.floor((box.w - 2) / (CW * z)));
-    const key = `${cols}|${z}|${settings.officeLog}|${depts.map((d) => `${d.name}:${d.seats}:${d.team}:${d.color}`).join(",")}`;
-    let before: Map<string, Actor> | null = null;
-    if (!old || key !== shape.current) {
-      shape.current = key;
-      const floor = buildFloor(depts, cols, settings.officeLog);
-      crew.current = new Crew(floor, instant);
-      before = old?.actors ?? null;
-      plateHover.current = null;
-      zoom.current = z;
-      el.width = Math.round(floor.cols * CW * dpr * z);
-      el.height = Math.round(floor.rows * LH * dpr * z);
-      el.style.width = `${floor.cols * CW * z}px`;
-      el.style.height = `${floor.rows * LH * z}px`;
+    // 서버실에 갈 직원이 콘솔보다 많으면 콘솔 줄을 늘려 한 번 더 깐다 (줄 선 직원은 새 바닥의 콘솔로 옮긴다)
+    for (let pass = 0; pass < 2; pass++) {
+      const old = crew.current;
+      const staying = new Set(old ? [...old.actors.values()].map((a) => a.project) : []);
+      // 에이전트가 다 끝난 팀도 직원이 남아 있으면(나가는 중) 원래 자리에 층을 둔다
+      const order = projectOrder(agents);
+      old?.floor.depts.forEach((n, i) => !order.includes(n) && staying.has(n) && order.splice(Math.min(i, order.length), 0, n));
+      const names = teamNames(order, teams);
+      const depts = order.map((name) => {
+        // 자리 줄 수만큼 (seatRows). 팀원이나 하청이 와서 모자라면 늘린다 (그때 바닥을 다시 깐다)
+        const need = PER_ROW * seatRows(agentOrder(agents.filter((a) => a.lead.project === name)), activities).length;
+        const cap = Math.max(caps.current.get(name) ?? 0, PER_ROW, need);
+        caps.current.set(name, cap);
+        return { name, seats: cap, team: names.get(name), color: teams[name]?.color };
+      });
+      // 화면을 꽉 채운다 (2026-12-11 「화면 꽉차게」): 가장 좁은 폭으로 높이·너비에 맞는 배율을 고르고 (키우기도 한다),
+      // 남는 너비만큼 칸을 늘려 건물·안내판·지표 띠를 넓힌다. 그 전에는 배율 1까지만, 폭은 176칸까지라 넓은 화면에서 가운데만 찼다
+      const fitZ = Math.min(MAX_ZOOM, (box.w - 2) / (MIN_COLS * CW), (box.h - 2) / (floorRows(depts, settings.officeLog) * LH));
+      const z = Math.max(MIN_ZOOM, Math.floor(fitZ * 100) / 100);
+      const cols = Math.max(MIN_COLS, Math.floor((box.w - 2) / (CW * z)));
+      const srvLines = Math.ceil(srvCap.current / SRV_ROWS);
+      const key = `${cols}|${z}|${settings.officeLog}|${srvLines}|${depts.map((d) => `${d.name}:${d.seats}:${d.team}:${d.color}`).join(",")}`;
+      let before: Map<string, Actor> | null = null;
+      if (!old || key !== shape.current) {
+        shape.current = key;
+        const floor = buildFloor(depts, cols, settings.officeLog, srvLines * SRV_ROWS);
+        crew.current = new Crew(floor, instant);
+        before = old?.actors ?? null;
+        plateHover.current = null;
+        zoom.current = z;
+        el.width = Math.round(floor.cols * CW * dpr * z);
+        el.height = Math.round(floor.rows * LH * dpr * z);
+        el.style.width = `${floor.cols * CW * z}px`;
+        el.style.height = `${floor.rows * LH * z}px`;
+      }
+      const c = crew.current!;
+      c.instant = instant;
+      const deptOf = new Map(order.map((n, i) => [n, i]));
+      // 탭을 막 열었으면(아직 아무도 없었으면) 모두 제자리에서 시작한다
+      c.sync(order.flatMap((n) => agentOrder(agents.filter((a) => a.lead.project === n))), activities, deptOf, before, !old || !old.actors.size);
+      // 대화 기록에서 본 자동 압축 자리는 기억해 두고, 압축을 못 본 대화의 컨텍스트도 그것에 견준다
+      for (const a of Object.values(activities)) if (a.context?.compact_at) noteCompact(a.context.compact_at);
+      // 바닥을 다시 깔 때 목록에서 빠진 직원은 새 바닥에서 입구로 걸어 나간다
+      if (before) for (const a of before.values()) if (!c.actors.has(a.id)) c.adopt(a);
+      const down = [...c.actors.values()].filter((a) => !a.leaving && (a.goal === "srv" || a.next.includes("srv"))).length;
+      if (down <= srvCap.current) break;
+      srvCap.current = down;
     }
     const c = crew.current!;
-    c.instant = instant;
-    const deptOf = new Map(order.map((n, i) => [n, i]));
-    // 탭을 막 열었으면(아직 아무도 없었으면) 모두 제자리에서 시작한다
-    c.sync(order.flatMap((n) => agentOrder(agents.filter((a) => a.lead.project === n))), activities, deptOf, before, !old || !old.actors.size);
-    // 대화 기록에서 본 자동 압축 자리는 기억해 두고, 압축을 못 본 대화의 컨텍스트도 그것에 견준다
-    for (const a of Object.values(activities)) if (a.context?.compact_at) noteCompact(a.context.compact_at);
-    // 바닥을 다시 깔 때 목록에서 빠진 직원은 새 바닥에서 입구로 걸어 나간다
-    if (before) for (const a of before.values()) if (!c.actors.has(a.id)) c.adopt(a);
     draw();
     setBusy(!instant && c.animating());
   }, [agents, activities, box, instant, gone, settings.officeLog, teams]);
