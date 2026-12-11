@@ -1,8 +1,8 @@
 // 사무실 아래 지표 띠 (2026-12-11 캔버스 「ggl 텍스트 아트 사무실 시안」의 J: 「최근 일 말고 내가 확인할 수 있는 유용한 그래프 지수」,
-// 「h, i 정보가 같이」). 왼쪽 = 한 시간 흐름 (일하는 직원 수 · 허락 기다림 줄, Claude 5시간 사용량과 이 속도면 언제 다 쓰나),
+// 「h, i 정보가 같이」). 왼쪽 = 한 시간 흐름 (일하는 직원 수 · 허락 기다림 줄)과 Claude 주간 사용량 게이지,
 // 오른쪽 = 직원별 숫자. 이름과 하는 일은 위 팀별 안내판에 있어서 번호로만 잇는다 (시안 I에서 이름 · 지금 칸을 뺐다).
 // 상태 기록은 앱을 켠 뒤부터라 그 전 분은 비워 둔다. 사용량은 ccsw가 본 값 (보이는 동안 5분마다 새로 본다).
-import { cell, fit, line, text, textMid } from "./officeArt";
+import { CW, LH, cell, fit, line, text } from "./officeArt";
 import type { Pal } from "./officeArt";
 import { minutes, startedAt, usageLog, waited } from "./officeStats";
 import type { Tone, Use } from "./officeStats";
@@ -69,23 +69,10 @@ function bar(ctx: CanvasRenderingContext2D, P: Pal, r: number, c: number, n: num
 /** 컨텍스트 색: 자동 압축이 가까우면 주황, 곧이면 빨강 */
 const contextColor = (P: Pal, pct: number) => (pct >= 85 ? P.ask : pct >= 70 ? P.work : P.done);
 
-/** 5시간 사용량 (%): 초기화 시각이 지났으면 0 (ccsw 목록과 같다) */
 const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 /** 그 기록의 그 시각 주간 사용량 (초기화가 지났으면 0) */
 const weekAt = (u: Use, t: number) => (u.weekReset !== null && u.weekReset <= t ? 0 : u.week ?? 0);
-
-/** 그 시각의 주간 사용량: 앞뒤로 본 값 사이를 잇는다. 처음 본 값보다 앞이면 null */
-function useAt(log: Use[], t: number): number | null {
-  let i = log.length - 1;
-  while (i >= 0 && log[i].t > t) i--;
-  if (i < 0) return null;
-  const a = log[i];
-  const b = log[i + 1];
-  // 그 사이에 초기화됐으면 잇지 않는다
-  if (!b || (a.weekReset !== null && a.weekReset <= b.t)) return weekAt(a, t);
-  return weekAt(a, a.t) + ((weekAt(b, b.t) - weekAt(a, a.t)) * (t - a.t)) / (b.t - a.t);
-}
 
 /** 지난 하루(초기화 뒤) 속도: 하루에 %p. 1시간이 안 되게 봤으면 null */
 function slopeOf(log: Use[], now: number): number | null {
@@ -178,108 +165,71 @@ export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, col
     [hm(hourWait), hourWait ? P.ask : P.text, true],
   ]);
 
-  // ── 왼쪽 아래: Claude 주간 사용량. 이번 주(초기화 7일 전 → 초기화)를 한 폭에: 본 값은 면, 고르게 쓸 때(0 → 100%)와
-  // 지난 하루 속도로 초기화까지 그은 것은 점선 (2026-12-11 「200달러짜리라 주간 사용량만」, 그 전에는 5시간 사용량 1시간)
+  // ── 왼쪽 아래: Claude 주간 사용량 게이지 (2026-12-11 「그래프처럼 말고 게이지로」: 그 전에는 이번 주를 한 폭에 그린 점자 그래프,
+  // 「200달러짜리라 주간 사용량만」 전에는 5시간 사용량). 채운 막대 = 지금, 세로 눈금 = 고르게 쓰면 지금쯤 (이번 주가 지난 만큼),
+  // 막대 색 = 컨텍스트처럼: 넉넉함 · 고르게보다 5%p 넘게 빠름 · 이 속도면 초기화 전에 다 씀(또는 90% 넘음)
   const u0 = r0 + 9;
   const log = usageLog().filter((u) => u.week !== null);
   const last = log[log.length - 1];
   if (!last) {
     line(ctx, u0, 1, [["Claude 주간 사용량", P.text, true], ["   ccsw에서 아직 못 읽었어요 (계정 단추를 누르면 읽어요)", P.muted]]);
   } else {
-    const nowUse = weekAt(last, now);
-    // 초기화가 지났는데 새 값을 아직 못 받았으면 초기화 시각을 모른다: 지금부터 하루 뒤를 끝으로
+    const nowUse = Math.min(100, weekAt(last, now));
+    // 초기화가 지났는데 새 값을 아직 못 받았으면 초기화 시각을 모른다
     const reset = last.weekReset !== null && last.weekReset > now ? last.weekReset : null;
-    const end = reset ?? now + DAY;
-    const start = end - WEEK;
-    const pace = reset === null ? null : ((now - start) / WEEK) * 100;
-    const titleEnd = line(ctx, u0, 1, [
-      ["Claude 주간 사용량", P.text, true],
-      [`   지금 `, P.muted],
-      [`${Math.round(nowUse)}%`, pace !== null && nowUse > pace + 5 ? P.ask : P.text, true],
-      [pace === null ? "" : ` (고르게 쓰면 ${Math.round(pace)}%)`, P.muted],
-      [reset === null ? "" : ` · 초기화 ${dayClock(reset)}`, P.muted],
-    ]);
-    const UR = 4;
-    const dots = UR * 4;
-    const utop = u0 + 1;
-    const X = GW * 2 - 1;
+    const pace = reset === null ? null : Math.max(0, Math.min(100, ((now - (reset - WEEK)) / WEEK) * 100));
     const slope = slopeOf(log, now);
     const perDay = slope === null ? null : Math.max(0, slope);
     const left = perDay ? ((100 - nowUse) / perDay) * DAY : Infinity;
     const before = reset !== null && left < reset - now;
-    // 두 점선이 비슷해 보여서 제목 줄 오른쪽 끝(그래프 끝)에 무엇인지 적는다. 자리가 모자라면 뺀다
-    const legend: [string, string][] = [
-      ...(pace === null ? [] : ([["⠒⠒", P.dim], [" 고르게 쓸 때   ", P.muted]] as [string, string][])),
-      ...(perDay === null ? [] : ([["⠒⠒", before ? P.ask : P.muted], [" 이 속도면", P.muted]] as [string, string][])),
-    ];
-    if (legend.length) {
+    const atReset = reset === null || perDay === null ? null : Math.min(100, nowUse + (perDay * (reset - now)) / DAY);
+    const color = before || nowUse >= 90 ? P.ask : pace !== null && nowUse > pace + 5 ? P.work : P.done;
+    line(ctx, u0, 1, [
+      ["Claude 주간 사용량", P.text, true],
+      [reset === null ? "" : `   초기화 ${dayClock(reset)} · ${dh(reset - now)} 남음`, P.muted],
+    ]);
+    // 막대: 그래프와 같은 폭, 끝에 %
+    const x0 = G0 * CW;
+    const x1 = (G0 + GW - 6) * CW;
+    const gy = (u0 + 2) * LH + 1;
+    const gh = LH - 2;
+    const round = (x: number, w: number, fill: string) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.roundRect(x, gy, w, gh, 3);
+      ctx.fill();
+    };
+    round(x0, x1 - x0, P.dim);
+    if (nowUse > 0) round(x0, Math.max(6, ((x1 - x0) * nowUse) / 100), color);
+    // 25 · 50 · 75%에 바탕색 틈
+    ctx.fillStyle = P.dark ? P.bg : P.floor;
+    for (const q of [0.25, 0.5, 0.75]) ctx.fillRect(Math.round(x0 + (x1 - x0) * q), gy, 1, gh);
+    text(ctx, u0 + 2, G0 + GW - 4, `${Math.round(nowUse)}%`, color, true);
+    // 고르게 쓰면 지금쯤: 막대 위아래로 조금 나오는 세로 눈금 + 아래에 이름 (끝 쪽이면 눈금 왼쪽으로)
+    if (pace !== null) {
+      const px = Math.round(x0 + ((x1 - x0) * pace) / 100);
+      ctx.fillStyle = P.text2;
+      ctx.fillRect(px - 1, gy - 3, 2, gh + 6);
+      const label = `고르게 쓰면 ${Math.round(pace)}%`;
+      const pc = px / CW;
       ctx.save();
       ctx.globalAlpha = 0;
-      const w = line(ctx, u0, 0, legend, true);
+      const w = line(ctx, u0 + 3, 0, [[label, P.muted]], true) + 2;
       ctx.restore();
-      const at = G0 + GW - w;
-      if (at > titleEnd + 2) line(ctx, u0, at, legend, true);
+      if (pc + w < G0 + GW - 6) line(ctx, u0 + 3, pc - 0.5, [["▲ ", P.text2], [label, P.muted]], true);
+      else line(ctx, u0 + 3, pc - w + 0.5, [[label, P.muted], [" ▲", P.text2]], true);
     }
-    const tAt = (x: number) => start + (x / X) * WEEK;
-    const xAt = (t: number) => Math.round(((t - start) / WEEK) * X);
-    const atReset = reset === null || perDay === null ? null : Math.min(100, nowUse + (perDay * (reset - now)) / DAY);
-    // 점 하나 = (줄, 칸, 왼·오른쪽, 높이). 칸마다 색은 하나라 본 값 > 내다본 값 > 고르게 쓸 때 차례로 고른다
-    const cells = new Map<number, { bits: number; rank: number; color: string }>();
-    const dot = (x: number, yy: number, rank: number, color: string) => {
-      const key = (UR - 1 - Math.floor(yy / 4)) * 1000 + (x >> 1);
-      const o = cells.get(key);
-      if (o && o.rank > rank) return;
-      const bit = (x & 1 ? BR_R : BR_L)[yy % 4];
-      if (!o || o.rank < rank) cells.set(key, { bits: bit, rank, color });
-      else o.bits |= bit;
-    };
-    const hOf = (v: number) => Math.max(0, Math.min(dots - 1, Math.round((v / 100) * (dots - 1))));
-    const nowX = xAt(now);
-    for (let x = 0; x <= X; x++) {
-      const t = tAt(x);
-      if (pace !== null && x % 2 === 0) dot(x, hOf(((t - start) / WEEK) * 100), 0, P.dim);
-      if (x > nowX) {
-        if (perDay !== null && x % 2 === 0) dot(x, hOf(Math.min(100, nowUse + (perDay * (t - now)) / DAY)), 1, before ? P.ask : P.muted);
-        continue;
-      }
-      const v = x === nowX ? nowUse : useAt(log, t);
-      if (v === null) {
-        if (x % 2 === 0) cell(ctx, utop + UR - 1, G0 + (x >> 1), "·", P.dim);
-        continue;
-      }
-      for (let yy = 0; yy <= hOf(v); yy++) dot(x, yy, 2, P.hl);
-    }
-    for (const [key, o] of cells) cell(ctx, utop + Math.floor(key / 1000), G0 + (key % 1000), String.fromCharCode(0x2800 + o.bits), o.color);
-    const nowCol = G0 + (nowX >> 1);
-    for (let k = 0; k < UR; k++) cells.has((k * 1000) + (nowX >> 1)) || cell(ctx, utop + k, nowCol, "┊", P.dim);
-    text(ctx, utop, 1, "100%", P.muted, false, true);
-    text(ctx, utop + UR - 1, 4, "0", P.muted, false, true);
-    // 날짜 눈금: 자정마다 (지금·끝 글자와 겹치면 뺀다)
-    const nowLabel = nowCol - 1;
-    const endLabel = G0 + GW - (reset === null ? 2 : 3);
-    let lastLabel = -99;
-    for (let d = new Date(start); d.getTime() <= end; d.setDate(d.getDate() + 1)) {
-      const mid = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-      if (mid < start) continue;
-      const c = G0 + (xAt(mid) >> 1);
-      const s = `${new Date(mid).getMonth() + 1}/${new Date(mid).getDate()}`;
-      if (c - lastLabel < 7 || Math.abs(c - nowLabel) < 7 || c + s.length > endLabel - 1) continue;
-      text(ctx, utop + UR, c, s, P.muted, false, true);
-      lastLabel = c;
-    }
-    text(ctx, utop + UR, nowLabel, "지금", P.muted, false, true);
-    text(ctx, utop + UR, endLabel, reset === null ? "" : "초기화", P.muted, false, true);
     const rate = perDay === null ? "" : ` · 하루에 +${Math.round(perDay)}%p`;
-    if (perDay === null) line(ctx, utop + UR + 1, G0, [["속도를 재는 중이에요 (5분마다 확인, 1시간 넘게 봐야 해요)", P.muted]]);
+    if (perDay === null) line(ctx, u0 + 5, G0, [["속도를 재는 중이에요 (5분마다 확인, 1시간 넘게 봐야 해요)", P.muted]]);
     else if (before)
-      line(ctx, utop + UR + 1, G0, [
+      line(ctx, u0 + 5, G0, [
         ["이 속도면 ", P.muted],
         [dayClock(now + left), P.ask, true],
         ["에 다 써요", P.ask],
         [` · 초기화보다 ${dh(reset! - now - left)} 먼저${rate}`, P.muted],
       ]);
     else
-      line(ctx, utop + UR + 1, G0, [
+      line(ctx, u0 + 5, G0, [
         ["초기화 전까지 넉넉해요", P.done],
         [atReset === null ? "" : ` · 이 속도면 초기화 때 ${Math.round(atReset)}%`, P.muted],
         [rate, P.muted],
