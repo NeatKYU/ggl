@@ -528,6 +528,30 @@ const MOBILE = {
   error: null,
 };
 
+/** 파일 트리에 끌어 놓기 (`copy_in`): 가짜 목록에 더한다. 확장자 없는 이름은 폴더로 보고 안에 README.md 하나 */
+function mockCopyIn(args?: Record<string, unknown>) {
+  const dir = String(args?.dir ?? "");
+  const at = dir ? `${dir}/` : "";
+  const names = ((args?.paths as string[] | undefined) ?? []).map((p) => p.slice(p.lastIndexOf("/") + 1));
+  const isDir = (n: string) => !/\.[a-z0-9]+$/i.test(n);
+  const exists = (n: string) => FILES.some((f) => f === at + n || f.startsWith(`${at}${n}/`));
+  if (args?.clash === "ask") {
+    const taken = names.filter(exists).map((n) => (isDir(n) ? `${n}/` : n));
+    if (taken.length) return { copied: [], taken };
+  }
+  const copied = names.map((n) => {
+    let name = n;
+    if (exists(n) && args?.clash !== "replace") {
+      const dot = isDir(n) ? n.length : n.lastIndexOf(".");
+      for (let i = 2; exists(name); i++) name = `${n.slice(0, dot)} ${i}${n.slice(dot)}`;
+    }
+    const add = isDir(name) ? `${at}${name}/README.md` : at + name;
+    if (!FILES.includes(add)) FILES.push(add);
+    return at + name;
+  });
+  return { copied, taken: [] };
+}
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
   const slow = Number(new URLSearchParams(location.search).get("slow"));
@@ -581,7 +605,9 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     accounts: ACCOUNTS,
     account_usage: ACCOUNTS,
     account_use: "work@example.com 계정으로 바꿨어요",
-    list_files: FILES,
+    // 끌어 놓아 더하면 새 배열이어야 다시 그린다
+    list_files: [...FILES],
+    copy_in: cmd === "copy_in" ? mockCopyIn(args) : null,
     git_bar: cmd === "git_bar" ? gitBar() : null,
     git_menu: cmd === "git_menu" ? gitMenu((args?.sha as string | null) ?? null) : null,
     git_checkouts:

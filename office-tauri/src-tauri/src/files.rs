@@ -96,6 +96,109 @@ pub fn write(root: &str, path: &str, text: &str, expected: Option<u64>) -> Resul
     mtime_ms(&full)
 }
 
+/// 바깥에서 파일 트리에 끌어 놓은 것을 넣은 결과 (`copy_in`)
+#[derive(Serialize, Debug, PartialEq)]
+pub struct CopiedIn {
+    /// 넣은 것 (저장소 기준 경로, 놓은 순서). 같은 이름이 있어 「둘 다 두기」로 넣었으면 바뀐 이름
+    pub copied: Vec<String>,
+    /// `clash`가 `ask`인데 그 폴더에 이미 있는 이름들 (폴더는 끝에 `/`). 하나라도 있으면 아무것도 넣지 않고 돌려준다
+    pub taken: Vec<String>,
+}
+
+/// 바깥(바탕화면·Finder)에서 파일 트리로 끌어 놓은 파일·폴더를 저장소의 `dir`(맨 위면 "")에 복사한다
+/// (2026-12-11 「바탕화면에서 파일을 왼쪽 파일트리에 끌어다 놓으면 파일이 생기도록 vscode처럼」).
+/// 같은 이름이 있을 때 `clash`: `ask` = 넣지 않고 묻는다, `replace` = 덮어쓴다 (폴더는 안의 같은 이름 파일만, 나머지는 둔다),
+/// `keep` = Finder처럼 `이름 2.확장자`로 둘 다 둔다.
+pub fn copy_in(root: &str, dir: &str, sources: &[String], clash: &str) -> Result<CopiedIn, String> {
+    let into = if dir.is_empty() { PathBuf::from(root) } else { resolve(root, dir)? };
+    if !into.is_dir() {
+        return Err("넣을 폴더가 없어요".into());
+    }
+    let mut plan = Vec::new();
+    for src in sources {
+        let src = Path::new(src);
+        let name = src.file_name().ok_or_else(|| format!("이름이 없는 경로예요: {}", src.display()))?;
+        let meta = std::fs::symlink_metadata(src).map_err(|_| format!("없는 파일이에요: {}", src.display()))?;
+        if meta.is_dir() {
+            if let (Ok(s), Ok(d)) = (src.canonicalize(), into.canonicalize()) {
+                if d.starts_with(&s) {
+                    return Err(format!("{} 폴더를 그 안으로 넣을 수는 없어요", name.to_string_lossy()));
+                }
+            }
+        }
+        plan.push((src, into.join(name)));
+    }
+    if clash == "ask" {
+        let taken: Vec<String> = plan
+            .iter()
+            .filter_map(|(_, dest)| {
+                let meta = std::fs::symlink_metadata(dest).ok()?;
+                let name = dest.file_name()?.to_string_lossy().into_owned();
+                Some(if meta.is_dir() { format!("{name}/") } else { name })
+            })
+            .collect();
+        if !taken.is_empty() {
+            return Ok(CopiedIn { copied: vec![], taken });
+        }
+    }
+    let mut copied = Vec::new();
+    for (src, mut dest) in plan {
+        if std::fs::symlink_metadata(&dest).is_ok() {
+            let same = matches!((src.canonicalize(), dest.canonicalize()), (Ok(a), Ok(b)) if a == b);
+            // 덮어쓰기인데 원래 그 자리의 것이면 할 일이 없다 (제 자신에게 복사하면 비어 버린다)
+            if same && clash == "replace" {
+                copied.push(relative(root, &dest));
+                continue;
+            }
+            // 폴더를 파일로(또는 그 반대로) 덮어쓰지 않고 둘 다 둔다. `ask`에서 여기 오는 건 같이 놓은 것끼리 이름이 같을 때
+            let kinds_differ = src.is_dir() != dest.is_dir();
+            if clash != "replace" || same || kinds_differ {
+                dest = free_name(&dest, src.is_dir());
+            }
+        }
+        copy_any(src, &dest).map_err(|e| format!("{}을(를) 넣지 못했어요: {e}", src.display()))?;
+        copied.push(relative(root, &dest));
+    }
+    Ok(CopiedIn { copied, taken: vec![] })
+}
+
+fn relative(root: &str, path: &Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().into_owned()
+}
+
+/// Finder의 「둘 다 두기」처럼 비어 있는 `이름 2.확장자`, `이름 3.확장자` … (폴더는 점이 있어도 끝에 `v1.2 2`)
+fn free_name(dest: &Path, folder: bool) -> PathBuf {
+    let name = dest.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let (stem, ext) = match dest.extension() {
+        Some(e) if !folder => (name[..name.len() - e.len() - 1].to_string(), format!(".{}", e.to_string_lossy())),
+        _ => (name, String::new()),
+    };
+    (2..)
+        .map(|n| dest.with_file_name(format!("{stem} {n}{ext}")))
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .unwrap()
+}
+
+/// 파일은 덮어써서, 폴더는 안을 하나씩 (이미 있는 폴더면 합친다), 링크는 링크 그대로 복사한다
+fn copy_any(src: &Path, dest: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(src)?;
+    if meta.file_type().is_symlink() {
+        if std::fs::symlink_metadata(dest).is_ok_and(|m| !m.is_dir()) {
+            std::fs::remove_file(dest)?;
+        }
+        return std::os::unix::fs::symlink(std::fs::read_link(src)?, dest);
+    }
+    if meta.is_dir() {
+        std::fs::create_dir_all(dest)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            copy_any(&entry.path(), &dest.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    std::fs::copy(src, dest).map(|_| ())
+}
+
 /// HEAD에 있는 그 파일 내용. HEAD에 없는 새 파일이면 없음.
 pub fn head_text(root: &str, path: &str) -> Result<Option<String>, String> {
     text_at(root, "HEAD", path)
@@ -271,8 +374,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn temp_repo() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ggl-files-{}", std::process::id()));
+    /// 시험마다 다른 `name`으로 (시험은 같은 프로세스에서 동시에 돈다)
+    fn temp_repo(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ggl-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("lib")).unwrap();
         let git = |args: &[&str]| Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap();
@@ -289,7 +393,7 @@ mod tests {
 
     #[test]
     fn lists_reads_and_saves_without_clobbering() {
-        let dir = temp_repo();
+        let dir = temp_repo("files");
         let root = dir.to_str().unwrap();
         assert_eq!(list(root).unwrap(), [".gitignore", "lib/main.dart", "new.txt"]);
 
@@ -312,6 +416,63 @@ mod tests {
     }
 
     #[test]
+    fn copies_dropped_files_into_a_folder() {
+        let dir = temp_repo("copy-in");
+        let root = dir.to_str().unwrap();
+        let outside = std::env::temp_dir().join(format!("ggl-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(outside.join("pics/sub")).unwrap();
+        std::fs::write(outside.join("shot.png"), "png").unwrap();
+        std::fs::write(outside.join("main.dart"), "theirs").unwrap();
+        std::fs::write(outside.join("pics/a.png"), "a").unwrap();
+        std::fs::write(outside.join("pics/sub/b.png"), "b").unwrap();
+        let src = |name: &str| outside.join(name).to_string_lossy().into_owned();
+
+        // 새 파일과 폴더는 바로 넣는다 (폴더는 안까지)
+        let got = copy_in(root, "lib", &[src("shot.png"), src("pics")], "ask").unwrap();
+        assert_eq!(got, CopiedIn { copied: vec!["lib/shot.png".into(), "lib/pics".into()], taken: vec![] });
+        assert_eq!(std::fs::read_to_string(dir.join("lib/pics/sub/b.png")).unwrap(), "b");
+        assert!(list(root).unwrap().contains(&"lib/pics/sub/b.png".to_string()));
+
+        // 같은 이름이 있으면 묻기만 하고 아무것도 넣지 않는다
+        let got = copy_in(root, "lib", &[src("main.dart"), src("pics")], "ask").unwrap();
+        assert_eq!(got.taken, ["main.dart", "pics/"]);
+        assert!(got.copied.is_empty());
+        assert_eq!(std::fs::read_to_string(dir.join("lib/main.dart")).unwrap(), "void main() {}\n");
+
+        // 둘 다 두기 = Finder처럼 「이름 2」
+        let got = copy_in(root, "lib", &[src("main.dart")], "keep").unwrap();
+        assert_eq!(got.copied, ["lib/main 2.dart"]);
+        std::fs::create_dir_all(outside.join("v1.2")).unwrap();
+        copy_in(root, "lib", &[src("v1.2")], "keep").unwrap();
+        assert_eq!(copy_in(root, "lib", &[src("v1.2")], "keep").unwrap().copied, ["lib/v1.2 2"]);
+        assert_eq!(std::fs::read_to_string(dir.join("lib/main.dart")).unwrap(), "void main() {}\n");
+
+        // 덮어쓰기: 파일은 바꾸고, 폴더는 같은 이름만 바꾸고 나머지는 둔다
+        std::fs::write(dir.join("lib/pics/keep.txt"), "mine").unwrap();
+        std::fs::write(outside.join("pics/a.png"), "a2").unwrap();
+        copy_in(root, "lib", &[src("main.dart"), src("pics")], "replace").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("lib/main.dart")).unwrap(), "theirs");
+        assert_eq!(std::fs::read_to_string(dir.join("lib/pics/a.png")).unwrap(), "a2");
+        assert_eq!(std::fs::read_to_string(dir.join("lib/pics/keep.txt")).unwrap(), "mine");
+
+        // 저장소 안의 파일을 그 자리에 다시 놓아 덮어쓰기를 골라도 비지 않는다
+        let same = dir.join("new.txt").to_string_lossy().into_owned();
+        assert_eq!(copy_in(root, "", &[same.clone()], "replace").unwrap().copied, ["new.txt"]);
+        assert_eq!(std::fs::read_to_string(dir.join("new.txt")).unwrap(), "hello\n");
+        assert_eq!(copy_in(root, "", &[same], "keep").unwrap().copied, ["new 2.txt"]);
+
+        // 맨 위("")에도, 폴더를 제 안으로는 안 된다, 저장소 밖 폴더는 거절
+        assert_eq!(copy_in(root, "", &[src("shot.png")], "ask").unwrap().copied, ["shot.png"]);
+        let lib = dir.join("lib").to_string_lossy().into_owned();
+        assert!(copy_in(root, "lib/pics", &[lib], "ask").is_err());
+        assert!(copy_in(root, "../x", &[src("shot.png")], "ask").is_err());
+        assert!(copy_in(root, "nope", &[src("shot.png")], "ask").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
     fn refuses_paths_outside_the_repository() {
         assert!(read("/tmp", "../etc/passwd").is_err());
         assert!(write("/tmp", "/etc/hosts", "x", None).is_err());
@@ -323,7 +484,7 @@ mod tests {
 
     #[test]
     fn reads_pictures_at_a_commit() {
-        // temp_repo는 프로세스마다 한 폴더라 같이 도는 다른 시험과 겹친다: 따로
+        // temp_repo의 파일(lib/main.dart, new.txt)과 상관없이 그림 커밋만 있는 저장소를 따로
         let dir = std::env::temp_dir().join(format!("ggl-pictures-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

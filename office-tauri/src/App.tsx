@@ -16,7 +16,7 @@ import GitGraph from "./GitGraph";
 import { getSettings, launchArgs, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
 import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
-import { onDrop, overTerminal } from "./drops";
+import { dropFolder, onDrop, overTerminal } from "./drops";
 import { agentName, commandWord, menuAgents, useCatalog } from "./agentKinds";
 import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
@@ -569,7 +569,8 @@ export default function App() {
     () =>
       onDrop((d) => {
         if (d.type === "leave") return setDropTab(null);
-        const here = !overTerminal(d.x, d.y);
+        // 파일 패널 위는 그 폴더에 넣는다 (FilesPanel → dropIn)
+        const here = !overTerminal(d.x, d.y) && dropFolder(d.x, d.y) === null;
         // over 알림은 같은 경로 배열을 다시 주므로 끄는 동안 다시 그리지 않는다
         if (d.type !== "drop") return setDropTab(here ? d.paths : null);
         setDropTab(null);
@@ -577,6 +578,35 @@ export default function App() {
       }),
     [],
   );
+
+  // ── 파일 패널에 끌어 놓은 파일·폴더를 그 폴더에 복사 (2026-12-11 「바탕화면에서 파일을 왼쪽 파일트리에 끌어다 놓으면 파일이 생기도록
+  // vscode 처럼」, `files.rs`의 `copy_in`). 같은 이름이 있으면 먼저 묻고(덮어쓰기 · 둘 다 두기 · 그만두기), 파일 하나면 VS Code처럼 연다
+  const [clash, setClash] = useState<{ root: string; dir: string; paths: string[]; taken: string[] } | null>(null);
+  const dropIn = async (paths: string[], dir: string, mode: "ask" | "replace" | "keep") => {
+    const at = root;
+    if (!at) return;
+    setClash(null);
+    let got: { copied: string[]; taken: string[] };
+    try {
+      got = await call("copy_in", { root: at, dir, paths, clash: mode });
+    } catch (e) {
+      return say(String(e));
+    }
+    if (got.taken.length) return setClash({ root: at, dir, paths, taken: got.taken });
+    setStamp((n) => n + 1);
+    const list = await call<string[]>("list_files", { root: at }).catch(() => null);
+    const { copied } = got;
+    // 「둘 다 두기」로 이름이 바뀐 것, .gitignore에 걸리거나 빈 폴더라 목록에 안 나오는 것
+    const renamed = copied.filter((p, i) => base(p) !== base(paths[i] ?? p)).map(base);
+    const hidden = list ? copied.filter((p) => !list.some((f) => f === p || f.startsWith(`${p}/`))).length : 0;
+    const where = `${dir || base(at)}/`;
+    say(
+      (copied.length === 1 ? `${where}에 넣었어요 · ${base(copied[0])}` : `${where}에 ${copied.length}개 넣었어요`) +
+        (renamed.length && copied.length > 1 ? ` · 이름 바꿈 ${renamed.join(", ")}` : "") +
+        (hidden ? ` · ${hidden === copied.length ? "" : `${hidden}개는 `}.gitignore에 걸리거나 빈 폴더라 목록엔 안 보여요` : ""),
+    );
+    if (copied.length === 1 && list?.includes(copied[0])) openFile({ root: at, path: copied[0] });
+  };
 
   // ── 퇴근 · 깨우기 ──
   const sleep = async (panes: string[]) => {
@@ -775,6 +805,9 @@ export default function App() {
                 setStamp((n) => n + 1);
               }}
               refreshing={filesSpin}
+              onDropIn={(paths, dir) => void dropIn(paths, dir, "ask")}
+              clash={clash?.root === root ? clash : null}
+              onClash={(choice) => (choice && clash ? void dropIn(clash.paths, clash.dir, choice) : setClash(null))}
             />
           ) : (
             <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 아이콘 줄 맨 위의 + 로 프로젝트를 더해요</p>

@@ -1,6 +1,7 @@
 // 왼쪽 파일 목록(바뀐 파일 표시)과 ⌘P 빠른 열기. 편집기(CodeMirror)를 불러오기 전에도 쓸 수 있게 따로 둔다.
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { IconButton, Loading, revealIn } from "./agents";
+import { dropFolder, onDrop } from "./drops";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
 import { fuzzy } from "./fuzzy";
 import { ChevronDown, ChevronRight, Folder, Refresh, Search } from "./icons";
@@ -34,10 +35,12 @@ const TreeNode = memo(function TreeNode(props: {
   active: string | null;
   changed: Map<string, string>;
   changedDirs: Set<string>;
+  /** 바깥에서 끄는 파일을 넣을 폴더 (칠한다) */
+  dropDir: string | null;
   onToggle: (dir: string) => void;
   onOpen: (path: string) => void;
 }) {
-  const { node, prefix, depth, expanded, active, changed, changedDirs, onToggle, onOpen } = props;
+  const { node, prefix, depth, expanded, active, changed, changedDirs, dropDir, onToggle, onOpen } = props;
   const dirs = [...node.dirs.keys()].sort((a, b) => a.localeCompare(b));
   const pad = { paddingLeft: 6 + depth * 12 };
   // 파일은 폴더의 꺾쇠 자리만큼 더 들여 쓴다
@@ -48,7 +51,8 @@ const TreeNode = memo(function TreeNode(props: {
         const full = prefix + d;
         const open = expanded.has(full);
         return (
-          <div key={full}>
+          // 폴더 줄과 펼친 안이 한 덩어리로 끌어 놓을 곳 (`drops.ts`의 dropFolder)
+          <div key={full} className={`tr-group${dropDir === full ? " drop-on" : ""}`} data-drop={full}>
             <button type="button" className="tr dir" style={pad} onClick={() => onToggle(full)} aria-expanded={open}>
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               <FolderIcon open={open} />
@@ -94,6 +98,12 @@ type TreeProps = {
   onRefresh: () => void;
   /** 새로 읽기를 눌러서 읽는 중 */
   refreshing: boolean;
+  /** 바깥(바탕화면·Finder)에서 끌어 놓은 파일·폴더를 그 폴더(맨 위면 "")에 넣는다 */
+  onDropIn: (paths: string[], dir: string) => void;
+  /** 넣을 폴더에 같은 이름이 있어 묻는 중 (폴더 이름은 끝에 `/`) */
+  clash: { dir: string; taken: string[] } | null;
+  /** 같은 이름 물음의 답: 덮어쓰기 · 둘 다 두기 · 그만두기(null) */
+  onClash: (choice: "replace" | "keep" | null) => void;
 };
 
 /** 펼친 폴더. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
@@ -145,8 +155,45 @@ export function FilesPanel(props: TreeProps) {
     reveal.current = false;
   });
 
+  // ── 바깥에서 끌어 놓기 (VS Code처럼): 끄는 동안 넣을 폴더를 칠하고, 놓으면 그 폴더에 복사 (App의 copy_in) ──
+  const [drag, setDrag] = useState<{ dir: string; paths: string[] } | null>(null);
+  const dropIn = useRef(props.onDropIn);
+  dropIn.current = props.onDropIn;
+  useEffect(
+    () =>
+      onDrop((d) => {
+        const dir = d.type === "leave" ? null : dropFolder(d.x, d.y);
+        if (d.type !== "drop") {
+          // over 알림은 끄는 내내 오니 폴더가 바뀔 때만 다시 그린다
+          return setDrag((g) => (dir === null ? null : g?.dir === dir ? g : { dir, paths: d.paths }));
+        }
+        setDrag(null);
+        if (dir === null || !d.paths.length) return;
+        // 넣은 것이 보이게 그 폴더를 펼친다
+        if (dir) setExpanded((e) => new Set([...e, ...dir.split("/").map((_, i, a) => a.slice(0, i + 1).join("/"))]));
+        dropIn.current(d.paths, dir);
+      }),
+    [],
+  );
+  // 닫힌 폴더 위에 잠깐 머물면 펼친다 (VS Code처럼)
+  useEffect(() => {
+    const dir = drag?.dir;
+    if (!dir || expanded.has(dir)) return;
+    const t = window.setTimeout(() => setExpanded((e) => new Set([...e, dir])), 600);
+    return () => window.clearTimeout(t);
+  }, [drag?.dir]);
+  // 같은 이름 물음은 Esc로 그만둔다
+  const { clash, onClash } = props;
+  useEffect(() => {
+    if (!clash) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClash(null);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [clash, onClash]);
+  const where = (dir: string) => `${dir || base(root)}/`;
+
   return (
-    <section className="pane files" aria-label="파일">
+    <section className={`pane files${drag?.dir === "" ? " drop-on" : ""}`} aria-label="파일" data-drop="">
       <header className="pane-head">
         <label className="root-pick" title="저장소">
           <Folder size={13} />
@@ -175,6 +222,31 @@ export function FilesPanel(props: TreeProps) {
           바뀐 파일 <b>{project.files.length}</b> · {project.branch}
         </p>
       )}
+      {clash && (
+        <div className="confirm" role="group" aria-label="같은 이름 확인">
+          <span>
+            {where(clash.dir)}에 같은 이름이 있어요:{" "}
+            {clash.taken.map((n, i) => (
+              <span key={n}>
+                {i > 0 && ", "}
+                <b>{n}</b>
+              </span>
+            ))}
+            {clash.taken.some((n) => n.endsWith("/")) && <> · 폴더는 안의 같은 이름 파일만 덮어써요</>}
+          </span>
+          <span className="confirm-btns">
+            <button type="button" className="pill dark" onClick={() => onClash("replace")}>
+              덮어쓰기
+            </button>
+            <button type="button" className="pill" onClick={() => onClash("keep")} title="Finder처럼 이름 뒤에 2, 3 … 을 붙여 넣어요">
+              둘 다 두기
+            </button>
+            <button type="button" className="pill" onClick={() => onClash(null)}>
+              그만두기
+            </button>
+          </span>
+        </div>
+      )}
       <div className="pane-body tree" ref={body} role="tree" aria-label={base(root)}>
         {files === null ? (
           <p className="notice">
@@ -191,11 +263,20 @@ export function FilesPanel(props: TreeProps) {
             active={active}
             changed={changed}
             changedDirs={changedDirs}
+            dropDir={drag?.dir ?? null}
             onToggle={toggle}
             onOpen={onOpen}
           />
         )}
       </div>
+      {drag && (
+        <p className="drop-note" aria-hidden="true">
+          <FileTypeIcon path={drag.paths[0] ?? ""} />
+          <span className="drop-note-name">{base(drag.paths[0] ?? "")}</span>
+          {drag.paths.length > 1 && <em>외 {drag.paths.length - 1}개</em>}
+          <span className="drop-note-where">놓으면 {where(drag.dir)}에 넣어요</span>
+        </p>
+      )}
     </section>
   );
 }

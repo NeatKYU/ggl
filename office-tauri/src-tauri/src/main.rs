@@ -340,6 +340,12 @@ async fn write_file(root: String, path: String, text: String, expected: Option<u
     blocking(move || files::write(&root, &path, &text, expected)).await
 }
 
+/// 바깥(바탕화면·Finder)에서 파일 트리에 끌어 놓은 파일·폴더를 저장소의 그 폴더에 복사한다 (VS Code처럼, `files::copy_in`)
+#[tauri::command]
+async fn copy_in(root: String, dir: String, paths: Vec<String>, clash: String) -> Result<files::CopiedIn, String> {
+    blocking(move || files::copy_in(&root, &dir, &paths, &clash)).await
+}
+
 #[tauri::command]
 async fn head_text(root: String, path: String) -> Result<Option<String>, String> {
     blocking(move || files::head_text(&root, &path)).await
@@ -708,6 +714,7 @@ fn main() {
             bytes_at,
             open_url,
             write_file,
+            copy_in,
             head_text,
             project_roots,
             shown_files,
