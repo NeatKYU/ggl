@@ -870,6 +870,8 @@ export default function App() {
               leaving={leaving}
               error={pane ? errors[pane] : undefined}
               focusKey={termFocus}
+              onOpenFile={openFile}
+              roots={allRoots}
             />
           )}
           {activeTab?.kind === "term" && (
@@ -881,6 +883,8 @@ export default function App() {
                   shell={isKeep(activeTab.pane)}
                   dark={theme === "dark"}
                   focusKey={termFocus}
+                  onOpenFile={openFile}
+                  roots={allRoots}
                 />
               </Suspense>
             </div>

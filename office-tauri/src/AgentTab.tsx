@@ -6,7 +6,7 @@
 import { lazy, Suspense } from "react";
 import { IconButton, kindLabel, mb, StatusIcon } from "./agents";
 import { Bot, Files, GitGraph, Leave } from "./icons";
-import type { Agent } from "./types";
+import type { Agent, FileRef } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
 
@@ -24,6 +24,10 @@ type Props = {
   error?: string;
   /** 바뀌면 대화창에 포커스 (옆 패널·탭 줄에서 이 탭을 연 것, App.tsx의 `focusTerm`) */
   focusKey: number;
+  /** 대화창의 파일 경로를 ⌘+클릭했다 */
+  onOpenFile: (f: FileRef) => void;
+  /** Skein의 프로젝트들 (대화창의 파일 경로를 찾을 때) */
+  roots: string[];
 };
 
 export default function AgentTab(props: Props) {
@@ -76,7 +80,14 @@ export default function AgentTab(props: Props) {
       {pane ? (
         <div className="ag-term">
           <Suspense fallback={<div className="agt-note">대화창 여는 중…</div>}>
-            <AgentTerminal pane={pane} dark={props.dark} alive={!!lead} focusKey={props.focusKey} />
+            <AgentTerminal
+              pane={pane}
+              dark={props.dark}
+              alive={!!lead}
+              focusKey={props.focusKey}
+              onOpenFile={props.onOpenFile}
+              roots={props.roots}
+            />
           </Suspense>
         </div>
       ) : (

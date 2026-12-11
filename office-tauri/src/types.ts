@@ -300,7 +300,8 @@ export type LspStatus = {
 };
 
 /** 파일 탭 하나를 여는 방법. rev가 있으면 그 커밋의 바뀐 부분을 읽기만 한다. */
-export type FileRef = { root: string; path: string; rev?: string; diff?: boolean };
+/** 열 파일. `line`은 대화창에서 `파일:줄`을 눌러 열 때 그 줄로 간다 (탭을 가르는 키에는 안 들어간다) */
+export type FileRef = { root: string; path: string; rev?: string; diff?: boolean; line?: number };
 
 /** 편집기에서 열어 달라는 요청. n이 바뀔 때마다 한 번 연다. */
 export type OpenRequest = FileRef & { key: string; n: number };

@@ -342,6 +342,35 @@ async fn project_roots(cwds: Vec<String>) -> Result<Vec<String>, String> {
     blocking(move || Ok(files::roots(&cwds))).await
 }
 
+/// 대화창에 보인 파일 경로들 → 편집기로 열 곳 (없는 파일·폴더는 null, ⌘+클릭으로 Skein에서 열기).
+/// 찾는 곳: Claude 자리면 대화 기록에 남은 최근 작업 폴더들(새것부터, 홈에서 띄우고 다른 저장소에서 일하는 에이전트),
+/// 그 자리의 폴더 (에이전트는 띄운 폴더, 셸은 `cd`한 지금 폴더), 키퍼 자리가 아니면 `cwd`(Skein 안 셸), 그것도 없으면 홈.
+/// 폴더마다 그 저장소 맨 위도. 그래도 없으면 `roots`(Skein의 프로젝트들) 가운데 그 경로가 있는 곳이 하나뿐일 때 그 파일.
+#[tauri::command]
+async fn shown_files(
+    pane: String,
+    cwd: Option<String>,
+    paths: Vec<String>,
+    roots: Vec<String>,
+) -> Result<Vec<Option<files::Shown>>, String> {
+    blocking(move || {
+        let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
+        let slot = keep::is_keep(&pane)
+            .then(|| keep::list().ok()?.into_iter().find(|s| s.id == pane))
+            .flatten();
+        let mut cwds: Vec<String> = slot
+            .as_ref()
+            .filter(|s| s.kind == "claude")
+            .and_then(|s| activity::transcript(s.session.as_deref()?))
+            .map(|t| activity::recent_cwds(&t, 256 * 1024, 4))
+            .unwrap_or_default();
+        cwds.push(slot.map(|s| s.cwd).or(cwd).unwrap_or_else(|| home.to_string_lossy().into_owned()));
+        let dirs = files::search_dirs(&cwds);
+        Ok(paths.iter().map(|p| files::find_shown(&dirs, p, &home, &roots)).collect())
+    })
+    .await
+}
+
 /// 열린 파일들만 지켜본다 (그 폴더만, 하위 폴더는 빼고)
 #[tauri::command]
 fn watch_files(app: AppHandle, state: tauri::State<OpenFiles>, paths: Vec<String>) -> Result<(), String> {
@@ -672,6 +701,7 @@ fn main() {
             write_file,
             head_text,
             project_roots,
+            shown_files,
             watch_files,
             lsp_sync,
             lsp_complete,

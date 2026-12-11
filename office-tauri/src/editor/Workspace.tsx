@@ -257,6 +257,16 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     v.dispatch(setDiagnostics(v.state, diags));
   };
 
+  /** 대화창에서 `파일:줄`을 눌러 열었다: 지금 탭이 그 파일이면 그 줄 처음에 커서를 두고 가운데에 보인다.
+   *  막 바꿔 끼운 화면은 줄 높이를 아직 못 재서 굴리기는 다음 그림에서 한다 */
+  const goLine = (key: string, n?: number) => {
+    const v = view.current;
+    if (!n || !v || activeRef.current !== key) return;
+    const line = v.state.doc.line(Math.min(Math.max(1, n), v.state.doc.lines));
+    v.dispatch({ selection: { anchor: line.from } });
+    window.requestAnimationFrame(() => v.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: "center" }) }));
+  };
+
   const activate = (key: string) => {
     const v = view.current;
     const t = data.current.get(key);
@@ -363,6 +373,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       if (wanted.current === key) {
         activate(key);
         if (diff && !existing.diff) toggleDiff();
+        goLine(key, req.line);
       }
       return;
     }
@@ -420,7 +431,10 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
         mode: firstMode(path),
       });
       setFlags(key, { dirty: false, conflict: false });
-      if (wanted.current === key) activate(key);
+      if (wanted.current === key) {
+        activate(key);
+        goLine(key, req.line);
+      }
       if (rev) return;
       watch();
       if (opened.readonly) flash("UTF-8이 아닌 파일이라 읽기만 할 수 있어요");

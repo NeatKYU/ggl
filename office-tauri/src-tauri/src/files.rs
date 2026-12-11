@@ -157,6 +157,82 @@ fn root_of(cwd: &str) -> Option<String> {
     })
 }
 
+/// 폴더가 든 저장소의 맨 위 폴더 (작업 폴더(worktree)면 그 작업 폴더)
+fn toplevel(dir: &str) -> Option<String> {
+    let out = Command::new("git").arg("-C").arg(dir).args(["rev-parse", "--show-toplevel"]).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// 대화창에 보인 파일을 편집기로 열 곳: 저장소(root)와 그 안의 경로
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Shown {
+    pub root: String,
+    pub path: String,
+}
+
+/// 대화창에 보인 경로를 찾을 폴더들: 폴더마다 그 폴더에서 저장소 맨 위까지 한 칸씩 올라가며 (에이전트는 하위 폴더에
+/// 있어도 저장소 기준 경로나 하위 프로젝트 기준 경로를 말한다: `office-tauri/src-tauri`에서 `src/App.tsx`).
+/// 앞 것부터 찾는다. 요청마다 한 번 만들어 경로마다 git을 다시 부르지 않는다.
+pub fn search_dirs(cwds: &[String]) -> Vec<String> {
+    let mut dirs: Vec<String> = Vec::new();
+    for cwd in cwds {
+        let mut chain = vec![cwd.clone()];
+        if let Some(top) = toplevel(cwd) {
+            // 링크로 들어온 폴더는 git이 실제 경로로 답해서 위로 올라가도 못 만난다: 그때는 맨 위만
+            if Path::new(cwd).starts_with(&top) {
+                chain.extend(Path::new(cwd).ancestors().skip(1).take(8).map(|p| p.to_string_lossy().into_owned()));
+                if let Some(at) = chain.iter().position(|d| *d == top) {
+                    chain.truncate(at + 1);
+                }
+            }
+            if !chain.contains(&top) {
+                chain.push(top);
+            }
+        }
+        for d in chain {
+            if !dirs.contains(&d) {
+                dirs.push(d);
+            }
+        }
+    }
+    dirs
+}
+
+/// 대화창에 보인 경로 `shown`을 찾는다 (⌘+클릭으로 Skein에서 열기, 2026-12-10). `~/`와 `/`로 시작하면 그대로,
+/// 나머지는 `dirs`(`search_dirs`: 에이전트의 최근 작업 폴더들과 띄운 폴더, 그 저장소 맨 위)에서 앞 것부터 찾는다.
+/// 그래도 없으면 Skein의 프로젝트들(`roots`) 가운데 그 경로가 있는 곳이 하나뿐일 때 그것 (둘 이상이면 어느 것인지 몰라서
+/// 링크를 달지 않는다). 있는 파일만 (폴더는 뺀다). root는 프로젝트 목록과 같은 저장소 맨 위라서 옆 패널의 파일 목록이
+/// 그 저장소로 따라온다. 저장소가 아닌 곳의 파일은 그 파일이 든 폴더를 root로 쓴다.
+pub fn find_shown(dirs: &[String], shown: &str, home: &Path, roots: &[String]) -> Option<Shown> {
+    let file = if let Some(rest) = shown.strip_prefix("~/") {
+        home.join(rest)
+    } else if shown.starts_with('/') {
+        PathBuf::from(shown)
+    } else if let Some(here) = dirs.iter().map(|d| Path::new(d).join(shown)).find(|f| f.is_file()) {
+        here
+    } else {
+        let mut found = roots.iter().map(|r| Path::new(r).join(shown)).filter(|f| f.is_file());
+        let one = found.next()?;
+        if found.next().is_some() {
+            return None;
+        }
+        one
+    };
+    if !file.is_file() {
+        return None;
+    }
+    let file = std::fs::canonicalize(&file).ok()?;
+    let dir = file.parent()?.to_string_lossy().into_owned();
+    // 저장소 안의 작업 폴더도 원래 저장소의 파일로 (`root_of`), 저장소 밖의 작업 폴더는 그 작업 폴더의 파일로
+    for root in [root_of(&dir), toplevel(&dir)].into_iter().flatten() {
+        if let Ok(rel) = file.strip_prefix(&root) {
+            return Some(Shown { root, path: rel.to_string_lossy().into_owned() });
+        }
+    }
+    let name = file.file_name()?.to_string_lossy().into_owned();
+    Some(Shown { root: dir, path: name })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +305,59 @@ mod tests {
         assert!(write("/tmp", "/etc/hosts", "x", None).is_err());
         assert!(head_text("/tmp", "a/../../b").is_err());
         assert!(text_at("/tmp", "--output=x", "a").is_err());
+    }
+
+    #[test]
+    fn finds_files_shown_in_a_conversation() {
+        let dir = std::env::temp_dir().join(format!("ggl-shown-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("app/lib/sub")).unwrap();
+        std::fs::create_dir_all(dir.join("home/notes")).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let app = dir.join("app");
+        Command::new("git").arg("-C").arg(&app).args(["init", "-q"]).output().unwrap();
+        std::fs::write(app.join("lib/main.dart"), "").unwrap();
+        std::fs::write(app.join("README.md"), "").unwrap();
+        std::fs::write(dir.join("home/notes/설정.md"), "").unwrap();
+        let web = dir.join("web");
+        std::fs::create_dir_all(web.join("src")).unwrap();
+        Command::new("git").arg("-C").arg(&web).args(["init", "-q"]).output().unwrap();
+        std::fs::write(web.join("src/only.ts"), "").unwrap();
+        std::fs::write(web.join("README.md"), "").unwrap();
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let home = dir.join("home");
+        let at = |cwd: &Path, shown: &str| find_shown(&search_dirs(&[s(cwd)]), shown, &home, &[]);
+        let projects = [s(&app), s(&web)];
+        let anywhere = |cwd: &Path, shown: &str| find_shown(&search_dirs(&[s(cwd)]), shown, &home, &projects);
+        let hit = |root: &Path, path: &str| Some(Shown { root: s(root), path: path.into() });
+
+        // 그 폴더에서, 없으면 저장소 맨 위에서 (에이전트가 하위 폴더에 있어도 저장소 기준 경로를 말한다)
+        assert_eq!(at(&app, "lib/main.dart"), hit(&app, "lib/main.dart"));
+        assert_eq!(at(&app.join("lib/sub"), "README.md"), hit(&app, "README.md"));
+        assert_eq!(at(&app.join("lib"), "./main.dart"), hit(&app, "lib/main.dart"));
+        // 지금 폴더와 저장소 맨 위 사이 폴더 기준 (하위 프로젝트 기준 경로)
+        assert_eq!(at(&app.join("lib/sub"), "main.dart"), hit(&app, "lib/main.dart"));
+        // 저장소 밖으로는 올라가지 않는다
+        assert_eq!(at(&app.join("lib/sub"), "home/notes/설정.md"), None);
+        // 절대 경로, ~/, 저장소 밖 파일은 그 폴더가 root
+        assert_eq!(at(&dir, &s(&app.join("lib/main.dart"))), hit(&app, "lib/main.dart"));
+        assert_eq!(at(&dir, "~/notes/설정.md"), hit(&home.join("notes"), "설정.md"));
+        // 없는 것, 폴더는 링크가 아니다
+        assert_eq!(at(&app, "lib/none.dart"), None);
+        assert_eq!(at(&app, "lib"), None);
+        assert_eq!(at(&dir.join("home"), "main.dart"), None);
+        // 홈 폴더의 에이전트가 말한 다른 저장소 경로: 그 경로가 있는 프로젝트가 하나뿐일 때만
+        assert_eq!(at(&home, "src/only.ts"), None);
+        assert_eq!(anywhere(&home, "src/only.ts"), hit(&web, "src/only.ts"));
+        assert_eq!(anywhere(&home, "lib/main.dart"), hit(&app, "lib/main.dart"));
+        assert_eq!(anywhere(&home, "README.md"), None);
+        // 그 폴더·저장소에 있으면 프로젝트보다 먼저
+        assert_eq!(anywhere(&web, "README.md"), hit(&web, "README.md"));
+        // 홈에서 띄웠어도 최근 작업 폴더(대화 기록의 cwd)가 앞이면 거기서: 새것부터
+        let worked = search_dirs(&[s(&web.join("src")), s(&app.join("lib/sub")), s(&home)]);
+        assert_eq!(worked, [s(&web.join("src")), s(&web), s(&app.join("lib/sub")), s(&app.join("lib")), s(&app), s(&home)]);
+        assert_eq!(find_shown(&worked, "README.md", &home, &[]), hit(&web, "README.md"));
+        assert_eq!(find_shown(&worked, "main.dart", &home, &[]), hit(&app, "lib/main.dart"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

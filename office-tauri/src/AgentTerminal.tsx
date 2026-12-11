@@ -1,6 +1,7 @@
 // 에이전트 대화창: 키퍼 자리의 화면을 그대로 띄운다 (Rust가 키퍼 소켓에 붙는다, term.rs).
 // 눌러서 고르면 키가 에이전트로 간다. 탭을 닫거나 다른 탭으로 가면 붙은 것만 끊고 에이전트는 그대로다.
 // 파일을 창 어디에 끌어다 놓아도 iTerm처럼 경로를 붙여 넣는다 (Claude Code가 그림 경로를 [Image #1]로 바꾼다).
+// 화면의 주소는 ⌘+클릭으로 기본 브라우저, 파일 경로는 ⌘+클릭으로 Skein 편집기 탭에서 연다 (termLinks.ts).
 // xterm.js는 이 화면을 처음 열 때만 불러온다.
 import { useEffect, useRef, useState } from "react";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -10,7 +11,13 @@ import "@xterm/xterm/css/xterm.css";
 import { isKeep, Loading } from "./agents";
 import { call, listenTo } from "./bridge";
 import { getSettings, useSettings } from "./settings";
-import { linkClicks } from "./termLinks";
+import { linkClicks, type ResolvePaths } from "./termLinks";
+import type { FileRef } from "./types";
+
+/** termLinks가 받는 "열 곳" 가운데 Skein에서 열 파일 (뒤에 FileRef JSON) */
+const FILE_LINK = "skein-file:";
+/** 있는 파일인지 물은 답을 이만큼 기억한다 (마우스를 줄 위로 움직일 때마다 묻지 않게, 새로 생긴 파일은 그 뒤에 보이게) */
+const SHOWN_FOR = 10_000;
 
 // catppuccin 색 (밝게: latte, 어둡게: mocha). 바탕은 앱 바탕과 맞춘다.
 const LIGHT: ITheme = {
@@ -277,12 +284,23 @@ type Props = {
   shell?: boolean;
   /** 바뀌면(그리고 처음 뜰 때 0이 아니면) 입력칸에 포커스: 옆 패널·탭 줄 등에서 이 자리를 연 것 (App.tsx의 `focusTerm`) */
   focusKey?: number;
+  /** 화면의 파일 경로를 ⌘+클릭했다: 편집기 탭으로 연다 (`line`이면 그 줄로) */
+  onOpenFile?: (f: FileRef) => void;
+  /** Skein의 프로젝트들: 그 자리의 폴더에 없는 경로가 이 가운데 한 곳에만 있으면 그 파일로 링크 */
+  roots?: string[];
 };
 
-export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey }: Props) {
-  /** 지금 보는 창 (한 번만 만드는 화면 안에서 쓴다) */
+export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey, onOpenFile, roots }: Props) {
+  /** 지금 보는 자리 (한 번만 만드는 화면 안에서 쓴다) */
   const paneNow = useRef(pane);
   paneNow.current = pane;
+  /** Skein 안 셸의 폴더, 파일을 여는 곳 (한 번만 만드는 화면 안에서 쓴다) */
+  const cwdNow = useRef(cwd);
+  cwdNow.current = cwd;
+  const openFileNow = useRef(onOpenFile);
+  openFileNow.current = onOpenFile;
+  const rootsNow = useRef(roots);
+  rootsNow.current = roots;
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   /** 지금 붙어 있는 attach. 다른 에이전트로 바꾸면 이것만 갈아 끼우고 화면(xterm, GPU)은 그대로 쓴다. */
@@ -356,11 +374,49 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey 
       typed.forEach((f) => f(d));
       send(d);
     });
-    // 링크: ⌘를 누른 채 올리면 밑줄, ⌘+누르면 기본 브라우저로 연다 (termLinks.ts)
-    const stopLinks = linkClicks(t, box.current!, (url) => {
-      if (import.meta.env.DEV) devLinks.push(url);
-      call("open_url", { url }).catch(() => {});
-    });
+    // 링크: ⌘를 누른 채 올리면 밑줄, ⌘+누르면 주소는 기본 브라우저로, 파일 경로는 Skein 편집기로 연다 (termLinks.ts)
+    // 경로는 이 자리의 폴더 기준으로 Rust가 찾는다 (`shown_files`: 키퍼 자리면 그 자리의 폴더, 셸은 cd한 지금 폴더)
+    const shown = new Map<string, { at: number; hit: FileRef | null }>();
+    const resolve: ResolvePaths = async (cands) => {
+      const where = `${paneNow.current}\n${cwdNow.current ?? ""}\n${rootsNow.current?.join("|") ?? ""}\n`;
+      const known = (p: string) => {
+        const c = shown.get(where + p);
+        return c && Date.now() - c.at < SHOWN_FOR ? c : undefined;
+      };
+      const ask = [...new Set(cands.map((c) => c.path))].filter((p) => !known(p));
+      if (ask.length) {
+        const got = await call<(FileRef | null)[]>("shown_files", {
+          pane: paneNow.current,
+          cwd: cwdNow.current ?? null,
+          paths: ask,
+          roots: rootsNow.current ?? [],
+        });
+        if (shown.size > 500) shown.clear();
+        ask.forEach((p, i) => shown.set(where + p, { at: Date.now(), hit: got[i] ?? null }));
+      }
+      return cands.map((c) => {
+        const hit = known(c.path)?.hit;
+        return hit ? FILE_LINK + JSON.stringify({ root: hit.root, path: hit.path, line: c.line }) : null;
+      });
+    };
+    const openFile = (f: FileRef) => openFileNow.current?.(f);
+    const stopLinks = linkClicks(
+      t,
+      box.current!,
+      (url) => {
+        if (import.meta.env.DEV) devLinks.push(url);
+        if (url.startsWith(FILE_LINK)) return openFile(JSON.parse(url.slice(FILE_LINK.length)) as FileRef);
+        // 앱이 OSC 8로 단 파일 링크 (`ls --hyperlink` 같은 것)도 편집기로 (open_url은 웹 주소만 연다)
+        if (url.startsWith("file://")) {
+          resolve([{ path: decodeURIComponent(new URL(url).pathname) }])
+            .then(([to]) => to && openFile(JSON.parse(to.slice(FILE_LINK.length)) as FileRef))
+            .catch(() => {});
+          return;
+        }
+        call("open_url", { url }).catch(() => {});
+      },
+      resolve,
+    );
     // 끌어다 놓은 파일: 괄호 붙여넣기(bracketed paste)로 보낸다. iTerm이 보내는 것과 같은 모양이라
     // Claude Code가 "붙여 넣음"으로 받고, Claude Code가 그림 경로를 [Image #N]으로 바꾼다.
     const paste = (paths: string[]) => {

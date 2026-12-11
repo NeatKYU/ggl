@@ -254,6 +254,35 @@ pub fn transcript(session: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// 대화 기록 끝(`tail` 바이트)에 남은 작업 폴더들, 새것부터 다른 것만 `max`개까지. Claude는 기록 줄마다 그때의 작업 폴더
+/// (`"cwd"`, Bash에서 `cd`하면 따라간다)를 적어서, 홈 폴더에서 띄운 에이전트도 지금 어느 저장소에서 일하는지 알 수 있다
+/// (대화창에 보인 파일 경로를 찾을 때, 2026-12-10)
+pub fn recent_cwds(path: &Path, tail: u64, max: usize) -> Vec<String> {
+    let Ok(mut f) = File::open(path) else { return vec![] };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut buf = Vec::new();
+    if f.seek(SeekFrom::Start(len.saturating_sub(tail))).is_err() || f.read_to_end(&mut buf).is_err() {
+        return vec![];
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut found: Vec<String> = Vec::new();
+    for line in text.lines().rev() {
+        let Some(at) = line.find("\"cwd\":\"") else { continue };
+        let rest = &line[at + 6..];
+        // 따옴표로 싼 JSON 글 하나만 떼어 풀어 쓴다 (줄 전체를 읽지 않는다)
+        let Some(cwd) = serde_json::Deserializer::from_str(rest).into_iter::<String>().next().and_then(Result::ok) else {
+            continue;
+        };
+        if !found.contains(&cwd) {
+            found.push(cwd);
+            if found.len() >= max {
+                break;
+            }
+        }
+    }
+    found
+}
+
 fn millis(t: SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -874,5 +903,24 @@ mod tests {
         println!("처음 {first:?}, 다시 {:?}\n{a:#?}", started.elapsed());
         assert!(a.found);
         assert!(again.tools.len() >= a.tools.len());
+    }
+
+    #[test]
+    fn reads_recent_working_folders() {
+        let path = std::env::temp_dir().join(format!("ggl-cwds-{}.jsonl", std::process::id()));
+        let lines = [
+            r#"{"type":"user","cwd":"/a","message":{}}"#,
+            r#"{"type":"assistant","cwd":"/b/\"q\"","sessionId":"x"}"#,
+            r#"{"type":"summary"}"#,
+            r#"{"type":"user","cwd":"/a"}"#,
+            r#"{"type":"user","cwd":"/c/한글"}"#,
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        assert_eq!(recent_cwds(&path, 1 << 20, 5), ["/c/한글", "/a", "/b/\"q\""]);
+        assert_eq!(recent_cwds(&path, 1 << 20, 2), ["/c/한글", "/a"]);
+        // 끝에서 읽은 만큼만 (마지막 줄만큼이면 그 줄만)
+        assert_eq!(recent_cwds(&path, lines[4].len() as u64 + 1, 5), ["/c/한글"]);
+        assert!(recent_cwds(Path::new("/없는/파일.jsonl"), 1024, 5).is_empty());
+        let _ = std::fs::remove_file(&path);
     }
 }

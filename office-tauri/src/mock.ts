@@ -392,6 +392,13 @@ const SCREEN = [
   `${E}38;2;40;160;80m⏺${E}0m ${E}1mUpdate${E}0m(office-tauri/src/AgentGraph.tsx)`,
   `  ⎿  Updated with ${E}32m48 additions${E}0m and ${E}31m12 removals${E}0m`,
   "",
+  // 파일 경로 링크 (⌘+클릭 = 편집기 탭): Claude Code처럼 경로는 파랑, 마크다운 링크는 밑줄까지. 붙은 조사는 떼고 찾는다
+  `${E}38;2;40;160;80m⏺${E}0m 시작은 ${E}38;2;51;102;255mlib/main.dart:3${E}0m 이고, 자세한 순서는 ${E}38;2;51;102;255;4mREADME.md${E}0m에 적어 두었어요.`,
+  "",
+  // 그림 경로: 저장소 안 그림, 빈칸이 든 macOS 스크린숏 이름 (Read로 읽으면 이렇게 보인다)
+  `${E}38;2;40;160;80m⏺${E}0m ${E}1mRead${E}0m(docs/screen.png)`,
+  `${E}38;2;40;160;80m⏺${E}0m ${E}1mRead${E}0m(~/Desktop/스크린샷 2026-12-10 오후 5.29.43.png)`,
+  "",
   `${E}38;2;217;119;87m✻${E}0m ${E}38;2;217;119;87mCooking…${E}0m ${E}2m(42s · ↓ 1.2k tokens · esc to interrupt)${E}0m`,
   "",
   `${E}2m────────────────────────────────────────────────────────────────────${E}0m`,
@@ -596,6 +603,15 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     },
     read_bytes: cmd === "read_bytes" ? await mockPng() : null,
     open_url: null,
+    // 대화창 파일 경로: 가짜 저장소 파일 목록에 있으면 그 파일
+    shown_files:
+      cmd === "shown_files"
+        ? ((args?.paths as string[] | undefined) ?? []).map((p) => {
+            const rel = p.replace(/^\.\//, "");
+            if (p === "~/Desktop/스크린샷 2026-12-10 오후 5.29.43.png") return { root: `${HOME}/Desktop`, path: p.slice(10) };
+            return FILES.includes(rel) ? { root: `${HOME}/dev/Sun-Onboarding`, path: rel } : null;
+          })
+        : null,
     head_text: card ? HEAD_CARD : path.endsWith(".md") || /\.svg$/i.test(path) ? null : sample(path, false),
     write_file: Date.now(),
     project_roots: [`${HOME}/skein`, `${HOME}/dev/Sun-Onboarding`],

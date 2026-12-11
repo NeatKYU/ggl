@@ -1,6 +1,6 @@
 // 대화창 링크 찾기(`src/termLinks.ts`) 시험: xterm 없이 화면 줄을 흉내 내서 어떤 주소를 찾는지 본다.
 //   cd office-tauri && node --experimental-strip-types --no-warnings scripts/term-links-test.ts
-import { findLinks, trimUrl } from "../src/termLinks.ts";
+import { findLinks, findPaths, trimUrl } from "../src/termLinks.ts";
 import type { Row } from "../src/termLinks.ts";
 
 const wide = (ch: string) => /[ᄀ-ᅟ㄰-㆏가-힣]/.test(ch);
@@ -80,6 +80,50 @@ check("다른 주소로 시작하는 줄", urls(2 + l1.length, ["  " + l1, "  ht
 const p1 = "https://github.com/NeatKYU/ggl/pull/42";
 check("넓은 화면에서 짧은 주소 다음 글", urls(12 + p1.length + 1, ["⏺ 자세한 건 " + p1, "  Skein을 다시 켜면 보여요"], 0), [p1]);
 check("화면 줄 모음 없이 맨 아래 줄", findLinks(screen(30, ["https://x.com/a"]), 0, 30).length, 1);
+
+// 파일 경로 (2026-12-10): 후보만 찾는다. 있는 파일인지는 Skein이 본다
+const paths = (cols: number, lines: (string | [string, boolean])[], y: number) =>
+  findPaths(screen(cols, lines), y, cols).map((p) => p.cands.map((c) => c.path + (c.line ? `:${c.line}` : "")));
+check("스크린숏: 저장소 안 경로", paths(80, ["- 아이콘 목록은 앱 저장소의 assets/icon/app_icons.json 파일 하나입니다."], 0), [
+  ["assets/icon/app_icons.json"],
+]);
+check("붙은 조사는 뗀 후보도", paths(80, ["  a. 자세한 순서는 docs/app-icons.md에 적어 두었습니다."], 0), [
+  ["docs/app-icons.md에", "docs/app-icons.md"],
+]);
+check("밑줄 이름은 경로가 아니다", paths(80, ["  b. 앱 시험(app_icon_catalog_files_test)이 실패해서"], 0), []);
+check("가운뎃점으로 나열", paths(80, ["고친 곳: agents.tsx·README.md·CLAUDE.md"], 0), [["agents.tsx"], ["README.md"], ["CLAUDE.md"]]);
+check("문장 끝 점", paths(80, ["고친 곳은 lib/main.dart."], 0), [["lib/main.dart"]]);
+check("주소 안은 경로가 아니다", paths(80, ["https://github.com/a/b.md 를 보세요"], 0), []);
+check("판 번호는 묻지 않는다", paths(80, ["v1.2 에서 3.5 로"], 0), []);
+check("~/ 와 한글 이름", paths(80, ["~/Desktop/herdr-설정.md을 고쳤어요"], 0), [["~/Desktop/herdr-설정.md을", "~/Desktop/herdr-설정.md"]]);
+const lined = findPaths(screen(40, ["  src/App.tsx:285 에서"]), 0, 40)[0];
+check("파일:줄 은 줄까지 칠한다", [lined.cands[0].path, lined.cands[0].line, lined.start, lined.cands[0].end], [
+  "src/App.tsx",
+  285,
+  { x: 2, y: 0 },
+  { x: 16, y: 0 },
+]);
+check("앱이 끊은 긴 경로", paths(30, ["  /Users/sun/dev/client/freezz", "  -app/lib/main.dart 고침"], 0), [
+  ["/Users/sun/dev/client/freezz-app/lib/main.dart"],
+]);
+check("오른쪽 끝에서 마침 끝난 짧은 경로", paths(40, [" ".repeat(31) + "docs/a.md", "  README.md 도"], 0), [["docs/a.md"]]);
+
+// 이름에 빈칸이 든 그림 (2026-12-11 「png파일이나 사진파일은 안열리는거 같은데」): 긴 후보부터
+check("빈칸 든 스크린숏 이름", paths(80, ["⏺ Read(~/Desktop/스크린샷 2026-12-10 오후 5.29.43.png)"], 0), [
+  ["~/Desktop/스크린샷 2026-12-10 오후 5.29.43.png", "~/Desktop/스크린샷", "~/Desktop/"],
+  // 끝 낱말도 따로 후보가 되지만, 긴 이름을 링크로 고르면 대화창이 안의 것은 달지 않는다 (linkClicks)
+  ["5.29.43.png"],
+]);
+const shot = findPaths(screen(80, ["  ~/Desktop/스크린샷 2026-12-10 오후 5.29.43.png를 봤어요"]), 0, 80)[0];
+check("빈칸 든 이름 + 조사: 파일 이름 끝까지 칠한다", [shot.cands[0].path, shot.start, shot.cands[0].end], [
+  "~/Desktop/스크린샷 2026-12-10 오후 5.29.43.png",
+  { x: 2, y: 0 },
+  { x: 47, y: 0 },
+]);
+check("앱이 빈칸에서 줄을 바꾼 스크린숏 이름", paths(40, ["  /Users/sun/Desktop/스크린샷 2026-12-10", "  오후 5.29.43.png"], 0)[0][0], [
+  "/Users/sun/Desktop/스크린샷 2026-12-10 오후 5.29.43.png",
+][0]);
+check("파일 이름으로 끝난 경로는 빈칸 뒤로 잇지 않는다", paths(80, ["docs/a.md 와 b.md"], 0), [["docs/a.md"], ["b.md"]]);
 
 console.log(failed ? `\n${failed}개 실패` : "\n모두 통과");
 process.exit(failed ? 1 : 0);
