@@ -138,6 +138,9 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   깃 그래프 가짜 작업 `stalled=1`(멈춘 머지 띠), `fail=1`(푸시가 거절된 것처럼), `slow=<ms>`(읽는 명령을 늦게 돌려줘서 읽는 중 고리·막대를 본다), `gdiff=<줄>:<파일 번호>`(그 커밋의 그 파일 비교 칸을 연다).
   화면 밖 창(snap.swift, 뒤에서 켠 앱)은 WebKit이 그림 차례를 늦춰서 CodeMirror가 줄 높이를 못 재고 줄 번호가 어긋나 보일 수 있다. 편집기 화면은 헤드리스 Chrome으로도 본다.
   앱과 같은 WebKit으로 보거나 단추를 눌러 보려면 `scripts/snap.swift` (맨 위에 쓰는 법).
+  README 화면(`assets/skein/*.webp`, 밝게·어둡게 한 쌍씩 `<picture>`로): 이 가짜 데이터 미리보기를 헤드리스 Chrome(CDP `Page.captureScreenshot`,
+  1440×900 @2x, WebP 90)으로 찍었다. 사무실 `?theme=light|dark`, 깃 그래프 그림 비교 `?root=/r&git=1&gdiff=1:5`, 편집기 `?root=/r&edit=README.md&md=split`.
+  가짜 이름(freezz-*, Sun-Onboarding)은 `mock.ts`에 이미 공개된 것만 나온다.
   실제 앱은 `open --env "GGL_OFFICE_OPEN=pick=w1:p1" "…/Skein.app"`로 같은 값을 받고, 창은 `screencapture -l <창 번호>`로 찍는다.
   화면이 잠겨 있거나 창이 가려져 있으면 WebKit이 그리지 않아서 하얗게 찍힌다.
 - 사용자 화면을 가리지 않는다: 시험용으로 앱을 켤 때는 `open -g`(뒤에서 켜기)로, 창을 앞으로 가져오는(`activate`) 시험이나 측정은 하지 않는다.
