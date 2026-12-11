@@ -1,6 +1,7 @@
 // 사무실 탭(⌃⇧A)의 텍스트 아트: 글자 칸으로 그린 빌딩 단면 (2026-12-11, 그 전에는 한 층 평면도).
 // 맨 위층 = 자료실(웹)·휴게실(쉼)·대표실(나: 허락·보고, 끝낸 직원), 그 아래 팀마다 한 층, 맨 아래 = 서버실(명령, 세로로 쌓은 콘솔).
 // 왼쪽 승강기로 층을 오가고 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판 (직원마다 하는 일 · 컨텍스트 · 메모리).
+// 화면이 건물보다 넓으면 칸을, 높으면 층 높이를 늘려 꽉 채운다.
 // 벽(상자 글자)은 글꼴 대신 선으로 그려서 칸 사이가 끊기지 않는다. 한글은 2칸 자리를 잡고 글은 통째로 그린다.
 // 바닥 칸과 정지된 그림은 한 번 그려 두고(paintFloor), 움직이는 것(직원·화면·불빛·안내판)만 장면마다 위에 그린다.
 
@@ -251,7 +252,10 @@ const heights = (depts: DeptSize[]) => [6, ...depts.map((d) => 2 + 4 * deskRows(
 /** 건물 줄 수 (맨 위 이름 줄 + 층들 + 맨 아래 바닥 줄 + 땅) */
 const buildingRows = (depts: DeptSize[]) => 1 + heights(depts).reduce((a, b) => a + b, 0) + 2;
 
-/** 바닥 전체 줄 수. 2026-12-11 「아래쪽에 그래프 다 없애자」 전에는 건물 아래에 지표 띠 16줄이 있었다 */
+/**
+ * 바닥 전체 줄 수 (층 높이를 늘리지 않았을 때). 2026-12-11 「아래쪽에 그래프 다 없애자, 빈자리는 높이 늘려서 차지하게」:
+ * 그 전에는 건물 아래에 지표 띠 16줄이 있었다
+ */
 export const floorRows = (depts: DeptSize[]) => buildingRows(depts);
 
 /**
@@ -259,16 +263,21 @@ export const floorRows = (depts: DeptSize[]) => buildingRows(depts);
  * 그 아래 팀마다 한 층, 맨 아래 = 서버실. 층 번호(4F·3F…) 대신 팀 이름을 단다: 프로젝트가 끝나 층이 빠져도 다른 팀 이름은 그대로다
  * (「프로젝트가 사라질 수 있으니까 층 대신에 팀으로」). 층마다 맨 아래 줄로만 걷고 왼쪽 승강기로 층을 오간다.
  * 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판.
+ * extra = 화면을 채우려고 더 쓸 줄 수: 층마다 똑같이 나눠 (남는 줄은 위층부터 하나씩) 층을 높인다. 이름(방 이름 · 팀 이름표 ·
+ * 서버실)은 층 위쪽에 그대로 두고 가구 · 책상 · 콘솔은 걷는 줄과 함께 아래로 내려가서 늘어난 줄은 천장 쪽 여유가 된다
  */
-export function buildFloor(depts: DeptSize[], cols: number, consoles = SRV_ROWS): Floor {
+export function buildFloor(depts: DeptSize[], cols: number, extra = 0, consoles = SRV_ROWS): Floor {
   const C = Math.max(MIN_COLS, cols);
   /** 오른쪽 팀별 안내판 왼쪽 테두리, 건물 바깥벽 (왼쪽 1, 오른쪽 WALL), 책상 한 자리 칸 수 */
   const BOARD = C - Math.min(BOARD_MAX, BOARD_MIN + Math.floor((C - MIN_COLS) * 0.35));
   const WALL = BOARD - 3;
   const SLOT = Math.max(12, Math.floor((WALL - 30) / (PER_ROW - 1)));
-  const hs = heights(depts);
-  const N = hs.length;
-  const R = buildingRows(depts);
+  const base = heights(depts);
+  const N = base.length;
+  /** 층마다 더한 줄 */
+  const pads = base.map((_, i) => Math.floor(extra / N) + (i < extra % N ? 1 : 0));
+  const hs = base.map((h, i) => h + pads[i]);
+  const R = buildingRows(depts) + extra;
   const g: Tile[][] = Array.from({ length: R }, () => Array.from({ length: C }, () => ({ ch: " ", k: "wall" as Ink, walk: false, tint: false })));
   const texts: Floor["texts"] = [];
   const set = (r: number, c: number, ch: string, k: Ink = "wall", walk = false) => {
@@ -309,7 +318,9 @@ export function buildFloor(depts: DeptSize[], cols: number, consoles = SRV_ROWS)
   let y = 1;
   for (const h of hs) (slabs.push(y), (y += h));
   const bottom = y;
-  const walks = hs.map((h, i) => (i === 0 || i === N - 1 ? [slabs[i] + h - 1] : Array.from({ length: (h - 2) / 4 }, (_, j) => slabs[i] + 5 + 4 * j)));
+  const walks = hs.map((h, i) =>
+    i === 0 || i === N - 1 ? [slabs[i] + h - 1] : Array.from({ length: (base[i] - 2) / 4 }, (_, j) => slabs[i] + pads[i] + 5 + 4 * j),
+  );
   for (let i = 0; i < N; i++) {
     const d = i >= 1 && i <= depts.length ? depts[i - 1] : undefined;
     const team = d?.team === undefined ? undefined : d.color;
@@ -342,7 +353,9 @@ export function buildFloor(depts: DeptSize[], cols: number, consoles = SRV_ROWS)
   for (const r of allWalks) (set(r, SHAFT + 2, " ", "wall", true), (g[r][SHAFT + 2].tint = true), (g[r][SHAFT + 1].walk = true));
 
   // 맨 위층: 자료실 · 휴게실 · 대표실 (보고함, 기다리는 자리, 내 책상, 그 앞에 줄 서는 자리). 방 너비는 건물 너비를 28 · 28 · 나머지로
-  let s = slabs[0];
+  /** 방 이름 줄 (층 위쪽), s = 가구 기준 (더한 줄만큼 내려간다) */
+  const roof = slabs[0];
+  let s = slabs[0] + pads[0];
   let a = walks[0][0];
   const span = WALL - 8;
   const L0 = 8;
@@ -351,10 +364,10 @@ export function buildFloor(depts: DeptSize[], cols: number, consoles = SRV_ROWS)
   const G1 = G0 + Math.round(span * 0.28) - 1;
   const B0 = G1 + 2;
   const B1 = WALL - 1;
-  words(s + 1, L0 + 5, "자료실", "muted");
-  words(s + 1, G0 + 3, "휴게실", "muted");
-  words(s + 1, B0 + 3, "대표실", "muted");
-  for (let r = s + 1; r <= s + 4; r++) (set(r, L1 + 1, "│"), set(r, G1 + 1, "│"));
+  words(roof + 1, L0 + 5, "자료실", "muted");
+  words(roof + 1, G0 + 3, "휴게실", "muted");
+  words(roof + 1, B0 + 3, "대표실", "muted");
+  for (let r = roof + 1; r < a; r++) (set(r, L1 + 1, "│"), set(r, G1 + 1, "│"));
   for (const r of [s + 3, s + 4]) for (let c = L0 + 3; c <= L1 - 2; c++) set(r, c, "▥", "shelf");
   for (let c = L0 + 3; c <= L1 - 2; c += 3) sp("lib", a, c);
   put(s + 3, G0 + 1, "[≡]", "thing");
@@ -402,9 +415,10 @@ export function buildFloor(depts: DeptSize[], cols: number, consoles = SRV_ROWS)
   // 맨 아래: 서버실 = 콘솔을 세로로 SRV_ROWS대씩 쌓은 줄들 (consoles = 지금까지 동시에 가장 많이 온 직원 수, 줄 수는 그만큼만).
   // 위에서부터 채우고 다 차면 다음 줄 (OfficeFloor `target`). 2026-12-11 「서버실 가로로 말고 세로로」: 그 전에는 팀 층 책상 자리에 맞춘
   // 콘솔 여섯을 가로 한 줄로, 그 전에는 건물 너비에 맞춰 늘인 콘솔 셋
-  s = slabs[N - 1];
+  const srvRoof = slabs[N - 1];
+  s = slabs[N - 1] + pads[N - 1];
   a = walks[N - 1][0];
-  words(s + 1, 13, "서버실 · 명령", "muted");
+  words(srvRoof + 1, 13, "서버실 · 명령", "muted");
   const rackFrom = WALL - 3 * SRV_RACKS;
   /** 첫 통로부터 마지막 콘솔 끝까지 쓸 칸 수. 줄마다 통로 1 + 띄움 1 + 콘솔, 줄 사이 띄움 2 */
   const room = rackFrom - 3 - DESK0 + 1;
@@ -431,7 +445,7 @@ export function buildFloor(depts: DeptSize[], cols: number, consoles = SRV_ROWS)
   }
   // 랙: 오른쪽 벽 앞 SRV_RACKS줄, 세 칸마다 (█ + 깜빡이는 ▪)
   for (let rc = WALL - 3; rc >= rackFrom; rc -= 3)
-    for (let r = s + 1; r < a; r++) (set(r, rc, "█", "rack"), set(r, rc + 1, "▪", "rack"), leds.push({ r, c: rc + 1 }));
+    for (let r = srvRoof + 1; r < a; r++) (set(r, rc, "█", "rack"), set(r, rc + 1, "▪", "rack"), leds.push({ r, c: rc + 1 }));
   for (let c = 0; c <= WALL + 1; c++) set(R - 1, c, "░", "dim");
 
   // 오른쪽 팀별 안내판

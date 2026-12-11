@@ -7,6 +7,7 @@
 // 직원은 실제 상태와 지금 쓰는 도구를 따라 승강기로 층을 오간다: 웹 = 자료실, 명령 = 서버실 콘솔(번호 · 명령 · 돈 시간, 비운 책상엔 `>_`),
 // 허락 기다림 = 대표실 앞 줄(!), 안 읽음 = 보고함에 보고서(≡)를 넣고 대표실에서 기다림, 쉼 = 휴게실. 누르면 그 에이전트 탭, 두 번 누르면 고정해서 연다.
 // 오른쪽 팀별 안내판 = 팀마다 직원의 번호 · 이름 · 하는 일 · 컨텍스트 · 메모리 (2026-12-11 아래 지표 띠를 빼며 옮겼다).
+// 화면보다 건물이 작으면 칸(너비)과 층 높이를 늘려 꽉 채운다.
 // 걷거나 일하는 직원이 있을 때만 장면을 다시 그리고(일할 때 초당 6번, 걸을 때 14번), 모두 쉬면 그리지 않는다. 움직임을 끄면 걷지 않고 바로 옮긴다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
@@ -895,12 +896,14 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
       const fitZ = Math.min(MAX_ZOOM, (box.w - 2) / (MIN_COLS * CW), (box.h - 2) / (floorRows(depts) * LH));
       const z = Math.max(MIN_ZOOM, Math.floor(fitZ * 100) / 100);
       const cols = Math.max(MIN_COLS, Math.floor((box.w - 2) / (CW * z)));
+      // 남는 높이는 층을 높여 채운다 (2026-12-11 「빈자리 그냥 높이 늘려서 차지하게」: 그 전에는 아래에 지표 띠가 있었다)
+      const extra = Math.max(0, Math.floor((box.h - 2) / (LH * z)) - floorRows(depts));
       const srvLines = Math.ceil(srvCap.current / SRV_ROWS);
-      const key = `${cols}|${z}|${srvLines}|${depts.map((d) => `${d.name}:${d.seats}:${d.team}:${d.color}`).join(",")}`;
+      const key = `${cols}|${z}|${extra}|${srvLines}|${depts.map((d) => `${d.name}:${d.seats}:${d.team}:${d.color}`).join(",")}`;
       let before: Map<string, Actor> | null = null;
       if (!old || key !== shape.current) {
         shape.current = key;
-        const floor = buildFloor(depts, cols, srvLines * SRV_ROWS);
+        const floor = buildFloor(depts, cols, extra, srvLines * SRV_ROWS);
         crew.current = new Crew(floor, instant);
         before = old?.actors ?? null;
         plateHover.current = null;
