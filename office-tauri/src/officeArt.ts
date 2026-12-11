@@ -242,7 +242,7 @@ const heights = (depts: DeptSize[]) => [6, ...depts.map((d) => 2 + 4 * deskRows(
 const buildingRows = (depts: DeptSize[]) => 1 + heights(depts).reduce((a, b) => a + b, 0) + 2;
 
 /** 바닥 전체 줄 수. strip = 아래에 지표 띠를 둔다 */
-export const floorRows = (depts: DeptSize[], strip = true) => buildingRows(depts) + (strip ? 1 + STRIP_ROWS : 0);
+export const floorRows = (depts: DeptSize[], strip = true) => buildingRows(depts) + (strip ? 2 + STRIP_ROWS : 0);
 
 /**
  * 바닥을 만든다 (2026-12-11 캔버스 「ggl 텍스트 아트 사무실 시안」의 J: 시안 B의 빌딩 단면). 맨 위층 = 자료실·휴게실·대표실,
@@ -505,6 +505,17 @@ export function paintFloor(f: Floor, P: Pal, w: number, h: number, scale: number
   x.textBaseline = "middle";
   x.fillStyle = P.bg;
   x.fillRect(0, 0, w, h);
+  // 지표 띠 판: 밝은 테마는 바깥 바탕(베이지)에서 점자 그래프가 묻혀서 건물·안내판처럼 흰 판에 올린다
+  // (2026-12-11 「라이트 모드일 때 밑에 배경색이 어두워서 그래프가 잘 안보이는데」). 띠 위아래로 반 줄씩 띄운다
+  if (f.strip >= 0 && !P.dark) {
+    const top = (f.strip - 0.5) * LH;
+    const bottom = (f.strip + STRIP_ROWS + 0.5) * LH;
+    x.fillStyle = P.floor;
+    x.fillRect(CW / 2, top, w - CW, bottom - top);
+    x.strokeStyle = P.wall;
+    x.lineWidth = 1;
+    x.strokeRect(CW / 2 + 0.5, top + 0.5, w - CW - 1, bottom - top - 1);
+  }
   f.g.forEach((row, r) => row.forEach((t, c) => t.tint && fillTile(x, P, t, c * CW, r * LH, CW + 0.5, LH + 0.5)));
   f.g.forEach((row, r) =>
     row.forEach((t, c) => {
