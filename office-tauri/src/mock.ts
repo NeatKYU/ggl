@@ -100,6 +100,8 @@ const PROJECT: Project = {
     { path: "lib/features/booking/booking_card.dart", status: "M", added: 14, removed: 4, untracked: false },
     // 바뀐 그림 (그림 비교: HEAD는 mockPng(true))
     { path: "docs/screen.png", status: "M", added: null, removed: null, untracked: false },
+    // 바뀐 SVG (깃 그래프 비교 칸에서 그림 ↔ 글)
+    { path: "assets/logo.svg", status: "M", added: 1, removed: 1, untracked: false },
   ],
 };
 
@@ -231,7 +233,7 @@ const COMMIT = (sha: string): CommitInfo => {
     email: "kyu@wegooli.com",
     time: r.time,
     parents: r.merge ? ["d3f84aa0", "a0be9120"] : ["4b7d0130"],
-    files: [...PROJECT.files.slice(0, 4), PROJECT.files[6]].map((f) => ({ ...f, status: f.untracked ? "A" : f.status, untracked: false })),
+    files: [...PROJECT.files.slice(0, 4), PROJECT.files[6], PROJECT.files[7]].map((f) => ({ ...f, status: f.untracked ? "A" : f.status, untracked: false })),
   };
 };
 
@@ -301,6 +303,11 @@ cd office-tauri && npx tauri build --bundles app
 [맨 위로](#ggl-미리보기)
 `;
 
+/** 바뀌기 전 SVG (깃 그래프 그림 비교) */
+const OLD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="240" height="240">
+  <circle cx="60" cy="60" r="50" fill="#2f72d6"/>
+</svg>
+`;
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="240" height="240">
   <rect x="10" y="10" width="100" height="100" rx="24" fill="#e8734a"/>
   <circle cx="60" cy="60" r="26" fill="none" stroke="#fff" stroke-width="8"/>
@@ -605,12 +612,15 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       mtime: 1,
       readonly: false,
     },
-    read_bytes: cmd === "read_bytes" ? await mockPng() : null,
+    read_bytes: cmd === "read_bytes" ? (path.endsWith(".svg") ? new TextEncoder().encode(SVG).buffer : await mockPng()) : null,
     // 커밋에 있던 그림: HEAD와 부모(^)는 바뀌기 전 그림, 커밋 번호면 지금 그림
     bytes_at:
       cmd === "bytes_at"
         ? path.endsWith(".png")
           ? await mockPng(String(args?.rev) === "HEAD" || String(args?.rev).endsWith("^"))
+          : path.endsWith(".svg")
+            ? // 바뀌기 전 SVG는 파란 동그라미, 커밋 번호면 지금 SVG
+              new TextEncoder().encode(String(args?.rev) === "HEAD" || String(args?.rev).endsWith("^") ? OLD_SVG : SVG).buffer
           : (() => {
               throw new Error("none");
             })()

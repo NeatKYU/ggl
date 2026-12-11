@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loading } from "../agents";
 import { call } from "../bridge";
-import { picture } from "./Preview";
+import { picture, svgSize } from "./Preview";
 import ZoomImage, { scrollGroup, ZoomBar, zoomByKey, type Zoom } from "./ZoomImage";
 
 /** 비교할 한쪽: rev = 커밋(`HEAD`, 커밋 번호, `번호^`), 빈 글 = 작업 폴더의 지금 파일. null = 그쪽엔 없다 (새 그림·지운 그림) */
@@ -120,6 +120,9 @@ export default function ImageDiff({ root, before, after, labels, version, ...out
         ]
           .filter(Boolean)
           .join(" · ");
+  // SVG는 벡터라 맞춤이면 칸에 꽉 차게 키우고, 크기는 글의 width·height·viewBox에서 읽는다
+  const isSvg = /\.svg$/i.test(after?.path ?? before?.path ?? "");
+  const svgNat = (sh: Shot | null) => (isSvg && sh ? svgSize(new TextDecoder().decode(sh.data)) : null);
   const side = (s: Shot | null, i: 0 | 1) => (
     <figure className={`img-side ${i ? "add" : "del"}`}>
       <figcaption>
@@ -135,8 +138,14 @@ export default function ImageDiff({ root, before, after, labels, version, ...out
             zoom={zoom}
             onZoom={setZoom}
             group={group}
+            grow={isSvg}
+            natural={svgNat(s)}
             onScale={(v) => setScales((old) => (i ? [old[0], v] : [v, old[1]]))}
-            onNatural={(w, h) => setSizes((old) => (i ? [old[0], `${w}×${h}`] : [`${w}×${h}`, old[1]]))}
+            onNatural={(w, h) => {
+              const [nw, nh] = svgNat(s) ?? [w, h];
+              const size = `${Math.round(nw)}×${Math.round(nh)}`;
+              setSizes((old) => (i ? [old[0], size] : [size, old[1]]));
+            }}
           />
         ) : (
           <span className="img-none">없음</span>

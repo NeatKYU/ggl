@@ -8,12 +8,12 @@ import { getChunks, MergeView, unifiedMergeView } from "@codemirror/merge";
 import { Loading } from "../agents";
 import { call } from "../bridge";
 import { FileTypeIcon } from "../fileIcons";
-import { ArrowDown, ArrowUp, Close, Columns, Diff, Eye, FileIcon } from "../icons";
+import { ArrowDown, ArrowUp, Close, Code, Columns, Diff, Eye, FileIcon, Picture } from "../icons";
 import { hint, hit } from "../shortcuts";
 import type { Changed, Opened } from "../types";
 import { fontTheme } from "./extensions";
 import ImageDiff from "./ImageDiff";
-import { imageType } from "./Preview";
+import { imageType, previewKind } from "./Preview";
 import { languageFor } from "./languages";
 import { palette, savedThemeId, themeExtension } from "./themes";
 
@@ -97,8 +97,11 @@ export default function GitDiff(props: Props) {
   const target = useRef<EditorView | null>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const at = useRef(-1);
+  /** SVG는 처음엔 그림으로, 단추로 글(코드) 비교와 오간다 (2026-12-11 「svg가 gitgraph에서 안보인다」: 글 비교만 있었다) */
+  const svg = previewKind(file.path) === "svg";
+  const [svgPic, setSvgPic] = useState<boolean>(() => load("ggl.svgDiffPicture", true));
   /** 그림이면 글을 읽지 않고 ImageDiff가 두 쪽 그림을 읽는다 */
-  const pic = !!imageType(file.path);
+  const pic = !!imageType(file.path) || (svg && svgPic);
 
   useEffect(() => {
     let alive = true;
@@ -111,7 +114,7 @@ export default function GitDiff(props: Props) {
     return () => {
       alive = false;
     };
-  }, [root, file.path, file.status, sha]);
+  }, [root, file.path, file.status, sha, pic]);
 
   // 편집기를 만든다 (글, 보기, 테마가 바뀌면 새로)
   useEffect(() => {
@@ -241,6 +244,20 @@ export default function GitDiff(props: Props) {
         </span>
         <span className="grow" />
         {!pic && chunks > 0 && <span className="gd-count">{chunks}곳 바뀜</span>}
+        {svg && (
+          <button
+            type="button"
+            className="ib"
+            onClick={() => {
+              setSvgPic(!svgPic);
+              store("ggl.svgDiffPicture", !svgPic);
+            }}
+            title={svgPic ? "글(코드)로 비교" : "그림으로 비교"}
+            aria-label={svgPic ? "글로 비교" : "그림으로 비교"}
+          >
+            {svgPic ? <Code size={15} /> : <Picture size={15} />}
+          </button>
+        )}
         {!pic && (
           <>
         <button type="button" className="ib" onClick={() => go(-1)} disabled={!chunks} title={`이전 바뀐 곳${hint("diffPrev")}`} aria-label="이전 바뀐 곳">

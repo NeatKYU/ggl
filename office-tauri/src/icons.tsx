@@ -262,6 +262,22 @@ export const Eye = (p: Props) => (
   </Svg>
 );
 
+/** 그림 (그림으로 보기) */
+export const Picture = (p: Props) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <circle cx="9" cy="10" r="1.8" />
+    <path d="M21 16l-5-5-9 9" />
+  </Svg>
+);
+
+/** 코드 (글로 보기) */
+export const Code = (p: Props) => (
+  <Svg {...p}>
+    <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
+  </Svg>
+);
+
 /** 고치기 */
 export const Pencil = (p: Props) => (
   <Svg {...p}>
