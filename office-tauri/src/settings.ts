@@ -37,6 +37,8 @@ export type Settings = {
   agents: string[] | null;
   /** 설정에서 직접 추가한 에이전트 (늘 + 메뉴에 보인다) */
   customAgents: CustomAgent[];
+  /** 바꾼 단축키만: 단축키 id → 키 ("Meta+KeyP", 빈 글 = 없앰). 나머지는 shortcuts.ts의 처음 값 */
+  keys: Record<string, string>;
 };
 
 export const DEFAULTS: Settings = {
@@ -57,6 +59,7 @@ export const DEFAULTS: Settings = {
   startTab: "none",
   agents: null,
   customAgents: [],
+  keys: {},
 };
 
 /**
@@ -102,6 +105,11 @@ function load(): Settings {
     const s: Settings = { ...DEFAULTS };
     if (saved && typeof saved === "object")
       for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (k in saved) (s as Record<string, unknown>)[k] = saved[k];
+    const keys: unknown = s.keys;
+    s.keys =
+      keys && typeof keys === "object" && !Array.isArray(keys)
+        ? Object.fromEntries(Object.entries(keys).filter(([, v]) => typeof v === "string"))
+        : {};
     const w: unknown = s.walk;
     s.walk = typeof w === "number" && Number.isFinite(w) ? Math.min(WALK.max, Math.max(WALK.min, Math.round(w))) : WALK.normal;
     return s;

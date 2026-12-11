@@ -12,6 +12,7 @@ import { FileTypeIcon } from "../fileIcons";
 import { Splitter, useStoredSize } from "../split";
 import { call, listenTo } from "../bridge";
 import { Columns, Diff, Eye, Minus, Palette, Plus, Wrap } from "../icons";
+import { hint, hit } from "../shortcuts";
 import type { Diagnostics, FileFlags, LspStatus, Opened, OpenRequest, Problem } from "../types";
 import {
   actions,
@@ -637,10 +638,10 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     return () => window.clearTimeout(timer);
   }, [servers]);
 
-  // ⇧⌘V: 미리보기 켜고 끄기 (미리보기만 보일 때는 편집기에 포커스가 없어서 창에서 듣는다)
+  // ⇧⌘V(설정 → 단축키의 마크다운 미리보기): 미리보기 켜고 끄기 (미리보기만 보일 때는 편집기에 포커스가 없어서 창에서 듣는다)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || !e.shiftKey || e.ctrlKey || e.altKey || e.code !== "KeyV") return;
+      if (!hit(e, "preview")) return;
       const t = activeRef.current && active === activeRef.current ? data.current.get(activeRef.current) : undefined;
       if (!t || !previewKind(t.path)) return;
       e.preventDefault();
@@ -768,7 +769,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
                 type="button"
                 className={`ed-btn${mode === "preview" ? " on" : ""}`}
                 onClick={() => setMode("preview")}
-                title={mode === "preview" ? "글로 보기 (⇧⌘V)" : "미리보기 (⇧⌘V)"}
+                title={`${mode === "preview" ? "글로 보기" : "미리보기"}${hint("preview")}`}
                 aria-label="미리보기"
                 aria-pressed={mode === "preview"}
               >

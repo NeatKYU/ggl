@@ -36,11 +36,12 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from "@codemirror/autocomplete";
-import { gotoLine, highlightSelectionMatches, searchKeymap } from "@codemirror/search";
+import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap } from "@codemirror/search";
 import { lintGutter, lintKeymap } from "@codemirror/lint";
 import { Chunk, unifiedMergeView } from "@codemirror/merge";
 import { call } from "../bridge";
 import type { LspItem } from "../types";
+import { which } from "../shortcuts";
 import { findWidget, openReplace } from "./find";
 
 export type FileInfo = { root: string; path: string; abs: string };
@@ -186,15 +187,28 @@ async function serverCompletion(ctx: CompletionContext): Promise<CompletionResul
   return { from: word ? word.from : ctx.pos, options, validFor: /^[\w$]*$/ };
 }
 
-// ── VS Code 키 (나머지는 CodeMirror 기본 키가 이미 같다: ⌘D, ⌥↑↓, ⇧⌥↑↓, ⌘/, ⌘⇧K, ⌘], ⌘[, ⌘Enter, ⌘F, ⌘G) ──
+// ── VS Code 키 (나머지는 CodeMirror 기본 키가 이미 같다: ⌘D, ⌥↑↓, ⇧⌥↑↓, ⌘/, ⌘⇧K, ⌘], ⌘[, ⌘Enter, ⌘G) ──
+// 저장·찾기·바꾸기는 설정 → 단축키에서 바꿀 수 있어서 shortcuts.ts의 표로 본다 (찾기 상자 안에서도).
+// ⌘P·⌘W 같은 앱 전체 키는 App.tsx가 창에서 먼저 잡는다
+
+const editorShortcuts = keymap.of([
+  {
+    any: (view, e) => {
+      const id = which(e, false);
+      if (id === "save") actions.save();
+      else if (id === "find") openSearchPanel(view);
+      else if (id === "replace") openReplace(view);
+      else return false;
+      e.preventDefault();
+      return true;
+    },
+    scope: "editor search-panel",
+  },
+]);
 
 const vscodeKeys = keymap.of([
-  { key: "Mod-s", run: () => (actions.save(), true), preventDefault: true },
-  { key: "Mod-p", run: () => (actions.quickOpen(), true), preventDefault: true },
-  { key: "Mod-w", run: () => (actions.closeTab(), true), preventDefault: true },
   { key: "Mod-l", run: selectLine, preventDefault: true },
   { key: "Ctrl-g", run: gotoLine, preventDefault: true },
-  { key: "Mod-Alt-f", run: openReplace, preventDefault: true },
   { key: "Alt-z", run: () => (actions.toggleWrap(), true), preventDefault: true },
   { key: "Mod-=", run: () => (actions.zoom(1), true), preventDefault: true },
   { key: "Mod--", run: () => (actions.zoom(-1), true), preventDefault: true },
@@ -264,11 +278,13 @@ export function createState(o: StateOptions): EditorState {
       highlightSelectionMatches(),
       findWidget(),
       indentUnit.of(detectIndent(o.doc)),
+      editorShortcuts,
       vscodeKeys,
       keymap.of([
         ...closeBracketsKeymap,
         ...defaultKeymap,
-        ...searchKeymap,
+        // ⌘F는 위의 찾기 단축키가 (바꿨으면 ⌘F는 편집기 키가 아니다)
+        ...searchKeymap.filter((k) => k.key !== "Mod-f"),
         ...historyKeymap,
         ...foldKeymap,
         ...completionKeymap,

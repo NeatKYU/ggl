@@ -844,6 +844,11 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
   padding: 3px 9px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface-2); color: var(--text);
   font: 600 12.5px "SF Mono", ui-monospace, Menlo, monospace; white-space: nowrap;
 }
+/* 단축키 바꾸기 (SettingsView.tsx의 KeyInput): 누르면 다음 키를 받는다 */
+.set-key { min-width: 76px; text-align: center; cursor: pointer; }
+.set-key:hover { border-color: var(--muted); }
+.set-key.on { border-color: var(--brand); color: var(--brand-ink); background: var(--brand-soft); font-family: inherit; font-weight: 500; }
+.set-key.none { color: var(--muted); font-family: inherit; font-weight: 500; }
 .set-tag { color: var(--muted); font-size: 12px; }
 /* 폰 연결 · 등록 QR (MobileSettings.tsx) */
 .set-qr { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; padding: 16px; border-radius: 10px; background: var(--surface-2); }

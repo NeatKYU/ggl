@@ -4,6 +4,7 @@ import { IconButton, Loading, revealIn } from "./agents";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
 import { fuzzy } from "./fuzzy";
 import { ChevronDown, ChevronRight, Folder, Refresh, Search } from "./icons";
+import { hint } from "./shortcuts";
 import type { Changed, Project } from "./types";
 
 export const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -162,7 +163,7 @@ export function FilesPanel(props: TreeProps) {
           </select>
         </label>
         <span className="grow" />
-        <IconButton label="파일 찾기 (⌘P)" onClick={props.onQuick}>
+        <IconButton label={`파일 찾기${hint("quickOpen")}`} onClick={props.onQuick}>
           <Search size={15} />
         </IconButton>
         <IconButton label={props.refreshing ? "읽는 중…" : "새로 읽기"} busy={props.refreshing} onClick={props.onRefresh}>

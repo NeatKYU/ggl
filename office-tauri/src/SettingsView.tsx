@@ -13,6 +13,19 @@ import { call } from "./bridge";
 import { ago, PairQR, useMobile } from "./MobileSettings";
 import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, WALK, type Settings } from "./settings";
 import { resetSizes } from "./split";
+import {
+  chordOf,
+  keyOf,
+  label,
+  problem,
+  resetAllKeys,
+  resetKey,
+  setKey,
+  setRecording,
+  SHORTCUTS,
+  type Shortcut,
+  type ShortcutId,
+} from "./shortcuts";
 
 export type EditorPrefs = { themeId: string; font: number; wrap: boolean };
 
@@ -49,24 +62,6 @@ function SectionIcon({ id }: { id: SectionId }) {
   const Icon = ICONS[id];
   return <Icon size={17} />;
 }
-
-/** 앱의 단축키 (App.tsx 키 처리, 편집기, 깃 그래프 비교 칸과 같게 둔다) */
-const SHORTCUTS: [string, string][] = [
-  ["파일 찾기", "⌘P"],
-  ["사무실 보기 ↔ 보던 탭", "⌃⇧A"],
-  ["깃 그래프", "⌃⇧G"],
-  ["에이전트 목록", "⌘⇧A"],
-  ["파일 목록", "⌘⇧E"],
-  ["옆 패널 접기", "⌘B"],
-  ["탭 닫기", "⌘W"],
-  ["다음 탭 · 이전 탭", "⌃Tab · ⌃⇧Tab"],
-  ["저장", "⌘S"],
-  ["찾기 · 바꾸기", "⌘F · ⌥⌘F"],
-  ["마크다운 미리보기", "⇧⌘V"],
-  ["비교 칸에서 바뀐 곳 사이로", "⌥↑ · ⌥↓"],
-  ["대화창·터미널의 링크 열기", "⌘ + 클릭"],
-  ["설정", "⌘,"],
-];
 
 /** 지금 기본 모델·추론 강도 (각자 설정 파일)와 Codex가 알려 준 모델 목록 (models.rs) */
 type AgentModels = {
@@ -209,6 +204,63 @@ function readJSON<T>(key: string, fallback: T): T {
   }
 }
 
+/**
+ * 단축키 하나의 키 (설정 → 단축키, 2026-12-11): 누르면 다음에 누른 키로 바꾼다. Esc = 그만두기, ⌫ = 없애기.
+ * 받는 동안은 앱 단축키도 가져가지 않는다 (`setRecording`). 다른 곳을 누르면(단추가 포커스를 잃으면) 그만둔다
+ */
+function KeyInput({ sc, onNote }: { sc: Shortcut; onNote: (id: ShortcutId, text: string | null) => void }) {
+  useSettings();
+  const [on, setOn] = useState(false);
+  const key = keyOf(sc.id);
+  useEffect(() => {
+    if (!on) return;
+    setRecording(true);
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.isComposing) return;
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      if (plain && e.code === "Escape") {
+        onNote(sc.id, null);
+        return setOn(false);
+      }
+      if (plain && (e.code === "Backspace" || e.code === "Delete")) {
+        setKey(sc.id, "");
+        onNote(sc.id, "없앴어요");
+        return setOn(false);
+      }
+      const chord = chordOf(e);
+      // 꾸밈키만 누른 것은 기다린다
+      if (!chord) return;
+      const bad = problem(chord);
+      if (bad) return onNote(sc.id, `${label(chord)}: ${bad}`);
+      const moved = setKey(sc.id, chord);
+      onNote(sc.id, moved ? `「${moved}」에서 쓰던 키라 그쪽은 비웠어요` : null);
+      setOn(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      setRecording(false);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [on]);
+  return (
+    <button
+      type="button"
+      className={`set-kbd set-key${on ? " on" : ""}${key ? "" : " none"}`}
+      aria-label={`${sc.title} 단축키 바꾸기`}
+      title={on ? "새 키를 누르세요 · Esc 그만두기 · ⌫ 없애기" : "눌러서 바꾸기"}
+      onClick={() => {
+        onNote(sc.id, null);
+        setOn((v) => !v);
+      }}
+      onBlur={() => setOn(false)}
+    >
+      {on ? "키를 누르세요…" : key ? label(key) : "없음"}
+    </button>
+  );
+}
+
 function Row({ title, desc, children, below }: { title: string; desc?: string; children?: ReactNode; below?: ReactNode }) {
   return (
     <div className="set-row">
@@ -295,6 +347,8 @@ export default function SettingsView(props: Props) {
   const [themeIds, setThemeIds] = useState(() => ({ light: savedThemeId(false), dark: savedThemeId(true) }));
   // 초기값 함수 안에서 지우면 안 된다: 개발 모드(StrictMode)는 두 번 불러서 두 번째가 "look"이 됐다
   const [sel, setSel] = useState<SectionId>(() => wanted ?? "look");
+  /** 단축키 줄 하나에 잠깐 붙는 말 (옮겨 온 키, 쓸 수 없는 키) */
+  const [keyNote, setKeyNote] = useState<{ id: ShortcutId; text: string } | null>(null);
   useEffect(() => {
     wanted = null;
     const go = (e: Event) => {
@@ -526,8 +580,58 @@ export default function SettingsView(props: Props) {
     {
       id: "keys",
       name: "단축키",
-      note: "지금은 보기만 해요",
-      items: SHORTCUTS.map(([title, keys]) => ({ key: `k:${title}`, title, words: keys, node: <kbd className="set-kbd">{keys}</kbd> })),
+      note: "키를 누르고 새 키를 누르면 바뀌어요 · Esc 그만두기 · ⌫ 없애기",
+      items: [
+        ...SHORTCUTS.map((sc) => {
+          const now = keyOf(sc.id);
+          const changed = now !== sc.def;
+          const note = keyNote?.id === sc.id ? keyNote.text : null;
+          return {
+            key: `k:${sc.id}`,
+            title: sc.title,
+            desc: [sc.where, changed && `처음 ${label(sc.def)}`, note].filter(Boolean).join(" · ") || undefined,
+            words: `${label(now)} ${label(sc.def)} ${sc.where ?? ""} 키`,
+            node: (
+              <>
+                {changed && (
+                  <button
+                    type="button"
+                    className="set-btn"
+                    title={`처음 키(${label(sc.def)})로`}
+                    onClick={() => {
+                      const moved = resetKey(sc.id);
+                      setKeyNote(moved ? { id: sc.id, text: `「${moved}」에서 쓰던 키라 그쪽은 비웠어요` } : null);
+                    }}
+                  >
+                    처음으로
+                  </button>
+                )}
+                <KeyInput sc={sc} onNote={(id, text) => setKeyNote(text ? { id, text } : null)} />
+              </>
+            ),
+          };
+        }),
+        { key: "k:click", title: "대화창·터미널의 링크 · 파일 열기", desc: "바꿀 수 없어요", words: "⌘ 클릭", node: <kbd className="set-kbd">⌘ + 클릭</kbd> },
+        {
+          key: "k:reset",
+          title: "모든 단축키",
+          desc: Object.keys(s.keys).length ? `바꾼 것 ${Object.keys(s.keys).length}개` : "처음 그대로예요",
+          words: "초기화 되돌리기",
+          node: (
+            <button
+              type="button"
+              className="set-btn"
+              disabled={!Object.keys(s.keys).length}
+              onClick={() => {
+                resetAllKeys();
+                setKeyNote(null);
+              }}
+            >
+              처음으로
+            </button>
+          ),
+        },
+      ],
     },
     {
       id: "reset",

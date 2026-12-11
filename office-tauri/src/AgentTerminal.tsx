@@ -170,9 +170,8 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
   t.attachCustomKeyEventHandler((e) => {
     if (e.type === "keypress") return false;
     if (e.type !== "keydown") return true;
-    // ⌃Tab은 앱의 탭 넘기기 (App.tsx 단축키). xterm은 Tab으로 바꿔 에이전트에 보내고 이벤트를 막아서, 대화창에 포커스가
-    // 있으면 탭이 안 넘어갔다 (옆 패널에서 열면 포커스가 대화창으로 오니 더 자주 걸린다, 2026-12-10)
-    if (e.ctrlKey && !e.metaKey && e.code === "Tab") return false;
+    // 앱 단축키(⌃Tab 탭 넘기기 같은)는 App.tsx가 창에서 먼저 잡아 여기 오지 않는다 (2026-12-11 단축키 바꾸기 전에는 ⌃Tab만
+    // 여기서 넘겼다: xterm이 Tab으로 바꿔 에이전트에 보내고 이벤트를 막아서 대화창에 포커스가 있으면 탭이 안 넘어갔다)
     // Shift+Enter는 줄바꿈: xterm은 그냥 Enter(\r)로 보내서 Claude가 바로 보내 버렸다.
     // kitty 키보드 규약의 Shift+Enter를 보낸다 (Claude가 줄바꿈으로 받는다).
     if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {

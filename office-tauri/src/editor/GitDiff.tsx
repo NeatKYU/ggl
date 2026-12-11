@@ -8,6 +8,7 @@ import { Loading } from "../agents";
 import { call } from "../bridge";
 import { FileTypeIcon } from "../fileIcons";
 import { ArrowDown, ArrowUp, Close, Columns, Diff, Eye, FileIcon } from "../icons";
+import { hint, hit } from "../shortcuts";
 import type { Changed, Opened } from "../types";
 import { fontTheme } from "./extensions";
 import { languageFor } from "./languages";
@@ -204,8 +205,8 @@ export default function GitDiff(props: Props) {
       tabIndex={-1}
       onKeyDown={(e) => {
         if (e.key === "Escape") props.onClose();
-        else if (e.altKey && e.key === "ArrowDown") go(1);
-        else if (e.altKey && e.key === "ArrowUp") go(-1);
+        else if (hit(e.nativeEvent, "diffNext")) go(1);
+        else if (hit(e.nativeEvent, "diffPrev")) go(-1);
         else return;
         e.preventDefault();
       }}
@@ -224,10 +225,10 @@ export default function GitDiff(props: Props) {
         </span>
         <span className="grow" />
         {chunks > 0 && <span className="gd-count">{chunks}곳 바뀜</span>}
-        <button type="button" className="ib" onClick={() => go(-1)} disabled={!chunks} title="이전 바뀐 곳 (⌥↑)" aria-label="이전 바뀐 곳">
+        <button type="button" className="ib" onClick={() => go(-1)} disabled={!chunks} title={`이전 바뀐 곳${hint("diffPrev")}`} aria-label="이전 바뀐 곳">
           <ArrowUp size={15} />
         </button>
-        <button type="button" className="ib" onClick={() => go(1)} disabled={!chunks} title="다음 바뀐 곳 (⌥↓)" aria-label="다음 바뀐 곳">
+        <button type="button" className="ib" onClick={() => go(1)} disabled={!chunks} title={`다음 바뀐 곳${hint("diffNext")}`} aria-label="다음 바뀐 곳">
           <ArrowDown size={15} />
         </button>
         <button

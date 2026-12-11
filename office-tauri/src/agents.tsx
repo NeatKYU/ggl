@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onFrame, reducedMotion } from "./ticker";
 import { agentName } from "./agentKinds";
 import { KindMark } from "./agentNode";
+import { hint } from "./shortcuts";
 import { FolderIcon } from "./fileIcons";
 import { teamColor, teamNames, useTeams } from "./teams";
 import {
@@ -469,7 +470,7 @@ export function AgentsPanel(props: PanelProps) {
           aria-pressed={props.officeOn}
           aria-label="사무실 보기"
           onClick={props.onOffice}
-          title={props.officeOn ? "보던 탭으로 (⌃⇧A)" : "오른쪽에 사무실 보기 (⌃⇧A)"}
+          title={`${props.officeOn ? "보던 탭으로" : "오른쪽에 사무실 보기"}${hint("office")}`}
         >
           <Building size={15} />
         </button>

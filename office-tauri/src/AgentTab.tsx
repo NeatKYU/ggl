@@ -6,6 +6,7 @@
 import { lazy, Suspense } from "react";
 import { IconButton, kindLabel, mb, StatusIcon } from "./agents";
 import { Bot, Files, GitGraph, Leave } from "./icons";
+import { hint } from "./shortcuts";
 import type { Agent, FileRef } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
@@ -52,7 +53,7 @@ export default function AgentTab(props: Props) {
           <IconButton label="이 저장소의 파일 목록" onClick={() => props.onFiles(lead.cwd)}>
             <Files size={16} />
           </IconButton>
-          <IconButton label="이 저장소의 깃 그래프 (⌃⇧G)" onClick={() => props.onGit(lead.cwd)}>
+          <IconButton label={`이 저장소의 깃 그래프${hint("git")}`} onClick={() => props.onGit(lead.cwd)}>
             <GitGraph size={16} />
           </IconButton>
           {lead.can_sleep && pane && (

@@ -16,6 +16,7 @@ import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
 import { getSettings, launchArgs, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
+import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
 import { agentName, commandWord, menuAgents, useCatalog } from "./agentKinds";
 import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
@@ -522,26 +523,31 @@ export default function App() {
     })();
   }, [office !== null]);
 
-  // ── 단축키 (편집기 안에서 이미 처리한 키는 건너뛴다) ──
+  // ── 단축키 (키는 shortcuts.ts의 표, 설정 → 단축키에서 바꾼다) ──
+  // 창에서 가장 먼저(capture) 잡아서 편집기·대화창보다 앞선다: 사람이 정한 키가 편집기 키(⌘D 같은)와 겹쳐도 어디서나 같게.
+  // 잡은 키는 편집기·대화창(xterm)에 가지 않는다 (예전엔 ⌃Tab을 xterm이 Tab으로 바꿔 에이전트에 보냈다). 설정에서 키를 받는 중이면 건드리지 않는다
   useEffect(() => {
+    const run: Record<string, () => boolean | void> = {
+      quickOpen: () => openQuick(),
+      git: () => toggleGit(),
+      office: () => toggleOffice(),
+      settings: () => openSettings(),
+      agents: () => showView("agents"),
+      files: () => showView("files"),
+      side: () => setView((v) => (v ? null : "agents")),
+      closeTab: () => (active ? closeTab(active) : false),
+      nextTab: () => cycleTab(1),
+      prevTab: () => cycleTab(-1),
+    } satisfies Partial<Record<ShortcutId, () => boolean | void>>;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const cmd = e.metaKey && !e.ctrlKey;
-      let done = true;
-      if (cmd && !e.shiftKey && e.code === "KeyP") openQuick();
-      else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyG") toggleGit();
-      else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === "KeyA") toggleOffice();
-      else if (cmd && !e.shiftKey && e.code === "Comma") openSettings();
-      else if (cmd && e.shiftKey && e.code === "KeyA") showView("agents");
-      else if (cmd && e.shiftKey && e.code === "KeyE") showView("files");
-      else if (cmd && !e.shiftKey && e.code === "KeyB") setView((v) => (v ? null : "agents"));
-      else if (cmd && !e.shiftKey && e.code === "KeyW" && active) closeTab(active);
-      else if (e.ctrlKey && e.code === "Tab") cycleTab(e.shiftKey ? -1 : 1);
-      else done = false;
-      if (done) e.preventDefault();
+      if (isRecording()) return;
+      const id = which(e, true);
+      if (!id || run[id]?.() === false) return;
+      e.preventDefault();
+      e.stopPropagation();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
 
   // ── 퇴근 · 깨우기 ──
@@ -673,7 +679,7 @@ export default function App() {
         </ActButton>
         <ActButton
           on={view === "agents"}
-          label={["에이전트 (⌘⇧A)", waiting.length && `허락 기다림 ${waiting.length}`, reports.length && `보고 ${reports.length}`].filter(Boolean).join(" · ")}
+          label={[`에이전트${hint("agents")}`, waiting.length && `허락 기다림 ${waiting.length}`, reports.length && `보고 ${reports.length}`].filter(Boolean).join(" · ")}
           onClick={() => showView("agents")}
         >
           <Bot size={21} />
@@ -681,17 +687,17 @@ export default function App() {
             <i className={`badge ${waiting.length ? "ask" : "report"}`}>{waiting.length || reports.length}</i>
           )}
         </ActButton>
-        <ActButton on={view === "files"} label="파일 (⌘⇧E)" onClick={() => showView("files")}>
+        <ActButton on={view === "files"} label={`파일${hint("files")}`} onClick={() => showView("files")}>
           <Files size={20} />
         </ActButton>
-        <ActButton on={activeTab?.kind === "git"} label="깃 그래프 (⌃⇧G)" onClick={toggleGit}>
+        <ActButton on={activeTab?.kind === "git"} label={`깃 그래프${hint("git")}`} onClick={toggleGit}>
           <GitIcon size={20} />
         </ActButton>
         <span className="grow" />
-        <ActButton on={activeTab?.kind === "settings"} label="설정 (⌘,)" onClick={openSettings}>
+        <ActButton on={activeTab?.kind === "settings"} label={`설정${hint("settings")}`} onClick={openSettings}>
           <Gear size={19} />
         </ActButton>
-        <ActButton label={view ? "옆 패널 접기 (⌘B)" : "옆 패널 펴기 (⌘B)"} onClick={() => setView((v) => (v ? null : "agents"))}>
+        <ActButton label={`${view ? "옆 패널 접기" : "옆 패널 펴기"}${hint("side")}`} onClick={() => setView((v) => (v ? null : "agents"))}>
           <PanelLeft size={19} />
         </ActButton>
       </nav>
@@ -796,7 +802,7 @@ export default function App() {
                   type="button"
                   className={`tab-x${f?.dirty ? " dirty" : ""}`}
                   onClick={() => closeTab(t.key)}
-                  title="닫기 (⌘W)"
+                  title={`닫기${hint("closeTab")}`}
                   aria-label={`${tabTitle(t)} 닫기`}
                 >
                   {f?.dirty ? <i className="dirty-dot" /> : <Close size={12} />}
@@ -958,7 +964,7 @@ export default function App() {
           </span>
         )}
         {project && (
-          <button type="button" className="sb-item" onClick={toggleGit} title={`${base(project.root)} · 깃 그래프 (⌃⇧G)`}>
+          <button type="button" className="sb-item" onClick={toggleGit} title={`${base(project.root)} · 깃 그래프${hint("git")}`}>
             <Branch size={12} /> {project.branch}
             {project.ahead ? ` ↑${project.ahead}` : ""}
             {project.behind ? ` ↓${project.behind}` : ""}
