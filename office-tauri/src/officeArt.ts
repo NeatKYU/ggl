@@ -213,21 +213,22 @@ export type Floor = {
 };
 
 /**
- * 팀 층 책상: 한 줄에 PER_ROW자리, 한 자리는 SLOT칸 (책상 4칸 + 사이 8칸, 번호표는 책상 위).
+ * 팀 층 책상: 한 줄에 PER_ROW자리, 한 자리는 12칸 이상 (책상 4칸 + 사이, 번호표는 책상 위. 넓게 깔면 사이가 벌어진다).
  * 사람이 더 오면 그 층에 책상 줄을 하나 더 놓는다 (층이 4줄 높아진다). 팀원·하청은 맡긴 에이전트 오른쪽에 붙여 앉는다
  * (`OfficeFloor.tsx`의 `seatRows`). 2026-12-11 빌딩 단면으로 바꾸기 전에는 방마다 한 줄에 넷, 한 자리 7칸이었다.
  */
 export const PER_ROW = 6;
-const SLOT = 12;
 /** 첫 책상 칸 */
 const DESK0 = 12;
-/** 건물 바깥벽 (왼쪽 1, 오른쪽 WALL). 승강기는 3~7칸, 가운데 5칸으로 오르내린다 */
-const WALL = 94;
+/** 승강기는 3~7칸, 가운데 5칸으로 오르내린다 */
 const SHAFT = 5;
-/** 오른쪽 팀별 안내판 왼쪽 테두리 */
-const BOARD = 97;
-/** 이보다 좁게 깔지 않는다 (건물 96칸 + 안내판 43칸. 좁은 화면은 줄여 그린다) */
+/**
+ * 이보다 좁게 깔지 않는다 (건물 96칸 + 안내판 43칸. 좁은 화면은 줄여 그린다). 더 넓게 깔면 (화면을 꽉 채우려고, 2026-12-11
+ * 「화면 꽉차게」) 늘어난 칸의 35%를 안내판에 (70칸까지), 나머지를 건물에 준다: 방·책상 사이·콘솔이 그만큼 넓어진다
+ */
 export const MIN_COLS = 140;
+const BOARD_MIN = 43;
+const BOARD_MAX = 70;
 /** 맨 아래 지표 띠 줄 수 (건물과의 사이 한 줄은 뺀 것) */
 export const STRIP_ROWS = 16;
 const deskRows = (seats: number) => Math.max(1, Math.ceil(seats / PER_ROW));
@@ -251,6 +252,10 @@ export const floorRows = (depts: DeptSize[], strip = true) => buildingRows(depts
  */
 export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor {
   const C = Math.max(MIN_COLS, cols);
+  /** 오른쪽 팀별 안내판 왼쪽 테두리, 건물 바깥벽 (왼쪽 1, 오른쪽 WALL), 책상 한 자리 칸 수 */
+  const BOARD = C - Math.min(BOARD_MAX, BOARD_MIN + Math.floor((C - MIN_COLS) * 0.35));
+  const WALL = BOARD - 3;
+  const SLOT = Math.max(12, Math.floor((WALL - 30) / (PER_ROW - 1)));
   const hs = heights(depts);
   const N = hs.length;
   const R = buildingRows(depts);
@@ -326,47 +331,55 @@ export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor
   for (let r = allWalks[0]; r <= allWalks[allWalks.length - 1]; r++) g[r][SHAFT].walk = true;
   for (const r of allWalks) (set(r, SHAFT + 2, " ", "wall", true), (g[r][SHAFT + 2].tint = true), (g[r][SHAFT + 1].walk = true));
 
-  // 맨 위층: 자료실 · 휴게실 · 대표실 (보고함, 기다리는 자리, 내 책상, 그 앞에 줄 서는 자리)
+  // 맨 위층: 자료실 · 휴게실 · 대표실 (보고함, 기다리는 자리, 내 책상, 그 앞에 줄 서는 자리). 방 너비는 건물 너비를 28 · 28 · 나머지로
   let s = slabs[0];
   let a = walks[0][0];
-  words(s + 1, 13, "자료실", "muted");
-  words(s + 1, 36, "휴게실", "muted");
-  words(s + 1, 61, "대표실", "muted");
-  for (let r = s + 1; r <= s + 4; r++) (set(r, 32, "│"), set(r, 57, "│"));
-  for (const r of [s + 3, s + 4]) for (let c = 11; c <= 29; c++) set(r, c, "▥", "shelf");
-  for (let c = 11; c <= 29; c += 3) sp("lib", a, c);
-  put(s + 3, 34, "[≡]", "thing");
-  for (let c = 33; c <= 37; c++) set(s + 4, c, "▀", "wood");
-  for (let c = 40; c <= 53; c++) set(s + 4, c, "▄", "sofa");
-  set(s + 4, 55, "♣", "plant");
-  sp("lounge", a, 35);
-  for (let c = 40; c <= 54; c += 2) sp("lounge", a, c);
-  words(s + 2, 59, "보고함", "muted");
-  put(s + 4, 59, "[▤]", "thing");
-  const trayCount = { r: s + 3, c: 59 };
-  sp("tray", a, 61), sp("tray", a, 63);
+  const span = WALL - 8;
+  const L0 = 8;
+  const L1 = L0 + Math.round(span * 0.28) - 1;
+  const G0 = L1 + 2;
+  const G1 = G0 + Math.round(span * 0.28) - 1;
+  const B0 = G1 + 2;
+  const B1 = WALL - 1;
+  words(s + 1, L0 + 5, "자료실", "muted");
+  words(s + 1, G0 + 3, "휴게실", "muted");
+  words(s + 1, B0 + 3, "대표실", "muted");
+  for (let r = s + 1; r <= s + 4; r++) (set(r, L1 + 1, "│"), set(r, G1 + 1, "│"));
+  for (const r of [s + 3, s + 4]) for (let c = L0 + 3; c <= L1 - 2; c++) set(r, c, "▥", "shelf");
+  for (let c = L0 + 3; c <= L1 - 2; c += 3) sp("lib", a, c);
+  put(s + 3, G0 + 1, "[≡]", "thing");
+  for (let c = G0; c <= G0 + 4; c++) set(s + 4, c, "▀", "wood");
+  for (let c = G0 + 7; c <= G1 - 3; c++) set(s + 4, c, "▄", "sofa");
+  set(s + 4, G1 - 1, "♣", "plant");
+  sp("lounge", a, G0 + 2);
+  for (let c = G0 + 7; c <= G1 - 2; c += 2) sp("lounge", a, c);
+  words(s + 2, B0 + 1, "보고함", "muted");
+  put(s + 4, B0 + 1, "[▤]", "thing");
+  const trayCount = { r: s + 3, c: B0 + 1 };
+  sp("tray", a, B0 + 3), sp("tray", a, B0 + 5);
   // 끝내고 보고한 직원이 기다리는 자리 (보고함 옆, 걷는 줄에서 한 칸 올라선다)
-  for (let r = s + 3; r <= s + 4; r++) for (let c = 64; c <= 73; c++) g[r][c].walk = true;
-  for (let c = 65; c <= 73; c += 2) sp("wait", s + 3, c);
-  put(s + 3, 76, "[▓▓▓▓]", "thing");
-  for (let c = 76; c <= 81; c++) set(s + 4, c, "▀", "wood");
-  words(s + 2, 82, "나", "muted");
-  const me = { r: a, c: 83 };
-  g[a][83].walk = false;
-  for (let c = 65; c <= 75; c += 2) sp("queue", a, c);
+  const desk = B1 - 17;
+  for (let r = s + 3; r <= s + 4; r++) for (let c = B0 + 6; c <= desk - 3; c++) g[r][c].walk = true;
+  for (let c = B0 + 7; c <= desk - 3; c += 2) sp("wait", s + 3, c);
+  put(s + 3, desk, "[▓▓▓▓]", "thing");
+  for (let c = desk; c <= desk + 5; c++) set(s + 4, c, "▀", "wood");
+  words(s + 2, desk + 6, "나", "muted");
+  const me = { r: a, c: desk + 7 };
+  g[a][me.c].walk = false;
+  for (let c = B0 + 7; c <= desk - 1; c += 2) sp("queue", a, c);
   const top = a;
 
   // 팀 층: 팀 이름표, 책상 줄 (번호표 · 책상 · 받침 · 앉는 줄)
   const desks: Desk[] = [];
   depts.forEach((d, di) => {
     s = slabs[di + 1];
-    plate(s + 1, 9, d, 64);
+    plate(s + 1, 9, d, WALL - 30);
     walks[di + 1].forEach((w) => {
       for (let i = 0; i < PER_ROW; i++) {
         const x = DESK0 + i * SLOT;
         put(w - 2, x, "[  ]", "thing");
         for (let c = x; c <= x + 3; c++) set(w - 1, c, "▀", "wood");
-        desks.push({ r: w - 2, c: x, seat: { r: w, c: x + 1 }, nameRow: w - 3, nameCol: x + 2 - SLOT / 2, nameW: SLOT, dept: di, owner: null });
+        desks.push({ r: w - 2, c: x, seat: { r: w, c: x + 1 }, nameRow: w - 3, nameCol: x + 2 - Math.floor(SLOT / 2), nameW: SLOT, dept: di, owner: null });
       }
     });
   });
@@ -380,15 +393,16 @@ export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor
   s = slabs[N - 1];
   a = walks[N - 1][0];
   words(s + 1, 13, "서버실 · 명령", "muted");
-  for (const c0 of [12, 38, 64]) {
-    const c1 = c0 + 24;
+  const cw = Math.floor((WALL - 16) / 3) - 2;
+  for (const c0 of [0, 1, 2].map((i) => 12 + i * (cw + 2))) {
+    const c1 = c0 + cw;
     set(s + 3, c0, "[", "thing");
     set(s + 3, c1, "]", "thing");
     for (let c = c0 + 1; c < c1; c++) set(s + 3, c, " ", "thing");
     for (let c = c0; c <= c1; c++) set(s + 4, c, "▀", "wood");
     sp("srv", a, c0 + 1, { r: s + 3, c0, c1 });
   }
-  for (let r = s + 1; r <= s + 4; r++) (set(r, 91, "█", "rack"), set(r, 92, "▪", "rack"), leds.push({ r, c: 92 }));
+  for (let r = s + 1; r <= s + 4; r++) (set(r, WALL - 3, "█", "rack"), set(r, WALL - 2, "▪", "rack"), leds.push({ r, c: WALL - 2 }));
   for (let c = 0; c <= WALL + 1; c++) set(R - 1, c, "░", "dim");
 
   // 오른쪽 팀별 안내판
@@ -403,7 +417,10 @@ export function buildFloor(depts: DeptSize[], cols: number, strip = true): Floor
     depts: depts.map((d) => d.name), teams: depts.map((d) => (d.team === undefined ? undefined : d.color)), cols: C,
     rows: floorRows(depts, strip), g, texts, plates, desks, spots, leds,
     extra: { lib: [], lounge: [], srv: [], queue: [], tray: [], wait: [] },
-    doors: { lib: at(top, 20), lounge: at(top, 45), queue: at(top, 70), tray: at(top, 62), wait: at(top, 70), srv: at(a, 30) },
+    doors: {
+      lib: at(top, Math.floor((L0 + L1) / 2)), lounge: at(top, Math.floor((G0 + G1) / 2)), queue: at(top, desk - 4), tray: at(top, B0 + 4),
+      wait: at(top, desk - 4), srv: at(a, 12 + cw),
+    },
     me, trayCount, board: { r: 2, c: BOARD + 2, w: C - 2 - (BOARD + 2), rows: bottom - 2 }, entry: { r: er, c: WALL }, shaft: SHAFT,
     strip: strip ? R + 1 : -1,
   };
@@ -415,7 +432,7 @@ export function overflow(f: Floor, k: Place): Spot {
   const used = new Set([...Object.values(f.spots).flat(), ...Object.values(f.extra).flat()].map((s) => s.r * f.cols + s.c));
   for (let n = 1; n < f.cols; n++)
     for (const c of [d.c + 2 * n, d.c - 2 * n]) {
-      if (c <= SHAFT + 2 || c >= WALL || !f.g[d.r]?.[c]?.walk || used.has(d.r * f.cols + c)) continue;
+      if (c <= SHAFT + 2 || c >= f.entry.c || !f.g[d.r]?.[c]?.walk || used.has(d.r * f.cols + c)) continue;
       const s = { r: d.r, c, by: null };
       f.extra[k].push(s);
       return s;

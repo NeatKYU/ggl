@@ -93,7 +93,11 @@ function slopeOf(log: Use[], now: number): number | null {
   return (fiveAt(last, last.t) - fiveAt(from, from.t)) / ((last.t - from.t) / MIN);
 }
 
-export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, data: StripData, now: number) {
+/**
+ * r0 = 첫 줄, cols = 바닥 칸 수. 오른쪽 표는 오른쪽 끝에 붙이고, 남는 너비만큼 왼쪽 그래프를 늘린다
+ * (2026-12-11 「화면 꽉차게」: 그 전에는 60칸, 1분에 한 칸)
+ */
+export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, cols: number, data: StripData, now: number) {
   const m0 = Math.floor(now / MIN) * MIN - 59 * MIN;
   const known = (i: number) => m0 + (i + 1) * MIN > startedAt;
   const seqs = new Map(data.rows.map((x) => [x.id, minutes(x.id, now)]));
@@ -115,15 +119,24 @@ export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, dat
   const G0 = 6;
   const GR = 4;
   const top = r0 + 1;
+  /** 오른쪽 표 첫 칸, 왼쪽 그래프 너비 (칸) */
+  const T = Math.max(72, cols - 68);
+  const GW = T - 12;
+  /** 그래프 칸(소수) → 그 분 */
+  const minAt = (x: number) => Math.min(59, Math.floor((x * 60) / GW));
+  const colOf = (minute: number) => G0 + Math.floor((minute * GW) / 60);
   const MAX = Math.max(4, Math.ceil(Math.max(...work) / 2) * 2);
   const hOf = (v: number) => Math.round((Math.min(v, MAX) / MAX) * GR * 4);
-  for (let i = 0; i < 60; i++) {
+  for (let x = 0; x < GW; x++) {
+    const i = minAt(x);
     if (!known(i)) {
-      cell(ctx, top + GR, G0 + i, "·", P.dim);
+      cell(ctx, top + GR, G0 + x, "·", P.dim);
       continue;
     }
     const hl = hOf(work[i]);
-    const hr = Math.round((hl + hOf(work[Math.min(59, i + 1)])) / 2);
+    // 한 칸 = 1분이면 오른쪽 점은 다음 분과 사이 값, 넓으면 그 자리의 분
+    const j = minAt(x + 0.5);
+    const hr = j === i ? Math.round((hl + hOf(work[Math.min(59, i + 1)])) / 2) : hOf(work[j]);
     for (let k = 0; k < GR; k++) {
       const base = (GR - 1 - k) * 4;
       let bits = 0;
@@ -131,16 +144,16 @@ export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, dat
         if (hl > base + d) bits |= BR_L[d];
         if (hr > base + d) bits |= BR_R[d];
       }
-      if (bits) cell(ctx, top + k, G0 + i, String.fromCharCode(0x2800 + bits), P.work);
+      if (bits) cell(ctx, top + k, G0 + x, String.fromCharCode(0x2800 + bits), P.work);
     }
-    cell(ctx, top + GR, G0 + i, ask[i] ? (ask[i] > 1 ? "█" : "▄") : "─", ask[i] ? P.ask : P.dim);
+    cell(ctx, top + GR, G0 + x, ask[i] ? (ask[i] > 1 ? "█" : "▄") : "─", ask[i] ? P.ask : P.dim);
   }
   text(ctx, top, 1, `${MAX}명`, P.muted, false, true);
   text(ctx, top + 2, 2, String(MAX / 2), P.muted, false, true);
   text(ctx, top + GR - 1, 2, "0", P.muted, false, true);
   text(ctx, top + GR, 1, "허락", P.ask, false, true);
-  for (const k of [0, 15, 30, 45]) text(ctx, top + GR + 1, G0 + k, clockAt(m0 + k * MIN), P.muted, false, true);
-  text(ctx, top + GR + 1, G0 + 56, "지금", P.muted, false, true);
+  for (const k of [0, 15, 30, 45]) text(ctx, top + GR + 1, colOf(k), clockAt(m0 + k * MIN), P.muted, false, true);
+  text(ctx, top + GR + 1, G0 + GW - 4, "지금", P.muted, false, true);
   const seen = work.filter((_, i) => known(i));
   const avg = seen.length ? seen.reduce((a, b) => a + b, 0) / seen.length : 0;
   const peak = Math.max(...work);
@@ -173,7 +186,7 @@ export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, dat
     const UR = 4;
     const dots = UR * 4;
     const utop = u0 + 1;
-    const X = 60 * 2 - 1;
+    const X = GW * 2 - 1;
     const slope = slopeOf(log, now);
     const ahead = resetIn === null ? 30 : Math.min(180, Math.max(30, resetIn / MIN));
     const span = 60 + ahead;
@@ -220,7 +233,6 @@ export function drawStrip(ctx: CanvasRenderingContext2D, P: Pal, r0: number, dat
   }
 
   // ── 오른쪽: 직원별 숫자 (이름과 하는 일은 위 팀별 안내판에) ──
-  const T = 72;
   const C = { spark: T + 7, ctx: T + 21, cmd: T + 40, mem: T + 49, wait: T + 57 };
   line(ctx, r0, T, [["직원별", P.text, true], ["   이름 · 하는 일은 위 팀별 안내에 (번호로)", P.muted]]);
   for (const [c, s] of [[C.spark, "일한 시간 (5분씩)"], [C.ctx, "컨텍스트"], [C.cmd, "명령"], [C.mem, "메모리"], [C.wait, "기다림"]] as const)

@@ -24,8 +24,9 @@ import { autoTeam, renameTeam, teamNames, useTeams } from "./teams";
 import { onFrame, reducedMotion } from "./ticker";
 import type { Activity, Agent, Kind, Status, ToolUse } from "./types";
 
-/** 화면에 맞추려고 이보다 더 줄여야 하면 줄이지 않고 스크롤한다 */
+/** 화면에 맞추려고 이보다 더 줄여야 하면 줄이지 않고 스크롤한다. 넓은 화면은 이만큼까지 키운다 */
 const MIN_ZOOM = 0.55;
+const MAX_ZOOM = 2;
 /**
  * 걷는 빠르기는 설정의 걷는 속도 밀대 (초당 걸음, `WALK`). 보통 = 초당 30걸음 (2026-12-09 「이동할때는 빠르게」, 전에는 14칸).
  * 한 걸음은 보통 한 칸이고, 길이 MAX_STEPS걸음보다 길면 한 걸음에 여러 칸을 가서 먼 길도 보통 0.8초 안에 닿는다
@@ -42,8 +43,6 @@ const BRAILLE = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", 
 const AFTER_MS = 5000;
 /** 하청 (뒤에서 도는 명령·Monitor) */
 const SUB = "⚙";
-/** 넓은 화면에서 안내판을 이만큼까지 넓힌다 (칸) */
-const MAX_COLS = 176;
 /** 지표 띠의 Claude 사용량을 새로 보는 간격 (보이는 동안만) */
 const USAGE_EVERY = 5 * 60_000;
 
@@ -718,7 +717,7 @@ function drawScene(
     bubble(ctx, f, P, plate.r + 1, plate.c + Math.floor(plate.w / 2), fit(`${plate.team} · 폴더 ${plate.project} · 두 번 눌러 이름 바꾸기`, 72));
   }
 
-  if (f.strip >= 0 && strip) drawStrip(ctx, P, f.strip, strip, Date.now());
+  if (f.strip >= 0 && strip) drawStrip(ctx, P, f.strip, f.cols, strip, Date.now());
 }
 
 /** 자가 시험용: 지금 직원들의 자리 (캔버스 안 좌표)와 장면을 그린 횟수 */
@@ -868,10 +867,11 @@ export default function OfficeFloor({ agents, activities, onOpen, selected, ramM
       caps.current.set(name, cap);
       return { name, seats: cap, team: names.get(name), color: teams[name]?.color };
     });
-    // 화면에 한눈에: 건물 폭은 그대로, 넓은 화면이면 안내판을 넓히고, 모자라면 줄여 그린다
-    const cols = Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((box.w - 2) / CW)));
-    const fitZ = Math.min(1, (box.w - 2) / (cols * CW), (box.h - 2) / (floorRows(depts, settings.officeLog) * LH));
+    // 화면을 꽉 채운다 (2026-12-11 「화면 꽉차게」): 가장 좁은 폭으로 높이·너비에 맞는 배율을 고르고 (키우기도 한다),
+    // 남는 너비만큼 칸을 늘려 건물·안내판·지표 띠를 넓힌다. 그 전에는 배율 1까지만, 폭은 176칸까지라 넓은 화면에서 가운데만 찼다
+    const fitZ = Math.min(MAX_ZOOM, (box.w - 2) / (MIN_COLS * CW), (box.h - 2) / (floorRows(depts, settings.officeLog) * LH));
     const z = Math.max(MIN_ZOOM, Math.floor(fitZ * 100) / 100);
+    const cols = Math.max(MIN_COLS, Math.floor((box.w - 2) / (CW * z)));
     const key = `${cols}|${z}|${settings.officeLog}|${depts.map((d) => `${d.name}:${d.seats}:${d.team}:${d.color}`).join(",")}`;
     let before: Map<string, Actor> | null = null;
     if (!old || key !== shape.current) {
