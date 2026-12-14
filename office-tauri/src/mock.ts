@@ -552,6 +552,11 @@ function mockCopyIn(args?: Record<string, unknown>) {
   return { copied, taken: [] };
 }
 
+/** 미리보기에서 GitHub 로그인을 마쳤다 (gh=out이어도 그 뒤로는 로그인한 맥처럼) */
+let ghLoggedIn = false;
+/** 미리보기에서 「이 계정 쓰기」로 고른 계정 (gh=two) */
+let ghActive = "NeatKYU";
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
   const slow = Number(new URLSearchParams(location.search).get("slow"));
@@ -576,6 +581,15 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     const echo = data === "\u0015" ? "\r\x1b[2K❯ " : data === "\x1b[13;2u" ? "\r\n  " : data;
     mockEmit("term-output", { id: args?.id, data: echo });
     return null as T;
+  }
+  if (cmd === "github_login") {
+    // 코드를 알리고 3초 뒤 승인된 것처럼 (주소 값 loginfail=1이면 시간이 지난 것처럼)
+    await new Promise((r) => setTimeout(r, 500));
+    mockEmit("gh-login-code", { code: "DF8D-979E", url: "https://github.com/login/device" });
+    await new Promise((r) => setTimeout(r, 3000));
+    if (new URLSearchParams(location.search).get("loginfail") === "1") throw new Error("코드 시간이 지났어요. 다시 눌러 주세요");
+    ghLoggedIn = true;
+    return "NeatKYU" as T;
   }
   if (cmd === "github_clone") {
     // 진짜처럼 단계를 알리며 2초쯤 받는다. 주소 값 fail=1이면 저장소를 못 찾은 것처럼
@@ -687,11 +701,11 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       agents: MOCK_AGENTS,
       extra: Object.fromEntries(((args?.extra as string[] | undefined) ?? []).map((w) => [w, w === "aider" ? "/opt/homebrew/bin/aider" : null])),
     },
-    // GitHub에서 가져오기 (주소 값 gh=none이면 gh가 없는 맥, gh=out이면 gh는 있는데 로그인 안 한 맥)
+    // GitHub에서 가져오기 (주소 값 gh=none이면 gh가 없는 맥, gh=out이면 gh는 있는데 로그인 안 한 맥, gh=two면 계정 둘)
     github_repos:
       new URLSearchParams(location.search).get("gh") === "none"
         ? { repos: [], problem: "gh(GitHub CLI)가 없어서 내 저장소 목록은 못 보여 드려요. 주소나 owner/이름을 넣으면 받아요" }
-        : new URLSearchParams(location.search).get("gh") === "out"
+        : new URLSearchParams(location.search).get("gh") === "out" && !ghLoggedIn
           ? { repos: [], problem: "gh에 로그인하지 않아서 내 저장소 목록을 못 읽었어요" }
         : {
             repos: [
@@ -709,6 +723,21 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       return m ? { url: `https://github.com/${m[1]}/${m[2]}.git`, name: m[2] } : null;
     })(),
     github_clone_cancel: null,
+    github_status: (() => {
+      const g = new URLSearchParams(location.search).get("gh");
+      const me = { user: "NeatKYU", active: ghActive === "NeatKYU", ok: true, scopes: ["gist", "read:org", "repo", "workflow"] };
+      if (g === "none") return { installed: false, accounts: [], git: false, problem: null };
+      if (g === "out" && !ghLoggedIn) return { installed: true, accounts: [], git: false, problem: null };
+      if (g === "two")
+        return { installed: true, accounts: [me, { user: "kyu-work", active: ghActive === "kyu-work", ok: true, scopes: ["repo"] }], git: true, problem: null };
+      return { installed: true, accounts: [me], git: false, problem: null };
+    })(),
+    github_login_cancel: null,
+    github_switch: (() => {
+      if (cmd === "github_switch") ghActive = String(args?.user);
+      return null;
+    })(),
+    github_git: null,
     clone_parent: args?.pick ? `${HOME}/dev/client` : ((args?.start as string | null) ?? `${HOME}/dev`),
     pick_projects: { roots: [`${HOME}/dev/freezz-farm`, `${HOME}/dev/client/freezz-admin`], skipped: [`${HOME}/Downloads`] },
     agent_models: {

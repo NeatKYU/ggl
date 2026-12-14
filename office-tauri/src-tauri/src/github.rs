@@ -151,6 +151,224 @@ pub fn repos() -> Repos {
     }
 }
 
+/// 설정 → GitHub의 계정 한 줄 (gh에 로그인한 github.com 계정)
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Account {
+    pub user: String,
+    /// gh가 다음에 쓸 계정 (목록 · 받기도 이 계정으로)
+    pub active: bool,
+    /// 로그인이 살아 있다 (만료·취소면 false)
+    pub ok: bool,
+    pub scopes: Vec<String>,
+}
+
+/// 설정 → GitHub 상태
+#[derive(Serialize, Debug)]
+pub struct Status {
+    /// gh가 깔려 있다
+    pub installed: bool,
+    pub accounts: Vec<Account>,
+    /// 이 맥의 git이 github.com에 로그인할 때 gh 계정을 쓴다 (`gh auth setup-git`)
+    pub git: bool,
+    /// 상태를 못 읽은 까닭
+    pub problem: Option<String>,
+}
+
+/// 로그인 중 GitHub이 준 일회용 코드와 넣을 주소
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct LoginCode {
+    pub code: String,
+    pub url: String,
+}
+
+fn gh_cmd(bin: &str, path: &str) -> Command {
+    let mut cmd = Command::new(bin);
+    cmd.env("PATH", path).env("GH_PROMPT_DISABLED", "1").env("NO_COLOR", "1");
+    cmd
+}
+
+/// `gh auth status --json hosts`의 github.com 계정들 (로그인한 계정이 없으면 빈 목록)
+fn parse_accounts(text: &str) -> Vec<Account> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else { return Vec::new() };
+    let list = v["hosts"]["github.com"].as_array().cloned().unwrap_or_default();
+    list.iter()
+        .filter_map(|a| {
+            Some(Account {
+                user: a["login"].as_str()?.to_string(),
+                active: a["active"].as_bool().unwrap_or(false),
+                ok: a["state"].as_str() == Some("success"),
+                scopes: a["scopes"].as_str().unwrap_or("").split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
+            })
+        })
+        .collect()
+}
+
+/// git 전역 설정에 gh가 github.com 로그인 도우미로 들어 있다
+fn git_uses_gh() -> bool {
+    Command::new("git")
+        .args(["config", "--global", "--get-all", "credential.https://github.com.helper"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("gh auth git-credential"))
+        .unwrap_or(false)
+}
+
+pub fn status() -> Status {
+    let git = git_uses_gh();
+    let Some((bin, path)) = gh() else { return Status { installed: false, accounts: Vec::new(), git, problem: None } };
+    let mut cmd = gh_cmd(bin, path);
+    // 로그인한 계정이 없으면 끝 코드가 1이어도 JSON은 나온다
+    cmd.args(["auth", "status", "--json", "hosts", "--hostname", "github.com"]);
+    let out = cmd.stdin(Stdio::null()).output();
+    match out {
+        Ok(o) => {
+            let text = String::from_utf8_lossy(&o.stdout);
+            let accounts = parse_accounts(&text);
+            let problem = (accounts.is_empty() && !text.contains("hosts")).then(|| {
+                let err = String::from_utf8_lossy(&o.stderr);
+                format!("gh 상태를 못 읽었어요: {}", err.lines().last().unwrap_or("까닭 모름"))
+            });
+            Status { installed: true, accounts, git, problem }
+        }
+        Err(e) => Status { installed: true, accounts: Vec::new(), git, problem: Some(format!("gh를 켜지 못했어요: {e}")) },
+    }
+}
+
+/// gh가 다음에 쓸 계정을 바꾼다 (목록 · 받기도 이 계정으로)
+pub fn switch(user: &str) -> Result<(), String> {
+    if !plain(user) {
+        return Err("계정 이름이 이상해요".into());
+    }
+    let (bin, path) = gh().ok_or("gh가 없어요")?;
+    let mut cmd = gh_cmd(bin, path);
+    cmd.args(["auth", "switch", "--hostname", "github.com", "--user", user]);
+    output(cmd, Duration::from_secs(15)).map(|_| ())
+}
+
+/// 이 맥의 git이 github.com에 로그인할 때 gh 계정을 쓰게 하거나(`gh auth setup-git`) 그 설정만 걷어 낸다
+pub fn set_git(on: bool) -> Result<(), String> {
+    if on {
+        let (bin, path) = gh().ok_or("gh가 없어요")?;
+        let mut cmd = gh_cmd(bin, path);
+        cmd.args(["auth", "setup-git", "--hostname", "github.com"]);
+        return output(cmd, Duration::from_secs(15)).map(|_| ());
+    }
+    // setup-git이 쓴 줄(빈 값 + gh 도우미)만 지운다. 사람이 직접 넣은 다른 도우미는 그대로
+    for host in ["https://github.com", "https://gist.github.com"] {
+        let st = Command::new("git")
+            .args(["config", "--global", "--unset-all", &format!("credential.{host}.helper"), "^$|gh auth git-credential"])
+            .status()
+            .map_err(|e| e.to_string())?;
+        // 5 = 지울 줄이 없음
+        if !st.success() && st.code() != Some(5) {
+            return Err("git 설정을 고치지 못했어요".into());
+        }
+    }
+    Ok(())
+}
+
+/// 로그인 중인 gh의 pid
+static LOGGING_IN: Mutex<Option<u32>> = Mutex::new(None);
+static LOGIN_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// gh 출력 한 줄에서 일회용 코드·주소·로그인한 계정을 읽는다
+fn login_line(line: &str, code: &mut Option<String>, url: &mut Option<String>, user: &mut Option<String>) {
+    if let Some((_, c)) = line.split_once("one-time code:") {
+        *code = Some(c.trim().to_string());
+    } else if let Some(at) = line.find("https://") {
+        if line.contains("browser") {
+            *url = Some(line[at..].trim().to_string());
+        }
+    } else if let Some((_, u)) = line.split_once("Logged in as") {
+        *user = Some(u.trim().trim_end_matches('.').to_string());
+    }
+}
+
+/// GitHub 로그인 (기기 코드): gh가 받은 일회용 코드와 주소를 `on`으로 알리고, 사람이 브라우저에서 승인하면 그 계정 이름을 돌려준다.
+/// 화면 없는 곳에서 부른 gh는 코드·주소만 쓰고 브라우저를 열지 않으며 git 설정도 건드리지 않는다 (cli/cli internal/authflow).
+/// 이미 로그인한 계정이 있으면 계정이 하나 더 생기고 새 계정이 gh의 지금 계정이 된다
+pub fn login(on: impl Fn(LoginCode)) -> Result<String, String> {
+    login_in(None, on)
+}
+
+/// `config`: gh 설정 폴더를 따로 쓸 때 (시험)
+fn login_in(config: Option<&Path>, on: impl Fn(LoginCode)) -> Result<String, String> {
+    let (bin, path) = gh().ok_or("gh가 없어요. 터미널에서 brew install gh 로 깔아 주세요")?;
+    let mut busy = LOGGING_IN.lock().unwrap();
+    if busy.is_some() {
+        return Err("이미 로그인하는 중이에요".into());
+    }
+    let mut cmd = gh_cmd(bin, path);
+    cmd.args(["auth", "login", "--web", "--hostname", "github.com", "--git-protocol", "https", "--skip-ssh-key"]);
+    if let Some(dir) = config {
+        cmd.env("GH_CONFIG_DIR", dir);
+    }
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("gh를 켜지 못했어요: {e}"))?;
+    *busy = Some(child.id());
+    LOGIN_CANCELLED.store(false, Ordering::SeqCst);
+    drop(busy);
+    let out = drain(child.stdout.take());
+    let mut err = child.stderr.take().ok_or("gh 출력을 못 읽었어요")?;
+    let (mut code, mut url, mut user) = (None, None, None);
+    let (mut text, mut line, mut told) = (String::new(), Vec::new(), false);
+    let mut buf = [0u8; 1024];
+    loop {
+        let n = err.read(&mut buf).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        for &b in &buf[..n] {
+            if b != b'\n' {
+                line.push(b);
+                continue;
+            }
+            let l = String::from_utf8_lossy(&line).into_owned();
+            line.clear();
+            login_line(&l, &mut code, &mut url, &mut user);
+            text.push_str(&l);
+            text.push('\n');
+            if !told {
+                if let (Some(c), Some(u)) = (&code, &url) {
+                    on(LoginCode { code: c.clone(), url: u.clone() });
+                    told = true;
+                }
+            }
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string());
+    *LOGGING_IN.lock().unwrap() = None;
+    let cancelled = LOGIN_CANCELLED.swap(false, Ordering::SeqCst);
+    let _ = out.join();
+    if cancelled {
+        return Err("그만뒀어요".into());
+    }
+    match status? {
+        s if s.success() => Ok(user.unwrap_or_default()),
+        _ => {
+            let low = text.to_lowercase();
+            Err(if low.contains("expired") {
+                "코드 시간이 지났어요. 다시 눌러 주세요".into()
+            } else if low.contains("denied") {
+                "브라우저에서 거절했어요".into()
+            } else {
+                text.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("로그인하지 못했어요").to_string()
+            })
+        }
+    }
+}
+
+/// 로그인 기다리기를 그만둔다
+pub fn cancel_login() {
+    if let Some(pid) = *LOGGING_IN.lock().unwrap() {
+        LOGIN_CANCELLED.store(true, Ordering::SeqCst);
+        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+    }
+}
+
 /// 이름에 쓸 수 있는 글자 (GitHub 사용자·저장소 이름)
 fn plain(s: &str) -> bool {
     !s.is_empty() && s != "." && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
@@ -420,6 +638,60 @@ mod tests {
         assert!(failure("Cloning into 'x'...\nremote: Repository not found.\nfatal: repository 'https://github.com/a/b.git/' not found").starts_with("저장소를 찾지"));
         assert!(failure("fatal: could not read Username for 'https://github.com': terminal prompts disabled").contains("gh auth login"));
         assert_eq!(failure("fatal: something odd"), "something odd");
+    }
+
+    #[test]
+    fn reads_gh_accounts() {
+        let two = r#"{"hosts":{"github.com":[{"state":"success","active":true,"host":"github.com","login":"NeatKYU","tokenSource":"keyring","scopes":"gist, read:org, repo, workflow","gitProtocol":"https"},{"state":"error","active":false,"host":"github.com","login":"work-kyu","tokenSource":"keyring","scopes":"","gitProtocol":"https"}]}}"#;
+        let a = parse_accounts(two);
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[0], Account { user: "NeatKYU".into(), active: true, ok: true, scopes: vec!["gist".into(), "read:org".into(), "repo".into(), "workflow".into()] });
+        assert!(!a[1].active && !a[1].ok && a[1].scopes.is_empty());
+        assert!(parse_accounts(r#"{"hosts":{}}"#).is_empty());
+        assert!(parse_accounts("not json").is_empty());
+    }
+
+    #[test]
+    fn reads_the_login_lines() {
+        let (mut code, mut url, mut user) = (None, None, None);
+        for l in [
+            "! First copy your one-time code: DF8D-979E",
+            "Open this URL to continue in your web browser: https://github.com/login/device",
+            "✓ Authentication complete.",
+            "✓ Logged in as NeatKYU",
+        ] {
+            login_line(l, &mut code, &mut url, &mut user);
+        }
+        assert_eq!(code.as_deref(), Some("DF8D-979E"));
+        assert_eq!(url.as_deref(), Some("https://github.com/login/device"));
+        assert_eq!(user.as_deref(), Some("NeatKYU"));
+    }
+
+    /// 진짜 gh로 로그인을 시작해 코드가 오는지만 보고 그만둔다 (승인하지 않으니 아무것도 안 바뀐다. 따로 둔 GH_CONFIG_DIR에서)
+    #[test]
+    #[ignore]
+    fn starts_a_real_login_and_cancels() {
+        let dir = std::env::temp_dir().join(format!("skein-gh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let got = Mutex::new(None);
+        let started = Instant::now();
+        let err = login_in(Some(&dir), |c| {
+            *got.lock().unwrap() = Some(c);
+            cancel_login();
+        })
+        .unwrap_err();
+        println!("{:?} 뒤 {err}, 코드 {:?}", started.elapsed(), got.lock().unwrap());
+        assert_eq!(err, "그만뒀어요");
+        assert!(got.lock().unwrap().as_ref().is_some_and(|c| c.url.starts_with("https://github.com/") && c.code.len() >= 8));
+        assert!(LOGGING_IN.lock().unwrap().is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 이 맥의 진짜 gh 상태 (읽기만)
+    #[test]
+    #[ignore]
+    fn reads_the_real_status() {
+        println!("{:?}", status());
     }
 
     /// 이 맥의 진짜 저장소를 진짜로 받아 본다 (네트워크): 진행이 오고, 다시 받으면 이미 있다고, 그만두면 폴더가 없다

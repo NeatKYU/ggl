@@ -10,6 +10,7 @@ import { Bot, Building, Files, Folder, Keyboard, Minus, Palette, Phone, Plus, Re
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { GithubMark } from "./brandIcons";
+import { forgetRepos, GithubLogin, useGithubStatus } from "./github";
 import { call } from "./bridge";
 import { ago, PairQR, useMobile } from "./MobileSettings";
 import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, WALK, type Settings } from "./settings";
@@ -48,13 +49,15 @@ type Props = {
 
 /** 묶음 아이콘: 앱에서 같은 것에 쓰는 아이콘 그대로 (2026-12-10 「설정에 있는 아이콘들 앱에서 사용되는 아이콘이랑 다 조금씩 다른데」:
  *  전에는 여기서 따로 그린 그림이라 에이전트 로봇·사무실 건물이 앱 것과 달랐다). 모양 = 편집기 테마의 팔레트, 편집기 = 아이콘 줄의 파일,
- *  프로젝트 = 저장소 고르기의 폴더. 폰 연결·초기화는 앱에 같은 것이 없어서 쓰던 그림을 `icons.tsx`로 옮겼다 */
+ *  프로젝트 = 저장소 고르기의 폴더. 폰 연결·초기화는 앱에 같은 것이 없어서 쓰던 그림을 `icons.tsx`로 옮겼다.
+ *  GitHub = 프로젝트 추가 창의 GitHub 마크 */
 const ICONS = {
   look: Palette,
   office: Building,
   agents: Bot,
   editor: Files,
   projects: Folder,
+  github: GithubMark,
   phone: Phone,
   keys: Keyboard,
   reset: Reset,
@@ -371,6 +374,19 @@ export default function SettingsView(props: Props) {
   const [done, setDone] = useState<Record<string, boolean>>({});
   const mobile = useMobile();
   const ms = mobile.st;
+  // GitHub 연결 (2026-12-14 「3번 추천대로」): gh에 로그인한 계정을 보이고, 로그인·계정 바꾸기·git도 이 계정으로
+  const gh = useGithubStatus();
+  const ghs = gh.st;
+  const [ghLogin, setGhLogin] = useState(false);
+  const [ghNote, setGhNote] = useState<string | null>(null);
+  const ghRun = (job: Promise<unknown>, done: string) =>
+    job
+      .then(() => {
+        forgetRepos();
+        setGhNote(done);
+        return gh.reload();
+      })
+      .catch((e) => setGhNote(String(e).replace(/^Error: /, "")));
   /** QR을 띄운 때의 등록된 폰 수 (폰이 늘면 등록된 것이라 QR을 닫는다). 안 띄웠으면 null */
   const [qrFrom, setQrFrom] = useState<number | null>(null);
   useEffect(() => {
@@ -539,6 +555,94 @@ export default function SettingsView(props: Props) {
             </>
           ),
         })),
+      ],
+    },
+    {
+      id: "github",
+      name: "GitHub",
+      note: "프로젝트 추가 → GitHub에서 가져오기가 이 계정의 저장소를 보여 줘요. 로그인은 GitHub CLI(gh)가 키체인에 맡아요",
+      items: [
+        ...(!ghs
+          ? [{ key: "gh-wait", title: "GitHub 연결", desc: "읽는 중…" }]
+          : !ghs.installed
+            ? [
+                {
+                  key: "gh-missing",
+                  title: "GitHub CLI(gh)가 없어요",
+                  words: "github 깃허브 설치 brew gh 연결 연동",
+                  desc: "터미널에서 brew install gh 로 깔면 여기서 GitHub에 연결할 수 있어요. 주소로 받기는 gh 없이도 돼요",
+                  node: (
+                    <button type="button" className="set-btn" onClick={() => void navigator.clipboard.writeText("brew install gh").then(() => setGhNote("brew install gh 를 복사했어요"))}>
+                      명령 복사
+                    </button>
+                  ),
+                },
+              ]
+            : [
+                ...ghs.accounts.map((a) => ({
+                  key: `gh:${a.user}`,
+                  title: a.user,
+                  words: "github 깃허브 계정 연결 연동 로그인",
+                  desc: [
+                    !a.ok ? "로그인이 만료됐어요. 아래 「다른 계정 추가」로 다시 로그인해 주세요" : a.active ? "지금 쓰는 계정 · 저장소 목록과 받기에 써요" : "로그인돼 있는 다른 계정",
+                    a.ok && !a.scopes.includes("repo") && "비공개 저장소 권한(repo)이 없어요",
+                    a.ok && !a.scopes.includes("read:org") && "조직 저장소가 안 보일 수 있어요 (read:org 없음)",
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  node: a.active ? (
+                    <>
+                      <span className={`set-dot ${a.ok ? "good" : "bad"}`} />
+                      <small className="set-tag">지금 씀</small>
+                    </>
+                  ) : (
+                    <button type="button" className="set-btn" onClick={() => void ghRun(call("github_switch", { user: a.user }), `${a.user} 계정으로 바꿨어요`)}>
+                      이 계정 쓰기
+                    </button>
+                  ),
+                })),
+                {
+                  key: "gh-login",
+                  title: ghs.accounts.length ? "다른 계정 추가" : "GitHub로 로그인",
+                  words: "github 깃허브 계정 연결 연동 로그인 추가",
+                  desc: ghNote ?? (ghs.problem || "브라우저에서 일회용 코드를 넣고 승인하면 연결돼요. Skein은 토큰을 갖지 않아요 (gh가 키체인에 둔다)"),
+                  node: (
+                    <button type="button" className="set-btn" disabled={ghLogin} onClick={() => (setGhNote(null), setGhLogin(true))}>
+                      <GithubMark size={13} /> 로그인…
+                    </button>
+                  ),
+                  below: ghLogin ? (
+                    <GithubLogin
+                      onDone={(user) => {
+                        setGhLogin(false);
+                        forgetRepos();
+                        setGhNote(user ? `${user} 계정으로 연결했어요` : "연결했어요");
+                        void gh.reload();
+                      }}
+                      onClose={() => setGhLogin(false)}
+                    />
+                  ) : undefined,
+                },
+                ...(ghs.accounts.length
+                  ? [
+                      {
+                        key: "gh-git",
+                        title: "git도 이 계정으로",
+                        words: "github 깃허브 git 푸시 풀 credential 인증 setup-git",
+                        desc: ghs.git
+                          ? "이 맥의 git이 GitHub에 푸시·풀할 때 gh 계정을 써요 (gh auth setup-git). 끄면 그 설정만 걷어요"
+                          : "켜면 이 맥의 git이 GitHub에 푸시·풀할 때 gh 계정을 써요 (gh auth setup-git, ~/.gitconfig에 적혀요). 꺼 두면 지금처럼 키체인 로그인을 써요",
+                        node: (
+                          <Toggle
+                            on={ghs.git}
+                            onChange={(on) => void ghRun(call("github_git", { on }), on ? "git도 gh 계정을 써요" : "git 설정을 되돌렸어요")}
+                            label="git도 이 계정으로"
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
+              ]),
       ],
     },
     {

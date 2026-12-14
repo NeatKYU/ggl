@@ -168,6 +168,40 @@ fn github_clone_cancel() {
     github::cancel();
 }
 
+/// 설정 → GitHub: gh 설치 · 로그인한 계정 · git 연결
+#[tauri::command]
+async fn github_status() -> Result<github::Status, String> {
+    blocking(|| Ok(github::status())).await
+}
+
+/// GitHub 로그인 (기기 코드). 일회용 코드는 "gh-login-code"로 알리고, 승인되면 계정 이름을 돌려준다
+#[tauri::command]
+async fn github_login(app: AppHandle) -> Result<String, String> {
+    blocking(move || {
+        github::login(|c| {
+            let _ = app.emit("gh-login-code", c);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+fn github_login_cancel() {
+    github::cancel_login();
+}
+
+/// gh가 쓸 계정 바꾸기
+#[tauri::command]
+async fn github_switch(user: String) -> Result<(), String> {
+    blocking(move || github::switch(&user)).await
+}
+
+/// 이 맥의 git도 gh 계정으로 GitHub에 로그인하게 하기 / 그 설정 걷기
+#[tauri::command]
+async fn github_git(on: bool) -> Result<(), String> {
+    blocking(move || github::set_git(on)).await
+}
+
 /// GitHub에서 받을 곳: 지금 값(없으면 기본 자리)과, 고르기 창으로 바꾼 폴더 (그만두면 null)
 #[tauri::command]
 async fn clone_parent(app: AppHandle, start: Option<String>, pick: bool) -> Result<Option<String>, String> {
@@ -748,6 +782,11 @@ fn main() {
             github_target,
             github_clone,
             github_clone_cancel,
+            github_status,
+            github_login,
+            github_login_cancel,
+            github_switch,
+            github_git,
             clone_parent,
             agent_models,
             sleep_agents,
