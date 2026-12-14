@@ -197,6 +197,23 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   `~/Library/Application Support/com.neatkyu.skein/signing/`의 따로 둔 키체인 (로그인 키체인은 안 건드린다, 그 폴더를 지우면 새로 만들고 허락을 한 번 더 묻는다).
   codesign은 검색 목록의 키체인에서만 신원을 찾아서 서명하는 동안만 목록에 넣었다가 되돌린다. 서명을 못 하면 경고만 내고 임시 서명으로 깐다.
   TCC 기록은 `log show --predicate 'subsystem == "com.apple.TCC"'`의 `AUTHREQ_PROMPTING`(물은 것)·`Failed to match`(못 알아본 것)로 본다
+- 판(버전) 매기기 (2026-12-14 「마이너, 메이저 업데이트가 될 때마다 알아서 버전관리 … 알아서 판단해서 버전 올리고 태그 생성」): Skein(`office-tauri/`, 폰 앱 포함)만.
+  판은 다섯 곳에 같은 값 (`package.json`·`package-lock.json`·`src-tauri/tauri.conf.json`·`src-tauri/Cargo.toml`·`src-tauri/Cargo.lock`), 태그는 `skein-v0.2.0`처럼.
+  `v*` 태그는 egui 앱 ggl 것이다: 올리면 `.github/workflows/release.yml`이 ggl을 빌드해 GitHub Releases에 올리고, `install.sh`는 그 최신 릴리스를 받는다.
+  그래서 Skein은 `skein-v` 태그만 달고 GitHub Releases는 만들지 않는다 (만들면 ggl 설치가 Skein 릴리스를 받으려다 깨진다).
+  - 언제: Claude가 main에 넣을 때마다 (「main에 넣어줘」, main에 푸시). 마지막 `skein-v` 태그 뒤로 main에 들어갈 커밋을 보고 묻지 않고 정한다.
+  - 얼마나 (커밋 가운데 가장 큰 것 하나):
+    메이저 = 쓰던 것이 깨진다: 키퍼 판이 올라 떠 있는 에이전트를 이어 받지 못해 다시 띄워야 함, 저장한 설정·목록(`ggl.*`, 앱 데이터 폴더)이 사라지거나 다시 해야 함,
+    쓰던 기능·단축키를 뺌, 폰 앱과 말이 안 통해 폰 앱도 새로 깔아야 함, macOS 최소 판을 올림.
+    마이너 = 새 기능이나 눈에 띄게 바뀐 동작: 새 화면·창·단추·설정·단축키, 쓰는 법이 바뀜 (예: 프로젝트 추가 창, GitHub 연결).
+    패치 = 고침·다듬기: 버그, 문구, 모양 조금, 빠르게.
+    안 올림 = 앱에 들어가는 것이 그대로: 문서, 시험, 스크립트만 바뀜 (다음 판 커밋 목록에는 같이 적힌다).
+  - 하는 법: main에 넣을 커밋을 지금 브랜치에 다 올린 뒤 (커밋 안 한 변경이 없게)
+    `RELEASE_CO_AUTHOR="<커밋 끝 Co-Authored-By 값>" sh office-tauri/scripts/release.sh <major|minor|patch> --why "<까닭 한 줄>"` (먼저 `--dry-run`으로 볼 수 있다)
+    → 다섯 곳을 올린 「Skein X.Y.Z」 커밋 + `skein-vX.Y.Z` 태그 (메시지 = 지난 태그 뒤로 든 커밋 제목) → main으로 당기고 `git push origin main skein-vX.Y.Z`
+    → 다시 깔기(`install-app.sh --open`, 깔린 앱의 판이 맞게) → 사용자에게 「Skein 0.2.0 (마이너: …)」 한 줄로 알린다.
+  - 처음 판: `skein-v0.1.0` = 판을 매기기 전 마지막 커밋 (「깃 그래프 비교 칸을 커밋 목록과 반반으로 …」, 파일들의 판이 0.1.0이던 때).
+    판마다 바뀐 것: `git tag -n30 --sort=-v:refname 'skein-v*'`. egui 앱 ggl의 `v*` 판은 예전처럼 손으로.
 - 클래스 이름을 상태나 색 이름으로 지을 때는 앞말을 붙인다 (`t-shell`). `.shell` 같은 이름이 다른 규칙과 겹쳐서
   그래프 이름표가 화면 높이만큼 커진 적이 있다 (가짜 데이터에는 안 나오고 실제 앱에서만 나왔다).
 - 움직임은 CSS 애니메이션 말고 `ticker.ts`의 타이머 하나(requestAnimationFrame)로 한꺼번에 옮긴다
