@@ -6,6 +6,7 @@ mod agents;
 mod dock;
 mod files;
 mod git;
+mod github;
 mod graph;
 mod detect;
 mod hold_proto;
@@ -130,6 +131,56 @@ async fn pick_projects(app: AppHandle, start: Option<String>) -> Result<serde_js
         Ok(serde_json::json!({ "roots": roots, "skipped": skipped }))
     })
     .await
+}
+
+/// 프로젝트 추가 → GitHub에서 가져오기: 내 저장소 목록 (gh가 로그인돼 있을 때, 아니면 `problem`에 까닭)
+#[tauri::command]
+async fn github_repos() -> Result<github::Repos, String> {
+    blocking(|| Ok(github::repos())).await
+}
+
+/// 넣은 글자(주소, owner/이름)에서 받을 주소와 폴더 이름. 모르면 null
+#[tauri::command]
+fn github_target(input: String) -> Option<github::Target> {
+    github::target(&input)
+}
+
+/// `input`을 `parent`(없으면 ~/dev, 그것도 없으면 홈) 아래로 받는다. 진행은 "clone-progress"로 알린다
+#[tauri::command]
+async fn github_clone(app: AppHandle, input: String, parent: Option<String>) -> Result<github::Cloned, String> {
+    blocking(move || {
+        let parent = github::parent_or_default(parent);
+        let mut got = github::clone(&input, &parent, |p| {
+            let _ = app.emit("clone-progress", p);
+        })?;
+        // 프로젝트 목록과 같은 모양으로 (pick_projects처럼 저장소 맨 위, 링크는 따라간 실제 폴더)
+        if let Some(root) = files::roots(std::slice::from_ref(&got.root)).into_iter().next() {
+            got.root = root;
+        }
+        Ok(got)
+    })
+    .await
+}
+
+/// 받기를 그만둔다 (반쯤 받은 폴더는 지운다)
+#[tauri::command]
+fn github_clone_cancel() {
+    github::cancel();
+}
+
+/// GitHub에서 받을 곳: 지금 값(없으면 기본 자리)과, 고르기 창으로 바꾼 폴더 (그만두면 null)
+#[tauri::command]
+async fn clone_parent(app: AppHandle, start: Option<String>, pick: bool) -> Result<Option<String>, String> {
+    let start = github::parent_or_default(start).to_string_lossy().into_owned();
+    if !pick {
+        return Ok(Some(start));
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(pick::folder(&start));
+    })
+    .map_err(|e| e.to_string())?;
+    blocking(move || rx.recv().map_err(|e| e.to_string())).await
 }
 
 /// 새 Claude·Codex의 모델 고르기: 지금 기본값(각자 설정 파일)과 Codex가 알려 준 모델 목록 (models.rs)
@@ -693,6 +744,11 @@ fn main() {
             new_tab,
             agent_catalog,
             pick_projects,
+            github_repos,
+            github_target,
+            github_clone,
+            github_clone_cancel,
+            clone_parent,
             agent_models,
             sleep_agents,
             end_agent,

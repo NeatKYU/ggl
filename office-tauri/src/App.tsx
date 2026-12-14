@@ -13,6 +13,7 @@ import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
 import { base, FilesPanel, QuickOpen } from "./files";
 import GitGraph from "./GitGraph";
+import { AddProjectDialog } from "./github";
 import { getSettings, launchArgs, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
 import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
@@ -188,6 +189,9 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   /** 탭 줄 + 메뉴가 열렸다 (단추 자리) */
   const [addMenu, setAddMenu] = useState<DOMRect | null>(null);
+  /** 프로젝트 추가 창 (아이콘 줄 + : 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
+   * `then` = 더한 저장소를 열 곳 (파일 패널을 보고 있었으면 그 저장소로) */
+  const [adding, setAdding] = useState<{ step: "choose" | "github"; then?: (r: string) => void; initial?: string } | null>(null);
   /** 에이전트 목록의 프로젝트 + 로 연 메뉴면 그 폴더에서 띄운다 (탭 줄 + 는 null = 보고 있는 곳) */
   const [addFolder, setAddFolder] = useState<string | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
@@ -351,6 +355,18 @@ export default function App() {
       say(String(e));
     }
   };
+  /** GitHub에서 받은 저장소를 프로젝트로 더한다 (받기는 github.tsx 창이 한다) */
+  const cloned = (r: string, existed: boolean) => {
+    const fresh = !projects.includes(r);
+    if (fresh) saveProjects([...projects, r]);
+    adding?.then?.(r);
+    setAdding(null);
+    say(
+      existed
+        ? `${base(r)} 저장소는 이미 받아 둔 것이라 받지 않고 ${fresh ? "프로젝트로 더했어요" : "그대로 열었어요"}`
+        : `${base(r)} 저장소를 받아서 ${fresh ? "프로젝트로 더했어요" : "열었어요"}`,
+    );
+  };
   const toggleGit = () => {
     if (activeTab?.kind === "git") return closeTab(activeTab.key);
     if (root) openGit(root);
@@ -497,7 +513,7 @@ export default function App() {
       .catch(() => setProject(null));
   }, [root, stamp]);
 
-  // ── 화면 확인용: 주소 뒤 ?pick=&git=1&root=&edit=&diff=1&quick=1|<검색어> (앱은 GGL_OFFICE_OPEN) ──
+  // ── 화면 확인용: 주소 뒤 ?pick=&git=1&root=&edit=&diff=1&quick=1|<검색어>&add=1&github=1|<검색어> (앱은 GGL_OFFICE_OPEN) ──
   useEffect(() => {
     if (!office) return;
     (async () => {
@@ -512,6 +528,10 @@ export default function App() {
       if (q.get("pick")) select(q.get("pick")!, false);
       const qo = q.get("quick");
       if (qo) setQuick(qo === "1" ? "" : qo);
+      // 프로젝트 추가 창 (add=1), 그 창의 GitHub 목록 (github=1 또는 찾을 글)
+      if (q.get("add") === "1") setAdding({ step: "choose" });
+      const gh = q.get("github");
+      if (gh) setAdding({ step: "github", initial: gh === "1" ? "" : gh });
       const v = q.get("view");
       if (v === "agents" || v === "files") setView(v);
       if (q.get("motion") === "off") stopMotion();
@@ -749,8 +769,13 @@ export default function App() {
     <div className={`frame${view ? "" : " no-side"}`} style={view ? { gridTemplateColumns: `56px ${side.size}px minmax(0, 1fr)` } : undefined}>
       <nav className="actbar" aria-label="화면 고르기">
         <img className="logo" src={theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />
-        {/* 프로젝트 추가는 여기 한 곳 (2026-12-10 「로고와 에이전트 사이에 + 로」). 파일 패널을 보고 있으면 더한 첫 저장소를 연다 */}
-        <ActButton label="프로젝트 추가 (⌘를 누른 채 여러 폴더를 한 번에 골라도 돼요)" onClick={() => addProject(view === "files" ? setRoot : undefined)}>
+        {/* 프로젝트 추가는 여기 한 곳 (2026-12-10 「로고와 에이전트 사이에 + 로」). 파일 패널을 보고 있으면 더한 첫 저장소를 연다.
+            누르면 창에서 고른다: 이 맥에서 폴더 고르기 / GitHub에서 가져오기 + GitHub 연결 (2026-12-14, 처음엔 단추 옆 메뉴였다) */}
+        <ActButton
+          on={!!adding}
+          label="프로젝트 추가 (이 맥의 폴더 · GitHub에서 가져오기)"
+          onClick={() => setAdding(adding ? null : { step: "choose", then: view === "files" ? setRoot : undefined })}
+        >
           <Plus size={20} />
         </ActButton>
         <ActButton
@@ -987,6 +1012,7 @@ export default function App() {
               projects={projects}
               agentRoots={roots}
               onAddProject={() => void addProject()}
+              onAddGithub={() => setAdding({ step: "github" })}
               onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
             />
           )}
@@ -1059,6 +1085,20 @@ export default function App() {
 
       <Tips />
       {setup && <AgentSetup onDone={() => setSetup(false)} />}
+
+      {adding && (
+        <AddProjectDialog
+          step={adding.step}
+          initial={adding.initial}
+          projects={projects}
+          onFolder={() => {
+            setAdding(null);
+            void addProject(adding.then);
+          }}
+          onCloned={cloned}
+          onClose={() => setAdding(null)}
+        />
+      )}
 
       {quick !== null && root && (
         <QuickOpen

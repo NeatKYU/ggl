@@ -9,6 +9,7 @@ import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
 import { Bot, Building, Files, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
+import { GithubMark } from "./brandIcons";
 import { call } from "./bridge";
 import { ago, PairQR, useMobile } from "./MobileSettings";
 import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, WALK, type Settings } from "./settings";
@@ -40,6 +41,8 @@ type Props = {
   agentRoots: string[];
   /** 폴더 고르기 창으로 프로젝트를 더한다 (아이콘 줄의 + 와 같다) */
   onAddProject: () => void;
+  /** GitHub에서 가져오기 창 */
+  onAddGithub: () => void;
   onRemoveProject: (root: string) => void;
 };
 
@@ -510,12 +513,17 @@ export default function SettingsView(props: Props) {
         {
           key: "p-add",
           title: "프로젝트 추가",
-          desc: "폴더 고르기 창에서 git 저장소를 골라요 (⌘·⇧로 여러 개). 왼쪽 아이콘 줄 맨 위의 + 와 같아요",
-          words: "더하기 연결 폴더 저장소",
+          desc: "폴더 고르기 창에서 git 저장소를 골라요 (⌘·⇧로 여러 개). GitHub에서는 내 저장소 목록이나 주소에서 받아서 더해요. 왼쪽 아이콘 줄 맨 위의 + 와 같아요",
+          words: "더하기 연결 폴더 저장소 github 깃허브 클론 clone 받기 가져오기",
           node: (
-            <button type="button" className="set-btn" onClick={props.onAddProject}>
-              <Plus size={13} /> 추가…
-            </button>
+            <>
+              <button type="button" className="set-btn" onClick={props.onAddProject}>
+                <Plus size={13} /> 추가…
+              </button>
+              <button type="button" className="set-btn" onClick={props.onAddGithub}>
+                <GithubMark size={13} /> GitHub에서…
+              </button>
+            </>
           ),
         },
         ...props.projects.map((r) => ({

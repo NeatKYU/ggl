@@ -117,6 +117,14 @@ export const FileIcon = (p: Props) => (
   </Svg>
 );
 
+/** 자물쇠 (비공개 저장소) */
+export const Lock = (p: Props) => (
+  <Svg {...p}>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </Svg>
+);
+
 export const Folder = (p: Props) => (
   <Svg {...p}>
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
@@ -148,6 +156,12 @@ export const LogIn = (p: Props) => (
 export const Close = (p: Props) => (
   <Svg {...p}>
     <path d="M6 6l12 12M18 6 6 18" />
+  </Svg>
+);
+
+export const ChevronLeft = (p: Props) => (
+  <Svg {...p}>
+    <path d="M15 6l-6 6 6 6" />
   </Svg>
 );
 

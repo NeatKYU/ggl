@@ -577,6 +577,20 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     mockEmit("term-output", { id: args?.id, data: echo });
     return null as T;
   }
+  if (cmd === "github_clone") {
+    // 진짜처럼 단계를 알리며 2초쯤 받는다. 주소 값 fail=1이면 저장소를 못 찾은 것처럼
+    const steps: [string, number | null][] = [["받기 시작하는 중", null], ["GitHub이 준비하는 중", 100]];
+    for (let p = 8; p <= 100; p += 23) steps.push(["받는 중", p]);
+    steps.push(["정리하는 중", 100], ["파일 쓰는 중", 100]);
+    for (const [label, pct] of steps) {
+      await new Promise((r) => setTimeout(r, 260));
+      mockEmit("clone-progress", { label, pct });
+    }
+    if (new URLSearchParams(location.search).get("fail") === "1") throw new Error("저장소를 찾지 못했어요. 주소가 맞는지, 이 계정에 권한이 있는지 확인해 주세요");
+    const input = String(args?.input ?? "");
+    const name = input.replace(/\.git$/, "").split(/[/:]/).pop();
+    return { root: `${args?.parent}/${name}`, existed: false } as T;
+  }
   if (cmd === "git_run") {
     await new Promise((r) => setTimeout(r, 700));
     const op = args?.op as GitOp;
@@ -673,6 +687,29 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       agents: MOCK_AGENTS,
       extra: Object.fromEntries(((args?.extra as string[] | undefined) ?? []).map((w) => [w, w === "aider" ? "/opt/homebrew/bin/aider" : null])),
     },
+    // GitHub에서 가져오기 (주소 값 gh=none이면 gh가 없는 맥, gh=out이면 gh는 있는데 로그인 안 한 맥)
+    github_repos:
+      new URLSearchParams(location.search).get("gh") === "none"
+        ? { repos: [], problem: "gh(GitHub CLI)가 없어서 내 저장소 목록은 못 보여 드려요. 주소나 owner/이름을 넣으면 받아요" }
+        : new URLSearchParams(location.search).get("gh") === "out"
+          ? { repos: [], problem: "gh에 로그인하지 않아서 내 저장소 목록을 못 읽었어요" }
+        : {
+            repos: [
+              { full: "wegooli/freezz-farm", desc: "실제 폰으로 프리즈 앱을 시험하는 디바이스 팜", private: true, fork: false, archived: false, pushed: new Date(Date.now() - 40 * 60_000).toISOString(), url: "https://github.com/wegooli/freezz-farm.git" },
+              { full: "NeatKYU/ggl", desc: "편집기 + 에이전트 모니터 (Skein)", private: false, fork: false, archived: false, pushed: new Date(Date.now() - 3 * 3600_000).toISOString(), url: "https://github.com/NeatKYU/ggl.git" },
+              { full: "wegooli/freezz-admin", desc: "운영 관리 화면", private: true, fork: false, archived: false, pushed: new Date(Date.now() - 2 * 86400_000).toISOString(), url: "https://github.com/wegooli/freezz-admin.git" },
+              { full: "wegooli/Sun-Onboarding", desc: "프리즈 앱 (Flutter)", private: true, fork: false, archived: false, pushed: new Date(Date.now() - 6 * 86400_000).toISOString(), url: "https://github.com/wegooli/Sun-Onboarding.git" },
+              { full: "NeatKYU/Hello-World", desc: "My first repository on GitHub!", private: false, fork: true, archived: false, pushed: "2025-03-06T12:00:00Z", url: "https://github.com/NeatKYU/Hello-World.git" },
+              { full: "NeatKYU/old-notes", desc: null, private: false, fork: false, archived: true, pushed: "2024-08-01T12:00:00Z", url: "https://github.com/NeatKYU/old-notes.git" },
+            ],
+            problem: null,
+          },
+    github_target: (() => {
+      const m = String(args?.input ?? "").trim().match(/^(?:https:\/\/github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
+      return m ? { url: `https://github.com/${m[1]}/${m[2]}.git`, name: m[2] } : null;
+    })(),
+    github_clone_cancel: null,
+    clone_parent: args?.pick ? `${HOME}/dev/client` : ((args?.start as string | null) ?? `${HOME}/dev`),
     pick_projects: { roots: [`${HOME}/dev/freezz-farm`, `${HOME}/dev/client/freezz-admin`], skipped: [`${HOME}/Downloads`] },
     agent_models: {
       claude: { default: "opus", effort: "high", effort_varies: true },
