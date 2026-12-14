@@ -2,7 +2,7 @@
 name = "skein"
 # 실행 파일이 둘이다: 앱·키퍼(skein)와 창마다 PTY를 쥐는 홀더(src/bin/skein-hold.rs). tauri는 이것을 주 실행 파일로 본다
 default-run = "skein"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 
 [build-dependencies]
