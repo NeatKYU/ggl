@@ -539,7 +539,7 @@ function drawConsoles(ctx: CanvasRenderingContext2D, crew: Crew, P: Pal, k: numb
  * 오른쪽 팀별 안내판: 대표실(보고함 · 허락 기다림, 허락을 기다리는 일) · 팀마다 직원(번호 · 이름 · 하는 일 · 컨텍스트 · 메모리) · 서버실.
  * 2026-12-11 「팀별안내에 메모리랑 컨텍스트 넣어주고 아래쪽에 그래프 다 없애자」: 컨텍스트는 자동 압축 자리에 견준 %
  * (70%부터 노랑, 85%부터 빨강), 메모리는 키퍼가 잰 값 (1GB부터 노랑), 팀 줄 끝에 팀 합. 팀원 · 하청은 대화 기록을 안 읽어서 `·`.
- * 하청 줄은 맡긴 에이전트 밑으로 두 칸 들여 쓴다.
+ * 팀원 · 하청 줄은 맡긴 에이전트 밑으로 두 칸 들여 쓴다.
  * 줄을 누르면 그 직원
  */
 function drawBoard(
@@ -622,8 +622,9 @@ function drawBoard(
         continue;
       }
       const y = r;
-      // 하청은 맡긴 에이전트 밑으로 두 칸 들여 쓴다 (2026-12-11 「하위 하청은 들여쓰기로」). 하는 일 칸은 그대로
-      const ind = a.sub ? 2 : 0;
+      // 팀원 · 하청은 맡긴 에이전트 밑으로 두 칸 들여 쓴다 (2026-12-11 「하위 하청은 들여쓰기로」, 2026-12-14 「하위에 다른 에이전트가
+      // 들어오는것도」). 하는 일 칸은 그대로
+      const ind = a.helper ? 2 : 0;
       row(y, a, () => {
         cell(ctx, y, b.c + 1 + ind, glyph(a, k), a.sub ? P.screen : P[tone(a.status)], true);
         text(ctx, y, b.c + 3 + ind, a.no, a.helper ? P.muted : P.text, !a.helper);
