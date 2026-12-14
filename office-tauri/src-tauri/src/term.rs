@@ -64,6 +64,49 @@ fn take_text(carry: &mut Vec<u8>) -> String {
     text
 }
 
+/// 셸(키퍼 자리의 홀더, Skein 안의 셸)에 물려주는 환경 변수. 이것만 남기고 나머지는 셸이 로그인하며
+/// `.zprofile`·`.zshrc`에서 다시 채운다 (`launchctl setenv`로 넣은 값도 빠지니 셸 설정에 둔다).
+/// 전에는 Skein을 띄운 쪽의 환경이 셸까지 그대로 내려갔다. `open`은 부른 쪽의 환경을 앱에 넘겨서, Claude가 다시 깔고 켠
+/// Skein이면 Claude Code가 제 명령에 붙이는 `GIT_EDITOR=true`·`AI_AGENT` 같은 값이 사용자 셸에 남았다 (2026-12-14:
+/// Skein 터미널에서 `git commit`이 편집기 없이 「Aborting commit due to empty commit message」로 끝났다).
+/// `ZDOTDIR`은 zsh 설정 폴더라 남긴다 (시험은 이걸로 셸 기록을 임시 폴더에 둔다, `private_history`).
+pub(crate) fn shell_env(name: &str) -> bool {
+    const KEEP: &[&str] = &[
+        "HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR", "LANG", "SSH_AUTH_SOCK", "ZDOTDIR",
+        "__CF_USER_TEXT_ENCODING", "XPC_FLAGS", "XPC_SERVICE_NAME", "COMMAND_MODE",
+    ];
+    KEEP.contains(&name) || name.starts_with("LC_")
+}
+
+/// 셸을 띄울 명령의 환경을 `shell_env`에 드는 것만으로 비운다 (TERM 같은 것은 부르는 쪽이 따로 넣는다)
+pub(crate) fn clean_env(cmd: &mut Command) {
+    cmd.env_clear();
+    for (name, value) in std::env::vars_os() {
+        if name.to_str().is_some_and(shell_env) {
+            cmd.env(name, value);
+        }
+    }
+}
+
+/// 시험이 띄우는 셸은 기록을 사용자 `~/.zsh_history`가 아닌 임시 폴더에 쓴다 (2026-12-14: 시험이 남긴
+/// `echo ggl-$((40+2)) && pwd`·`sleep 8888` 같은 줄이 85개 쌓여 ↑에 섞여 나왔다). `HISTFILE`만 주면 macOS의
+/// `/etc/zshrc`가 `${ZDOTDIR:-$HOME}/.zsh_history`로 덮어써서, zsh 설정 폴더(`ZDOTDIR`)를 임시 폴더로 바꾼다.
+/// 그 폴더의 설정 파일은 사용자 것을 그대로 불러오고 기록 파일만 다시 정한다. 키퍼를 띄우기 전에 부른다 (키퍼 → 홀더 → 셸로 물려 간다).
+/// cargo 시험과 폰 앱 시험이 쓰는 `skein bridge-test`(`mobile.rs`의 `serve_test`)만 부른다.
+pub(crate) fn private_history() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("skein-test-zdotdir-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |f: &str| format!("[ -f \"$HOME/{f}\" ] && . \"$HOME/{f}\"\n");
+        std::fs::write(dir.join(".zshenv"), load(".zshenv")).unwrap();
+        std::fs::write(dir.join(".zprofile"), load(".zprofile")).unwrap();
+        std::fs::write(dir.join(".zshrc"), load(".zshrc") + "HISTFILE=\"$ZDOTDIR/.zsh_history\"\n").unwrap();
+        std::fs::write(dir.join(".zlogin"), load(".zlogin")).unwrap();
+        std::env::set_var("ZDOTDIR", &dir);
+    });
+}
+
 /// 대화창에 무엇을 띄울지: 키퍼 자리에 붙기, 또는 Skein 안에서 셸 하나 (키퍼를 못 쓸 때의 새 터미널)
 pub enum Target<'a> {
     /// 키퍼 자리 id와 대화창이 어두운 테마인지 (에이전트가 바탕 색을 물으면 그 색으로 답한다)
@@ -130,6 +173,7 @@ impl Terms {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
         let mut cmd = Command::new(shell);
         cmd.arg("-l").current_dir(cwd);
+        clean_env(&mut cmd);
         cmd.env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
             .stdin(Stdio::from(slave.try_clone().map_err(|e| e.to_string())?))
@@ -236,6 +280,7 @@ mod tests {
     /// 새 터미널 (키퍼를 못 쓸 때): 폴더에서 로그인 셸을 띄우고 친 명령의 결과가 돌아온다
     #[test]
     fn opens_a_shell_in_a_folder() {
+        private_history();
         let dir = std::env::temp_dir().join("ggl-shell-test");
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
@@ -255,5 +300,41 @@ mod tests {
         terms.close(7);
         assert!(out.contains("ggl-42"), "셸 출력에 결과가 없어요: {out:?}");
         assert!(out.contains(dir.to_str().unwrap()), "셸이 그 폴더에서 열리지 않았어요: {out:?}");
+    }
+
+    #[test]
+    fn passes_only_the_basic_env_to_shells() {
+        for name in ["HOME", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "SHELL", "ZDOTDIR", "SSH_AUTH_SOCK"] {
+            assert!(shell_env(name), "{name}");
+        }
+        for name in ["GIT_EDITOR", "AI_AGENT", "CLAUDECODE", "CLAUDE_CONFIG_DIR", "PAGER", "OLDPWD", "SHLVL", "TERM_PROGRAM"] {
+            assert!(!shell_env(name), "{name}");
+        }
+    }
+
+    /// 띄운 쪽의 환경은 셸에 안 가고, 친 명령은 사용자 기록이 아닌 시험 기록에 남는다
+    #[test]
+    fn leaves_the_launchers_env_and_the_users_history_alone() {
+        private_history();
+        std::env::set_var("SKEIN_TEST_LAUNCHER_ENV", "leaked");
+        let terms = Terms::default();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let sink = seen.clone();
+        let home = std::env::var("HOME").unwrap();
+        terms.open(8, Target::Shell(&home), 24, 80, move |o| sink.lock().unwrap().push_str(&o.data), |_| {}).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let mark = format!("skein-env-{}", std::process::id());
+        terms.write(8, &format!("echo {mark}-[${{SKEIN_TEST_LAUNCHER_ENV:-gone}}\\|${{HOME:+home}}\\|$TERM]\r")).unwrap();
+        let want = format!("{mark}-[gone|home|xterm-256color]");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < until && !seen.lock().unwrap().contains(&want) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let out = seen.lock().unwrap().clone();
+        terms.close(8);
+        assert!(out.contains(&want), "셸 환경이 달라요: {out:?}");
+        let mine = std::path::Path::new(&std::env::var("ZDOTDIR").unwrap()).join(".zsh_history");
+        let kept = std::fs::read(&mine).unwrap_or_default();
+        assert!(String::from_utf8_lossy(&kept).contains(&mark), "시험 기록에 명령이 없어요: {mine:?}");
     }
 }

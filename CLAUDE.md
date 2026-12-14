@@ -126,6 +126,10 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   이름 바꾸기(2026-12-10) 전 키퍼에서 넘어가기: `revives_from_the_old_records_file` (`panes.json`), `GGL_KEEP_OLD_BIN=<깔린 판 4 skein> cargo test swaps_from_a_keeper_with_old_names`
   판 3에서 넘어가기: `GGL_KEEP_OLD_BIN=<예전 skein> cargo test replaces_an_empty_old_keeper`
   시험 Claude·Codex 대화는 사용자 기록(`~/.claude/projects`, Codex 작업 목록)에 그 폴더 이름으로 남는다
+  시험이 띄우는 셸은 `term::private_history`가 zsh 설정 폴더(`ZDOTDIR`)를 임시 폴더로 바꿔 셸 기록을 거기에 쓴다 (그 폴더의 설정 파일은 사용자 것을 그대로 불러온다).
+  macOS `/etc/zshrc`가 `HISTFILE`을 `${ZDOTDIR:-$HOME}/.zsh_history`로 덮어써서 `HISTFILE`만 주면 안 된다. 키퍼를 띄우는 시험은 키퍼를 띄우기 전에 부르고(`test_keep` 등),
+  `skein bridge-test`도 부른다. 2026-12-14 전에는 시험이 사용자 `~/.zsh_history`에 `echo ggl-$((40+2)) && pwd`·`sleep 8888` 같은 줄을 85개 남겨 ↑에 섞여 나왔다.
+  키퍼를 손으로 따로 띄워(`GGL_KEEP_DIR`) 셸에 명령을 칠 때도 `ZDOTDIR`을 임시 폴더로 준다
 - 진짜 Dart 언어 서버 시험: `cargo test completes_dart_with_the_real_server -- --ignored --nocapture`,
   큰 프로젝트에서 재기 (파일은 안 바꾼다): `GGL_LSP_ROOT=<저장소> GGL_LSP_FILE=lib/x.dart cargo test measures_a_real_project -- --ignored --nocapture`
 - 화면 확인 (키퍼 없이 가짜 데이터로, 사용자 화면을 건드리지 않고): `cd office-tauri && npx vite` 다음
@@ -187,6 +191,11 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   큰 저장소(Sun-Onboarding)는 한 번에 바뀐 파일 70ms, 깃 그래프 600개 130ms, 파일 목록 40ms가 든다.
   뒤에서 도는 일의 비용: `GGL_COST_REPO=<저장소> cargo test --release measures_background_costs -- --ignored --nocapture`
 - 앱: `cd office-tauri && npx tauri build --bundles app` → `src-tauri/target/release/bundle/macos/Skein.app`
+- 셸(키퍼 자리의 홀더, Skein 안의 셸)에는 기본 환경만 물려준다 (`term.rs`의 `shell_env`: HOME·USER·LOGNAME·SHELL·PATH·TMPDIR·LANG·LC_*·SSH_AUTH_SOCK·ZDOTDIR와
+  macOS 것 몇 개, 그 위에 TERM·COLORTERM·SKEIN_PANE·SKEIN_KEEP). 나머지는 로그인 셸이 `.zprofile`·`.zshrc`에서 다시 채운다. 2026-12-14 전에는 Skein을 띄운 쪽의 환경이
+  그대로 내려가서, Claude가 `install-app.sh --open`으로 켠 Skein이면(`open`은 부른 쪽의 환경을 앱에 넘긴다) Claude Code의 `GIT_EDITOR=true`·`AI_AGENT`·`CLAUDE_CONFIG_DIR`가
+  사용자 셸과 에이전트에 남아 Skein 터미널의 `git commit`이 편집기 없이 「Aborting commit due to empty commit message」로 끝났다. `launchctl setenv`로 넣은 값도 빠지니 셸 설정에 둔다.
+  키퍼 자신은 띄운 쪽의 환경을 그대로 갖는다 (`foreign_env`만 뺀다).
 - 키퍼는 앱과 같은 실행 파일(`…/MacOS/skein keep`)이다. 자리마다의 홀더는 `…/holders/bin/<규약>-<해시>/skein-hold`로 보인다 (끄면 그 자리가 꺼진다). 앱만 끌 때 `pkill -f "MacOS/skein"`처럼 넓게 잡으면 키퍼까지 꺼져서
   그 안의 에이전트가 모두 꺼진다 (`MacOS/skein$`로). 다시 깔 때는 지우고 새로 복사해야(`rm -rf` + `ditto`) 떠 있는 키퍼의 실행 파일이 다치지 않는다.
 - 설치 ("다시 깔아줘"): `cd office-tauri && sh scripts/install-app.sh --open` → 빌드해서 `/Applications/Skein.app`에 깔고

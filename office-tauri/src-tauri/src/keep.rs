@@ -1311,7 +1311,7 @@ fn spawn_slot(req: SpawnReq) -> Result<Arc<Slot>, String> {
     Ok(slot)
 }
 
-/// 자리 하나의 홀더를 띄우고 붙는다. 홀더가 셸을 띄우고 PTY를 쥔다. 셸의 환경 변수는 홀더가 받은 그대로다.
+/// 자리 하나의 홀더를 띄우고 붙는다. 홀더가 셸을 띄우고 PTY를 쥔다. 셸의 환경 변수는 홀더가 받은 그대로다 (기본 환경만, `term::shell_env`).
 fn start_holder(id: &str, cwd: &str, rows: u16, cols: u16, program: &[String]) -> Result<(UnixStream, proto::Hello), String> {
     let path = hold_sock(id);
     std::fs::create_dir_all(holders_dir()).map_err(|e| format!("홀더 폴더를 만들지 못했어요: {e}"))?;
@@ -1322,11 +1322,8 @@ fn start_holder(id: &str, cwd: &str, rows: u16, cols: u16, program: &[String]) -
         .arg(&path)
         .args(["--rows", &rows.to_string(), "--cols", &cols.to_string(), "--cwd", cwd, "--"])
         .args(program);
-    for (name, _) in std::env::vars_os() {
-        if name.to_str().is_some_and(foreign_env) {
-            cmd.env_remove(name);
-        }
-    }
+    // 셸에는 기본 환경만 (키퍼를 띄운 쪽의 GIT_EDITOR=true·AI_AGENT 같은 값이 사용자 셸에 남지 않게, `term::shell_env`)
+    crate::term::clean_env(&mut cmd);
     cmd.current_dir("/")
         .env("TERM", "xterm-256color")
         .env("COLORTERM", "truecolor")
@@ -2451,6 +2448,7 @@ mod tests {
     fn test_keep(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("skein-keep-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        crate::term::private_history();
         std::env::set_var("GGL_KEEP_DIR", &dir);
         assert!(std::env::var_os("GGL_KEEP_BIN").is_some(), "GGL_KEEP_BIN=<target/debug/skein>을 주세요");
         ensure().expect("키퍼를 띄워요");
@@ -2886,6 +2884,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("skein-keep-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        crate::term::private_history();
         std::env::set_var("GGL_KEEP_DIR", &dir);
         let mut child = Command::new(&old).arg("keep").env("GGL_KEEP_DIR", &dir).spawn().expect("예전 키퍼");
         let until = Instant::now() + Duration::from_secs(5);
@@ -3134,6 +3133,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("skein-keep-orphan-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        crate::term::private_history();
         std::env::set_var("GGL_KEEP_DIR", &dir);
         assert!(std::env::var_os("GGL_KEEP_BIN").is_some(), "GGL_KEEP_BIN=<target/debug/skein>을 주세요");
         let note = dir.join("stand-in.txt");
@@ -3181,6 +3181,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("skein-keep-oldrec-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        crate::term::private_history();
         std::env::set_var("GGL_KEEP_DIR", &dir);
         assert!(std::env::var_os("GGL_KEEP_BIN").is_some(), "GGL_KEEP_BIN=<target/debug/skein>을 주세요");
         let old = r#"[{"id":"k7","kind":"shell","cwd":"/usr","args":[],"session":null,"agent":false}]"#;
@@ -3211,6 +3212,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("skein-keep-oldname-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        crate::term::private_history();
         std::env::set_var("GGL_KEEP_DIR", &dir);
         let mut child = Command::new(&old).arg("keep").env("GGL_KEEP_DIR", &dir).spawn().expect("예전 키퍼");
         // 앱의 `start`처럼 끝나면 거둔다 (안 거두면 좀비로 남아 물러나기가 끝나기를 못 본다)

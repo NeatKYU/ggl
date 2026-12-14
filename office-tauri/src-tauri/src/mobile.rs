@@ -809,6 +809,8 @@ impl Drop for Bonjour {
 /// 자리와 키퍼를 끄고 끝난다.
 pub fn serve_test(dir: &Path) {
     let b = Bridge::new(dir.to_path_buf(), |_| {}, || {});
+    // 시험 셸에 친 글이 사용자 셸 기록에 남지 않게
+    crate::term::private_history();
     keep::ensure().expect("키퍼를 띄워요");
     let pane = keep::spawn("shell", "/tmp", &[]).expect("셸 자리");
     let qr = b.pair().expect("QR");
