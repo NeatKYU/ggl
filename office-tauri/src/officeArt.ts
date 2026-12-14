@@ -1,6 +1,6 @@
 // 사무실 탭(⌃⇧A)의 텍스트 아트: 글자 칸으로 그린 빌딩 단면 (2026-12-11, 그 전에는 한 층 평면도).
 // 맨 위층 = 자료실(웹)·휴게실(쉼)·대표실(나: 허락·보고, 끝낸 직원), 그 아래 팀마다 한 층, 맨 아래 = 서버실(명령, 세로로 쌓은 콘솔).
-// 왼쪽 승강기로 층을 오가고 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판 (직원마다 하는 일 · 컨텍스트 · 메모리).
+// 왼쪽 승강기로 층을 오가고 입구는 서버실 왼쪽 벽 (승강기로 바로 들어선다). 오른쪽에 팀별 안내판 (직원마다 하는 일 · 컨텍스트 · 메모리).
 // 화면이 건물보다 넓으면 칸을, 높으면 층 높이를 늘려 꽉 채운다.
 // 벽(상자 글자)은 글꼴 대신 선으로 그려서 칸 사이가 끊기지 않는다. 한글은 2칸 자리를 잡고 글은 통째로 그린다.
 // 바닥 칸과 정지된 그림은 한 번 그려 두고(paintFloor), 움직이는 것(직원·화면·불빛·안내판)만 장면마다 위에 그린다.
@@ -262,7 +262,7 @@ export const floorRows = (depts: DeptSize[]) => buildingRows(depts);
  * 바닥을 만든다 (2026-12-11 캔버스 「ggl 텍스트 아트 사무실 시안」의 J: 시안 B의 빌딩 단면). 맨 위층 = 자료실·휴게실·대표실,
  * 그 아래 팀마다 한 층, 맨 아래 = 서버실. 층 번호(4F·3F…) 대신 팀 이름을 단다: 프로젝트가 끝나 층이 빠져도 다른 팀 이름은 그대로다
  * (「프로젝트가 사라질 수 있으니까 층 대신에 팀으로」). 층마다 맨 아래 줄로만 걷고 왼쪽 승강기로 층을 오간다.
- * 입구는 맨 아래 팀 층 오른쪽 벽. 오른쪽에 팀별 안내판.
+ * 입구는 서버실 왼쪽 벽. 오른쪽에 팀별 안내판.
  * extra = 화면을 채우려고 더 쓸 줄 수: 층마다 똑같이 나눠 (남는 줄은 위층부터 하나씩) 층을 높인다. 이름(방 이름 · 팀 이름표 ·
  * 서버실)은 층 위쪽에 그대로 두고 가구 · 책상 · 콘솔은 걷는 줄과 함께 아래로 내려가서 늘어난 줄은 천장 쪽 여유가 된다
  */
@@ -406,12 +406,6 @@ export function buildFloor(depts: DeptSize[], cols: number, extra = 0, consoles 
       }
     });
   });
-  // 입구: 맨 아래 팀 층(팀이 없으면 맨 위층) 오른쪽 벽
-  const er = depts.length ? walks[depts.length][walks[depts.length].length - 1] : top;
-  set(er, WALL, " ", "wall", true);
-  g[er][WALL].tint = true;
-  if (depts.length) words(er - 2, WALL - 10, "입구", "muted");
-
   // 맨 아래: 서버실 = 콘솔을 세로로 SRV_ROWS대씩 쌓은 줄들 (consoles = 지금까지 동시에 가장 많이 온 직원 수, 줄 수는 그만큼만).
   // 위에서부터 채우고 다 차면 다음 줄 (OfficeFloor `target`). 2026-12-11 「서버실 가로로 말고 세로로」: 그 전에는 팀 층 책상 자리에 맞춘
   // 콘솔 여섯을 가로 한 줄로, 그 전에는 건물 너비에 맞춰 늘인 콘솔 셋
@@ -419,6 +413,12 @@ export function buildFloor(depts: DeptSize[], cols: number, extra = 0, consoles 
   s = slabs[N - 1] + pads[N - 1];
   a = walks[N - 1][0];
   words(srvRoof + 1, 13, "서버실 · 명령", "muted");
+  // 입구: 서버실 걷는 줄의 왼쪽 바깥벽과 승강기 왼쪽 벽을 터서 승강기로 바로 들어선다 (2026-12-14 「입구가 코어팀에 있던데 서버실 왼쪽에
+  // 입구를 만들어줘」: 전에는 맨 아래 팀 층 오른쪽 벽이라 그 팀 층에 입구가 붙어 보였다). 이름은 승강기 오른쪽, 콘솔 통로 앞
+  const er = a;
+  for (let c = 1; c <= SHAFT - 2; c++) (set(er, c, " ", "wall", true), (g[er][c].tint = true));
+  g[er][SHAFT - 1].walk = true;
+  words(er - 2, SHAFT + 3, "입구", "muted");
   const rackFrom = WALL - 3 * SRV_RACKS;
   /** 첫 통로부터 마지막 콘솔 끝까지 쓸 칸 수. 줄마다 통로 1 + 띄움 1 + 콘솔, 줄 사이 띄움 2 */
   const room = rackFrom - 3 - DESK0 + 1;
@@ -464,7 +464,7 @@ export function buildFloor(depts: DeptSize[], cols: number, extra = 0, consoles 
       lib: at(top, Math.floor((L0 + L1) / 2)), lounge: at(top, Math.floor((G0 + G1) / 2)), queue: at(top, desk - 4), tray: at(top, B0 + 4),
       wait: at(top, desk - 4), srv: at(a, conEnd + 2),
     },
-    me, trayCount, board: { r: 2, c: BOARD + 2, w: C - 2 - (BOARD + 2), rows: bottom - 2 }, entry: { r: er, c: WALL }, shaft: SHAFT,
+    me, trayCount, board: { r: 2, c: BOARD + 2, w: C - 2 - (BOARD + 2), rows: bottom - 2 }, entry: { r: er, c: 1 }, shaft: SHAFT,
   };
 }
 
@@ -474,7 +474,7 @@ export function overflow(f: Floor, k: Place): Spot {
   const used = new Set([...Object.values(f.spots).flat(), ...Object.values(f.extra).flat()].map((s) => s.r * f.cols + s.c));
   for (let n = 1; n < f.cols; n++)
     for (const c of [d.c + 2 * n, d.c - 2 * n]) {
-      if (c <= SHAFT + 2 || c >= f.entry.c || !f.g[d.r]?.[c]?.walk || used.has(d.r * f.cols + c)) continue;
+      if (c <= SHAFT + 2 || !f.g[d.r]?.[c]?.walk || used.has(d.r * f.cols + c)) continue;
       const s = { r: d.r, c, by: null };
       f.extra[k].push(s);
       return s;
