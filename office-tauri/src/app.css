@@ -677,8 +677,8 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .gg-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .gg-top { flex: 1; display: flex; min-height: 120px; }
-/* 깃 그래프 아래의 비교 칸 (editor/GitDiff.tsx): 바뀐 파일을 누르면 뜬다 */
-.gg-diff { flex: 0 0 55%; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
+/* 깃 그래프 아래의 비교 칸 (editor/GitDiff.tsx): 바뀐 파일을 누르면 뜬다. 커밋 목록과 남는 높이를 반반 (끌면 그 높이) */
+.gg-diff { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
 .chg-row.on { background: var(--brand-soft); }
 .gd { flex: 1; display: flex; flex-direction: column; min-height: 0; outline: none; background: var(--ed-bg, var(--surface)); }
 .gd-head { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 8px 4px 14px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12.5px; }
@@ -694,6 +694,14 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .gd-view { position: absolute; inset: 0; overflow: hidden; }
 .gd-view[hidden] { display: none; }
 .gd-view .cm-mergeView { height: 100%; overflow: auto; }
+/* 나란히 볼 때 두 편집기 사이: 가는 선 + 끄는 손잡이 (split.tsx의 Splitter) */
+.gd-pair-split { display: flex; flex: 0 0 1px; background: var(--line); }
+.gd-pair-split .split-x { margin: 0 -4px; }
+/* 글이 짧아도 두 편집기 · 가운데 선이 비교 칸 아래 끝까지 (2026-12-11 「한줄만 있으니까 한줄만 나오는데 꽉차게」) */
+.gd-view .cm-mergeViewEditors { min-height: 100%; }
+.gd-pair .cm-mergeViewEditor { display: flex; flex-direction: column; }
+.gd-pair .cm-mergeViewEditor > .cm-editor { flex: 1 0 auto; }
+.gd-pair .cm-mergeViewEditor .cm-scroller { flex: 1 0 auto; }
 .gd-view > .cm-editor { height: 100%; }
 .gd-view .cm-editor.cm-focused { outline: none; }
 .gd-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; margin: 0; padding: 16px; color: var(--muted); font-size: 12.5px; text-align: center; }

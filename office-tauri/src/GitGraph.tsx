@@ -96,8 +96,12 @@ export default function GitGraph(props: Props) {
   const [pushOpen, setPushOpen] = useState(false);
   /** 아래 비교 칸에 연 파일 (커밋이면 sha, 커밋 안 한 변경이면 null) */
   const [diff, setDiff] = useState<{ file: Changed; sha: string | null } | null>(null);
-  /** 비교 칸 높이 (없으면 깃 그래프의 55%) */
-  const diffH = useStoredSize("ggl.gitDiffHeight", null, 140, () => Math.max(200, window.innerHeight - 240));
+  /** 비교 칸 높이: 열 때마다 커밋 목록과 반반 (null). 끌면 닫을 때까지만 그 높이
+   *  (2026-12-11 「반반 차지하게해서 나오게해」: 전에는 끈 높이를 남겨 다음에도 그 높이로 열었다) */
+  const [diffPx, setDiffPx] = useState<number | null>(null);
+  /** 나란히 볼 때 왼쪽(전) 칸 너비 %: 열 때마다 반반, 끌면 닫을 때까지 그 너비 (파일을 바꿔도) */
+  const [pairPct, setPairPct] = useState(50);
+  const setDiffH = (v: number) => setDiffPx(Math.min(Math.max(200, window.innerHeight - 240), Math.max(140, v)));
   const diffBox = useRef<HTMLDivElement>(null);
   /** 오른쪽 커밋 내용 칸의 너비 (끌어서 바꾼다) */
   const detailW = useStoredSize("ggl.gitDetailWidth", 360, 260, () => Math.max(300, window.innerWidth - 700));
@@ -155,6 +159,13 @@ export default function GitGraph(props: Props) {
   picked.current = rowKey;
   // 다른 커밋을 고르면 비교 칸을 닫는다 (같은 커밋을 다시 읽은 것이면 그대로)
   useEffect(() => setDiff(null), [rowKey, root]);
+  // 닫으면 끈 높이·너비를 잊는다: 다음에 열 때 다시 반반
+  useEffect(() => {
+    if (!diff) {
+      setDiffPx(null);
+      setPairPct(50);
+    }
+  }, [diff === null]);
   // 개발 빌드에서만: 미리보기 주소 gdiff=<줄>:<파일 번호>면 그 커밋을 골라 그 파일 비교 칸을 연다 (화면 확인용)
   const gdiff = import.meta.env.DEV ? new URLSearchParams(location.search).get("gdiff") : null;
   useEffect(() => {
@@ -541,12 +552,12 @@ export default function GitGraph(props: Props) {
               dir="y"
               reverse
               label="비교 칸 높이"
-              get={() => diffH.size ?? diffBox.current?.offsetHeight ?? 300}
-              onSize={diffH.set}
-              onDone={diffH.commit}
-              onReset={diffH.reset}
+              get={() => diffPx ?? diffBox.current?.offsetHeight ?? 300}
+              onSize={setDiffH}
+              onDone={() => {}}
+              onReset={() => setDiffPx(null)}
             />
-            <div className="gg-diff" ref={diffBox} style={diffH.size ? { flexBasis: diffH.size } : undefined}>
+            <div className="gg-diff" ref={diffBox} style={diffPx ? { flex: `0 0 ${diffPx}px` } : undefined}>
               <Suspense
                 fallback={
                   <p className="gd-note">
@@ -561,6 +572,8 @@ export default function GitGraph(props: Props) {
                   sha={diff.sha}
                   appDark={props.appDark}
                   onClose={() => setDiff(null)}
+                  pairPct={pairPct}
+                  onPairPct={setPairPct}
                   onOpen={() => onOpenFile({ root, path: diff.file.path, rev: diff.sha ?? undefined, diff: true })}
                 />
               </Suspense>

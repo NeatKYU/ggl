@@ -1,15 +1,18 @@
 // 깃 그래프 안의 비교 칸: 바뀐 파일을 누르면 그 커밋 전과 후 (커밋 안 한 변경이면 HEAD와 지금 파일)를 나란히 또는 한 칸으로 보여 준다.
-// 편집기 테마와 같은 색, 같은 문법 색칠. 바뀌지 않은 긴 부분은 접어 두고, ↑↓로 바뀐 곳 사이를 오간다. 읽기만 한다.
+// 편집기 테마와 같은 색, 같은 문법 색칠. 안 바뀐 부분도 접지 않고 다 보이고, ↑↓로 바뀐 곳 사이를 오간다. 읽기만 한다.
+// (2026-12-11 「눌러서 펼치기 그런거 필요없고 그냥 펼쳐져있는 상태로」: 전에는 안 바뀐 긴 부분을 접고 단추로 오갔다)
 // 그림은 글 대신 전 | 후 그림을 나란히 (ImageDiff.tsx).
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { getChunks, MergeView, unifiedMergeView } from "@codemirror/merge";
 import { Loading } from "../agents";
 import { call } from "../bridge";
 import { FileTypeIcon } from "../fileIcons";
-import { ArrowDown, ArrowUp, Close, Code, Columns, Diff, Eye, FileIcon, Picture } from "../icons";
+import { ArrowDown, ArrowUp, Close, Code, Columns, Diff, FileIcon, Picture } from "../icons";
 import { hint, hit } from "../shortcuts";
+import { Splitter } from "../split";
 import type { Changed, Opened } from "../types";
 import { fontTheme } from "./extensions";
 import ImageDiff from "./ImageDiff";
@@ -26,6 +29,9 @@ type Props = {
   onClose: () => void;
   /** 편집기 탭으로 열기 (전처럼) */
   onOpen: () => void;
+  /** 나란히 볼 때 왼쪽(전) 칸 너비 %. 깃 그래프가 쥐고 있어서 파일을 바꿔도 그대로, 비교 칸을 닫으면 반반으로 */
+  pairPct: number;
+  onPairPct: (pct: number) => void;
 };
 
 type Texts = { before: string | null; after: string | null };
@@ -43,7 +49,6 @@ function diffColors(dark: boolean): Extension {
     "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: `${delText} !important`, borderRadius: "2px" },
     "&.cm-merge-b .cm-changedText, .cm-inlineChangedLine .cm-changedText": { background: `${addText} !important`, borderRadius: "2px" },
     ".cm-insertedLine, .cm-deletedLine, .cm-deletedLine del, ins, del": plain,
-    ".cm-collapsedLines": { background: "transparent !important", opacity: 0.75, fontSize: "12px" },
   });
 }
 
@@ -87,8 +92,6 @@ export default function GitDiff(props: Props) {
   const [error, setError] = useState<string | null>(null);
   /** 나란히(왼쪽 전, 오른쪽 후) 또는 한 칸(지운 줄과 새 줄을 위아래로) */
   const [side, setSide] = useState<boolean>(() => load("ggl.diffSide", true));
-  /** 바뀌지 않은 긴 부분을 접는다 */
-  const [fold, setFold] = useState<boolean>(() => load("ggl.diffFold", true));
   const [chunks, setChunks] = useState(0);
   /** 새 파일·지운 파일은 한쪽이 비어서 나란히 볼 게 없다: 한 칸으로 */
   const oneSided = !!texts && (texts.before === null || texts.after === null);
@@ -97,6 +100,10 @@ export default function GitDiff(props: Props) {
   const target = useRef<EditorView | null>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const at = useRef(-1);
+  /** 나란히 볼 때 두 편집기 사이 손잡이를 넣을 자리, 왼쪽 편집기 칸, 두 편집기를 담은 줄 */
+  const [pairHost, setPairHost] = useState<HTMLDivElement | null>(null);
+  const pairLeft = useRef<HTMLElement | null>(null);
+  const pairRow = useRef<HTMLElement | null>(null);
   /** SVG는 처음엔 그림으로, 단추로 글(코드) 비교와 오간다 (2026-12-11 「svg가 gitgraph에서 안보인다」: 글 비교만 있었다) */
   const svg = previewKind(file.path) === "svg";
   const [svgPic, setSvgPic] = useState<boolean>(() => load("ggl.svgDiffPicture", true));
@@ -135,10 +142,7 @@ export default function GitDiff(props: Props) {
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
         diffColors(pal.dark),
-        // 접힌 부분의 말 (누르면 펼친다)
-        EditorState.phrases.of({ "$ unchanged lines": "안 바뀐 $줄 (눌러서 펼치기)", "$ more lines": "$줄 더" }),
       ];
-      const collapse = fold ? { margin: 3, minSize: 6 } : undefined;
       const before = texts.before ?? "";
       const after = texts.after ?? "";
       if (sideBySide) {
@@ -148,10 +152,19 @@ export default function GitDiff(props: Props) {
           parent: el,
           gutter: false,
           highlightChanges: true,
-          collapseUnchanged: collapse,
         });
         target.current = mv.b;
         scroller.current = mv.dom;
+        // 두 편집기 사이에 끄는 손잡이 자리 (편집기 줄 안이라 스크롤해도 위아래 끝까지 있다)
+        const left = mv.a.dom.parentElement!;
+        const right = mv.b.dom.parentElement!;
+        const handle = document.createElement("div");
+        handle.className = "gd-pair-split";
+        right.before(handle);
+        pairLeft.current = left;
+        pairRow.current = right.parentElement;
+        pairLeft.current.style.flex = `0 0 ${props.pairPct}%`;
+        setPairHost(handle);
         setChunks(mv.chunks.length);
         destroy = () => mv.destroy();
       } else {
@@ -159,7 +172,7 @@ export default function GitDiff(props: Props) {
           parent: el,
           state: EditorState.create({
             doc: after,
-            extensions: [common, unifiedMergeView({ original: before, mergeControls: false, gutter: false, highlightChanges: !oneSided, collapseUnchanged: collapse })],
+            extensions: [common, unifiedMergeView({ original: before, mergeControls: false, gutter: false, highlightChanges: !oneSided })],
           }),
         });
         target.current = view;
@@ -174,10 +187,18 @@ export default function GitDiff(props: Props) {
     return () => {
       destroyed = true;
       target.current = null;
+      pairLeft.current = null;
+      pairRow.current = null;
+      setPairHost(null);
       destroy();
       el.replaceChildren();
     };
-  }, [texts, sideBySide, fold, appDark]);
+  }, [texts, sideBySide, appDark]);
+
+  // 손잡이를 끌면 왼쪽 칸 너비만 바꾼다 (편집기를 새로 만들지 않는다)
+  useEffect(() => {
+    if (pairLeft.current) pairLeft.current.style.flex = `0 0 ${props.pairPct}%`;
+  }, [props.pairPct, pairHost]);
 
   /** 다음(이전) 바뀐 곳으로. 비교 칸 안만 스크롤한다 (편집기의 scrollIntoView는 바깥 화면까지 밀어 올린다). */
   const go = (dir: 1 | -1) => {
@@ -268,19 +289,6 @@ export default function GitDiff(props: Props) {
         </button>
         <button
           type="button"
-          className={`ib toggle${fold ? " on" : ""}`}
-          onClick={() => {
-            setFold(!fold);
-            store("ggl.diffFold", !fold);
-          }}
-          title={fold ? "바뀌지 않은 부분도 다 보기" : "바뀐 곳 둘레만 보기 (안 바뀐 긴 부분 접기)"}
-          aria-label="안 바뀐 부분 접기"
-          aria-pressed={fold}
-        >
-          <Eye size={15} />
-        </button>
-        <button
-          type="button"
           className="ib"
           disabled={oneSided}
           onClick={() => {
@@ -302,7 +310,7 @@ export default function GitDiff(props: Props) {
         </button>
       </header>
       {sideBySide && !pic && (
-        <div className="gd-sides" aria-hidden="true">
+        <div className="gd-sides" aria-hidden="true" style={{ gridTemplateColumns: `${props.pairPct}% 1fr` }}>
           <span>{sha ? "이 커밋 전" : "HEAD (마지막 커밋)"}</span>
           <span>{sha ? "이 커밋 후" : "지금 파일"}</span>
         </div>
@@ -331,7 +339,22 @@ export default function GitDiff(props: Props) {
             <Loading text="두 쪽 내용을 읽는 중…" />
           </p>
         ) : null}
-        <div className={`gd-view${sideBySide ? " side" : ""}`} ref={host} hidden={pic || !texts || !!error} />
+        {/* 나란히 표시는 앞말을 붙인 이름으로: 그냥 `side`는 옆 패널의 `.side { display: flex }`에 걸려서
+            두 편집기가 반반이 아니라 글 길이만큼만 넓어졌다 (짧은 파일이면 왼쪽에 좁게 붙었다, 2026-12-11) */}
+        <div className={`gd-view${sideBySide ? " gd-pair" : ""}`} ref={host} hidden={pic || !texts || !!error} />
+        {pairHost &&
+          createPortal(
+            <Splitter
+              dir="x"
+              label="전 · 후 칸 너비 (두 번 누르면 반반)"
+              get={() => props.pairPct}
+              per={() => (pairRow.current?.clientWidth || 100) / 100}
+              onSize={(v) => props.onPairPct(Math.min(85, Math.max(15, v)))}
+              onDone={() => {}}
+              onReset={() => props.onPairPct(50)}
+            />,
+            pairHost,
+          )}
       </div>
     </section>
   );
