@@ -82,6 +82,11 @@ let lastId = 0;
 function handleTextInput(t: Terminal, send: (data: string) => void): () => void {
   const ta = t.textarea!;
   const host = t.element!;
+  // 빈칸이 줄 안 바꾸는 빈칸(NBSP)으로 나가지 않게. xterm의 `white-space: nowrap`에서는 WebKit이 입력칸 끝의 빈칸을 U+00A0으로 넣고
+  // 다음 글자를 칠 때에야 보통 빈칸으로 바꿔서(그때 지우개 + 빈칸을 다시 보냈다), `flutter `까지 치고 ↑(앞이 같은 예전 명령 찾기)나
+  // Tab을 누르면 셸이 NBSP로 찾아 아무것도 못 찾았다 (2026-12-14 「flutter run 여기까지 입력하고 화살표 위로 누르면 … 여기서는 안해주네」).
+  // `pre`도 줄을 바꾸지 않아서 입력기 창 자리는 그대로다.
+  ta.style.whiteSpace = "pre";
   let last = ta.value;
   let composing = false;
   /**
