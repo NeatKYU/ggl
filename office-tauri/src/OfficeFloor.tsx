@@ -11,6 +11,7 @@
 // 걷거나 일하는 직원이 있을 때만 장면을 다시 그리고(일할 때 초당 6번, 걸을 때 14번), 모두 쉬면 그리지 않는다. 움직임을 끄면 걷지 않고 바로 옮긴다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { agentOrder, currentTool, projectOrder, STATUS_TEXT, toolText } from "./agents";
+import { freeCanvases } from "./gpu";
 import {
   CW, FONT, FONT_B, FONT_S, LH, MIN_COLS, PER_ROW, SRV_ROWS, buildFloor, cell, cellsOf, fit, floorRows, line, measure, overflow, paint, paintFloor, paintWords, palette, route, text,
   textMid,
@@ -838,6 +839,8 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
     const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
     if (!look.current || look.current.dark !== dark || look.current.floor !== c.floor) {
       const P = palette(dark);
+      // 지난 바닥 그림은 바로 놓는다 (팀이 들고 나거나 크기 · 테마가 바뀔 때마다 한 장씩 GC를 기다렸다, gpu.ts)
+      freeCanvases([look.current?.layer]);
       look.current = { dark, floor: c.floor, P, layer: paintFloor(c.floor, P, c.floor.cols * CW, c.floor.rows * LH, dpr * zoom.current) };
     }
     const ctx = el.getContext("2d")!;
@@ -863,6 +866,17 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
     const ro = new ResizeObserver(([e]) => setBox({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }));
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // 사무실을 내리면(탭을 고르면) 그림판과 바닥 그림의 버퍼를 바로 놓는다 (gpu.ts). 개발 빌드의 StrictMode는 내렸다 다시 올리니
+  // 바닥 모양을 잊어서 다음 배치 때 그림판 크기부터 다시 잡게 한다
+  useEffect(() => {
+    const el = canvas.current;
+    return () => {
+      freeCanvases([el, look.current?.layer]);
+      look.current = null;
+      shape.current = "";
+    };
   }, []);
 
   useEffect(() => {

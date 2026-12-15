@@ -12,6 +12,7 @@ import { isKeep, Loading } from "./agents";
 import { call, listenTo } from "./bridge";
 import { getSettings, useSettings } from "./settings";
 import { onDrop } from "./drops";
+import { freeCanvases } from "./gpu";
 import { linkClicks, type ResolvePaths } from "./termLinks";
 import type { FileRef } from "./types";
 
@@ -485,7 +486,10 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
       const a = attach.current;
       attach.current = null;
       if (a) call("term_close", { id: a.id }).catch(() => {});
+      // dispose는 그림판(WebGL 하나 + 링크 줄 2D 하나, 둘 다 대화창 크기)을 떼기만 해서 GC가 올 때까지 버퍼를 쥔다: 뗀 뒤 바로 놓는다
+      const boards = [...(t.element?.querySelectorAll("canvas") ?? [])];
       t.dispose();
+      freeCanvases(boards);
       term.current = null;
       if (live.term === t) live.term = undefined;
     };
