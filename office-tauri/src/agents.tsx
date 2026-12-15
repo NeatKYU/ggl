@@ -10,8 +10,11 @@ import { KindMark } from "./agentNode";
 import { hint } from "./shortcuts";
 import { FolderIcon } from "./fileIcons";
 import { teamColor, teamNames, useTeams } from "./teams";
+import { setSettings, useSettings } from "./settings";
 import {
   Alarm,
+  Bell,
+  BellOff,
   Building,
   ChevronDown,
   ChevronRight,
@@ -881,6 +884,8 @@ function GroupMenu(
 ) {
   const { name, list, root, folder, at, onClose } = props;
   const [asking, setAsking] = useState(false);
+  const { notify, notifyMuted } = useSettings();
+  const muted = notifyMuted.includes(name);
   const { box, pos } = useMenuBox(at, ".group-more.open", onClose, [asking]);
   const leads = list.map((a) => a.lead).filter((d) => d.pane);
   const panes = leads.map((d) => d.pane!);
@@ -930,6 +935,19 @@ function GroupMenu(
               }}
             >
               <Plus size={14} /> 새 에이전트·터미널
+            </button>
+          )}
+          {notify && list.length > 0 && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onClose();
+                setSettings({ notifyMuted: muted ? notifyMuted.filter((n) => n !== name) : [...notifyMuted, name] });
+              }}
+              title="Skein 창이 뒤에 있을 때 이 프로젝트의 에이전트가 허락을 기다리거나 일을 끝내면 맥 알림으로 알려요"
+            >
+              {muted ? <Bell size={14} /> : <BellOff size={14} />} {muted ? "알림 다시 켜기" : "이 프로젝트 알림 끄기"}
             </button>
           )}
           <hr />

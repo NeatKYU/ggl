@@ -1119,3 +1119,4 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 /* 비교 칸의 AI 단추로 붙일 에이전트 고르기 */
 .gg-diff { position: relative; }
 .menu.gg-ask-menu { position: absolute; top: 40px; right: 12px; z-index: 20; min-width: 220px; }
+.set-note { color: var(--muted); font-size: 12px; }

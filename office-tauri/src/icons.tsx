@@ -403,3 +403,20 @@ export const Alarm = (p: Props) => (
     <path d="M12 9.5V13l2.5 2M5 3.5 2.5 6M19 3.5 21.5 6M6.5 19.5 5 21.5M17.5 19.5l1.5 2" />
   </Svg>
 );
+
+/** 알림 (설정 → 알림, 프로젝트 메뉴의 알림 켜기) */
+export const Bell = (p: Props) => (
+  <Svg {...p}>
+    <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" />
+    <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+  </Svg>
+);
+
+/** 알림 끔 (프로젝트 메뉴) */
+export const BellOff = (p: Props) => (
+  <Svg {...p}>
+    <path d="M6 16V11a6 6 0 0 1 9.2-5.1M18 11v5l1.5 2h-15" />
+    <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+    <path d="M4 4l16 16" />
+  </Svg>
+);

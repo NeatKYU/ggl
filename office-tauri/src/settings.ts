@@ -37,6 +37,12 @@ export type Settings = {
   customAgents: CustomAgent[];
   /** 바꾼 단축키만: 단축키 id → 키 ("Meta+KeyP", 빈 글 = 없앰). 나머지는 shortcuts.ts의 처음 값 */
   keys: Record<string, string>;
+  /** Skein 창이 뒤에 있을 때 허락을 기다리거나 일을 끝낸 에이전트를 맥 알림으로 알린다 (2026-12-15) */
+  notify: boolean;
+  /** 알림 소리: macOS 소리 이름 (`NOTIFY_SOUNDS`), 빈 글 = 소리 없음 */
+  notifySound: string;
+  /** 알림을 끈 프로젝트의 이름 (에이전트 목록 묶음 이름 = `Agent.lead.project`, 그 묶음의 … 메뉴에서) */
+  notifyMuted: string[];
 };
 
 export const DEFAULTS: Settings = {
@@ -57,7 +63,13 @@ export const DEFAULTS: Settings = {
   agents: null,
   customAgents: [],
   keys: {},
+  notify: true,
+  notifySound: "Glass",
+  notifyMuted: [],
 };
+
+/** 고를 수 있는 알림 소리 (`/System/Library/Sounds`) */
+export const NOTIFY_SOUNDS = ["Glass", "Ping", "Tink", "Pop", "Purr", "Hero", "Submarine", "Funk", "Bottle", "Frog", "Morse", "Sosumi", "Blow", "Basso"];
 
 /**
  * 걷는 빠르기 (초당 걸음, 설정의 밀대).
@@ -109,6 +121,9 @@ function load(): Settings {
         : {};
     const w: unknown = s.walk;
     s.walk = typeof w === "number" && Number.isFinite(w) ? Math.min(WALK.max, Math.max(WALK.min, Math.round(w))) : WALK.normal;
+    const muted: unknown = s.notifyMuted;
+    s.notifyMuted = Array.isArray(muted) ? muted.filter((m): m is string => typeof m === "string") : [];
+    if (typeof s.notifySound !== "string") s.notifySound = DEFAULTS.notifySound;
     return s;
   } catch {
     return { ...DEFAULTS };

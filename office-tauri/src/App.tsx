@@ -18,7 +18,7 @@ import { getSettings, launchArgs, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
 import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
 import { dropFolder, onDrop, overTerminal } from "./drops";
-import { listOrder, needQueue, type Need } from "./need";
+import { allowText, lastLine, listOrder, needQueue, type Need } from "./need";
 import { agentName, commandWord, menuAgents, useCatalog } from "./agentKinds";
 import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
@@ -46,6 +46,9 @@ const Workspace = lazy(() => import("./editor/Workspace"));
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
 
 const query = new URLSearchParams(location.search);
+
+/** 허락·끝남이 몰려오면 이만큼 모았다가 알림 하나로 */
+const ALERT_GATHER_MS = 1200;
 
 function saved<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   const asked = query.get(key.replace("ggl.", ""));
@@ -205,6 +208,12 @@ export default function App() {
   tabsRef.current = tabs;
   /** 에이전트마다 지난번 상태 (어느 에이전트가 바뀌었는지 보려고) */
   const lastStatus = useRef(new Map<string, string>());
+  /** 알릴 에이전트 (잠깐 모았다가 한 번에), 모으는 타이머, 알리는 함수 (그때의 목록·설정으로) */
+  const alerts = useRef(new Set<string>());
+  const alertTimer = useRef<number>();
+  const alertNow = useRef<(ids: string[]) => void>(() => {});
+  /** 알림을 누르면 그 에이전트를 연다 (알림은 Rust에서 와서 그때의 `select`를 부른다) */
+  const selectNow = useRef<(id: string, pin: boolean) => void>(() => {});
   /** 바뀌면 다시 읽어야 하는 저장소들: 파일 목록·상태 줄의 저장소와 열린 깃 그래프 탭들 */
   const watched = useRef<string[]>([]);
   watched.current = [...(root ? [root] : []), ...tabs.flatMap((t) => (t.kind === "git" ? [t.root] : []))];
@@ -253,6 +262,46 @@ export default function App() {
     if (!viewing?.pane || viewing.status !== "done" || !windowFocused || document.hidden) return;
     call("seen", { pane: viewing.pane }).catch(() => {});
   }, [viewing?.pane, viewing?.status, windowFocused]);
+  // ── 부르기 (2026-12-15 페르소나 평가: 「창을 내리면 Skein이 나를 부르지 않는다」): 창이 뒤에 있을 때 허락을 기다리거나 일을 끝낸
+  // 에이전트를 맥 알림으로 (`alert.rs`), 누르면 그 에이전트를 연다. 여러 명이 몰리면 한 알림으로. 설정에서 끄고 소리를 고르고,
+  // 에이전트 목록의 프로젝트 메뉴에서 그 프로젝트만 끈다. Dock 아이콘에는 나를 기다리는 수(허락 + 안 읽음)
+  alertNow.current = (ids) => {
+    const s = getSettings();
+    if (!s.notify || (document.hasFocus() && !document.hidden)) return;
+    const list = ids
+      .map((id) => agents.find((a) => a.lead.id === id))
+      .filter((a): a is Agent => !!a && (a.lead.status === "blocked" || a.lead.status === "done") && !s.notifyMuted.includes(a.lead.project));
+    if (!list.length) return;
+    const acts = activitiesNow.current;
+    const one = list[0];
+    const ask = (a: Agent) => a.lead.status === "blocked";
+    const detail = (a: Agent) => {
+      const act = acts[a.lead.id];
+      if (ask(a)) return allowText(a.lead, act);
+      return act?.reply ? lastLine(act.reply.text, 120) : "일을 끝냈어요";
+    };
+    const title =
+      list.length === 1
+        ? `${ask(one) ? "허락 기다림" : "끝냈어요"} · ${one.lead.title}`
+        : `에이전트 ${list.length}명이 기다려요`;
+    const body =
+      list.length === 1
+        ? `${one.lead.project} · ${detail(one)}`
+        : list.map((a) => `${a.lead.title} (${ask(a) ? "허락" : "끝남"})`).join(", ");
+    call("notify", { title, body, pane: one.lead.id, sound: s.notifySound || null }).catch(() => {});
+  };
+  selectNow.current = (id, pin) => void select(id, pin);
+  useEffect(() => {
+    const off = listenTo<string>("notify-open", (id) => selectNow.current(id, false));
+    return () => {
+      off.then((f) => f());
+    };
+  }, []);
+  const callers = agents.filter((a) => a.lead.status === "blocked" || a.lead.status === "done").length;
+  useEffect(() => {
+    call("dock_badge", { count: callers }).catch(() => {});
+  }, [callers]);
+
   // 움직임 설정 (주소 값 fps=, motion=은 그 뒤에 덮어쓴다)
   useEffect(() => {
     setFps(settings.fps);
@@ -261,10 +310,16 @@ export default function App() {
     document.documentElement.classList.toggle("still", !settings.motion || reducedMotion());
   }, [settings.fps, settings.motion]);
 
-  // 에이전트의 활동(지금 쓰는 도구 → 갈 곳)은 사무실(고른 탭이 없을 때의 바탕)이 보일 때만 모든 에이전트 것을 읽는다
-  // (쉬거나 끝낸 에이전트도 뒤에 돌려 둔 일(하청)이 있을 수 있다)
-  const activities = useActivities(!activeTab ? agents.map((a) => a.lead.id) : [], agents);
+  // 에이전트의 활동(지금 쓰는 도구 → 갈 곳)은 사무실(고른 탭이 없을 때의 바탕)이 보이면 모든 에이전트 것을 읽는다
+  // (쉬거나 끝낸 에이전트도 뒤에 돌려 둔 일(하청)이 있을 수 있다). 탭을 보는 동안은 허락·안 읽음인 에이전트만:
+  // 맥 알림에 무엇을 허락해 달라는지 · 마지막 말을 적는다 (일하지 않으니 상태가 바뀔 때 한 번 읽는다)
   const viewingId = activeTab?.kind === "agent" ? activeTab.id : null;
+  const activities = useActivities(
+    agents.filter((a) => !activeTab || a.lead.status === "blocked" || a.lead.status === "done").map((a) => a.lead.id),
+    agents,
+  );
+  const activitiesNow = useRef(activities);
+  activitiesNow.current = activities;
 
   const say = (text: string) => {
     setToast(text);
@@ -453,6 +508,16 @@ export default function App() {
         lastStatus.current.set(a.lead.id, a.lead.status);
         const mine = watched.current.some((r) => a.lead.cwd.startsWith(r));
         if (before !== undefined && before !== a.lead.status && mine) here = true;
+        // 허락을 기다리거나 일을 끝냈다: 창이 뒤에 있으면 알린다 (몰리면 묶어서 한 번)
+        if (before !== undefined && before !== a.lead.status && (a.lead.status === "blocked" || a.lead.status === "done")) {
+          alerts.current.add(a.lead.id);
+          window.clearTimeout(alertTimer.current);
+          alertTimer.current = window.setTimeout(() => {
+            const ids = [...alerts.current];
+            alerts.current.clear();
+            alertNow.current(ids);
+          }, ALERT_GATHER_MS);
+        }
       }
       if (here && stampTimer.current === undefined) {
         stampTimer.current = window.setTimeout(() => {

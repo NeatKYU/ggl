@@ -400,7 +400,8 @@ impl Reader {
                         Some("text") => {
                             let said = item["text"].as_str().unwrap_or_default().trim();
                             if !said.is_empty() {
-                                self.reply = Some(Said { text: clip(said, MAX_TEXT), time });
+                                // 끝을 남긴다: 맥 알림에 적는 마지막 말 (2026-12-15)
+                                self.reply = Some(Said { text: clip_tail(said, MAX_TEXT), time });
                             }
                         }
                         Some("tool_use") => {
@@ -581,6 +582,21 @@ fn is_prompt(text: &str) -> bool {
         && !t.starts_with("Caveat:")
 }
 
+/// 끝 `max`글자만 (앞을 잘랐으면 「…」로 시작). 줄 가운데서 자르게 되면 그 줄 처음부터
+fn clip_tail(text: &str, max: usize) -> String {
+    let n = text.chars().count();
+    if n <= max {
+        return text.to_string();
+    }
+    let (at, _) = text.char_indices().nth(n - max).unwrap_or((0, ' '));
+    let rest = &text[at..];
+    let rest = match rest.find('\n') {
+        Some(i) if i < rest.len() / 3 => &rest[i + 1..],
+        _ => rest,
+    };
+    format!("…{}", rest.trim_start())
+}
+
 fn clip(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((i, _)) => format!("{}…", &text[..i]),
@@ -658,6 +674,16 @@ mod tests {
         let mut r = Reader::default();
         r.feed(text, cwd);
         r.result()
+    }
+
+    /// 마지막 답은 끝을 남긴다
+    #[test]
+    fn keeps_reply_tails() {
+        let long = format!("{}\n어떻게 할까요?", "가".repeat(900));
+        let tail = clip_tail(&long, MAX_TEXT);
+        assert!(tail.starts_with('…') && tail.ends_with("어떻게 할까요?"), "{tail}");
+        assert!(tail.chars().count() <= MAX_TEXT + 1);
+        assert_eq!(clip_tail("짧다", 10), "짧다");
     }
 
     #[test]

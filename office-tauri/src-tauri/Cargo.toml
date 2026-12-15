@@ -23,7 +23,16 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSData", "NSFileManager", "NSError"] }
 objc2-app-kit = { version = "0.3", features = [
   "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "NSImage", "NSAppearance",
+  # 에이전트가 부를 때(alert.rs): Dock 숫자 배지, 고른 소리
+  "NSDockTile", "NSSound",
 ] }
+# 맥 알림(alert.rs): 허락을 기다리거나 일을 끝낸 에이전트를 알리고, 누르면 그 에이전트를 연다 (2026-12-15).
+# objc2와 같은 묶음의 바인딩이라 쓰는 기능만 켠다. block2는 이미 트리에 있는 판
+objc2-user-notifications = { version = "0.3", default-features = false, features = [
+  "std", "block2", "UNUserNotificationCenter", "UNNotificationRequest", "UNNotificationContent", "UNNotificationResponse",
+  "UNNotification", "UNNotificationTrigger", "UNNotificationSettings",
+] }
+block2 = "0.6"
 # 키퍼(keep.rs)가 에이전트 화면을 기억하는 터미널 해석기 (MIT, 의존성은 vte·unicode-width·itoa뿐)
 vt100 = "0.18.1"
 # 에이전트 상태 규칙 (agent-rules/*.toml, agents.rs). 둘 다 tauri가 이미 쓰는 판이라 새로 받는 것은 없다

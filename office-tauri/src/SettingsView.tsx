@@ -6,14 +6,14 @@ import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
-import { Bot, Building, Files, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
+import { Bell, Bot, Building, Files, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { GithubMark } from "./brandIcons";
 import { forgetRepos, GithubLogin, useGithubStatus } from "./github";
 import { call } from "./bridge";
 import { ago, PairQR, useMobile } from "./MobileSettings";
-import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, setSettings, useSettings, WALK, type Settings } from "./settings";
+import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, NOTIFY_SOUNDS, setSettings, useSettings, WALK, type Settings } from "./settings";
 import { resetSizes } from "./split";
 import {
   chordOf,
@@ -54,6 +54,7 @@ type Props = {
 const ICONS = {
   look: Palette,
   office: Building,
+  notify: Bell,
   agents: Bot,
   editor: Files,
   projects: Folder,
@@ -456,6 +457,63 @@ export default function SettingsView(props: Props) {
           desc: `초당 걸음 수, 보통 ${WALK.normal}. 먼 길도 ${(WALK.far / s.walk).toFixed(1)}초 안에 닿아요`,
           words: "이동 빠르기 슬라이더",
           node: <Slider label="걷는 속도" value={s.walk} min={WALK.min} max={WALK.max} ends={["느리게", "빠르게"]} unit="걸음" onChange={set("walk")} />,
+        },
+      ],
+    },
+    {
+      id: "notify",
+      name: "알림",
+      note: "Skein 창이 뒤에 있을 때 에이전트가 부르면 알려요. 알림을 누르면 그 에이전트가 열려요",
+      items: [
+        {
+          key: "notify",
+          title: "맥 알림",
+          desc: "허락을 기다리거나 일을 끝낸 에이전트. 여러 명이 몰리면 한 알림으로 묶어요. 처음 한 번 macOS가 허락을 물어요",
+          words: "알림 notification 부르기 배지 dock",
+          node: <Toggle on={s.notify} onChange={set("notify")} label="맥 알림" />,
+        },
+        {
+          key: "sound",
+          title: "알림 소리",
+          desc: "macOS 소리 가운데 고르면 한 번 들려줘요",
+          words: "소리 사운드 sound",
+          node: (
+            <select
+              className="set-select"
+              aria-label="알림 소리"
+              value={s.notifySound}
+              disabled={!s.notify}
+              onChange={(e) => {
+                setSettings({ notifySound: e.target.value });
+                if (e.target.value) call("notify_sound", { name: e.target.value }).catch(() => {});
+              }}
+            >
+              <option value="">소리 없음</option>
+              {NOTIFY_SOUNDS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          ),
+        },
+        {
+          key: "muted",
+          title: "알림을 끈 프로젝트",
+          desc: s.notifyMuted.length ? s.notifyMuted.join(", ") : "없어요. 에이전트 목록의 프로젝트 메뉴(…)에서 끌 수 있어요",
+          words: "끄기 조용히 프로젝트",
+          node: (
+            <button type="button" className="set-btn" disabled={!s.notifyMuted.length} onClick={() => setSettings({ notifyMuted: [] })}>
+              모두 다시 켜기
+            </button>
+          ),
+        },
+        {
+          key: "badge",
+          title: "Dock 숫자",
+          desc: "Dock 아이콘에 나를 기다리는 에이전트 수(허락 기다림 + 안 읽음)가 늘 떠요",
+          words: "배지 badge dock 숫자",
+          node: <span className="set-note">늘 켜짐</span>,
         },
       ],
     },

@@ -12,6 +12,7 @@ mod detect;
 mod hold_proto;
 mod keep;
 mod lsp;
+mod alert;
 mod mobile;
 mod office;
 mod ops;
@@ -230,6 +231,24 @@ async fn seen(pane: String) -> Result<(), String> {
         return Ok(());
     }
     blocking(move || keep::seen(&pane)).await
+}
+
+/// 맥 알림 하나 (`alert.rs`). 언제 보낼지는 화면이 정한다 (창이 뒤에 있을 때, 여러 개면 묶어서)
+#[tauri::command]
+fn notify(title: String, body: String, pane: String, sound: Option<String>) -> Result<(), String> {
+    alert::post(title, body, pane, sound.unwrap_or_default())
+}
+
+/// 고른 알림 소리를 미리 듣는다 (설정)
+#[tauri::command]
+fn notify_sound(name: String) {
+    alert::play(name)
+}
+
+/// Dock 아이콘의 숫자 배지: 나를 기다리는 에이전트 수 (0이면 뗀다)
+#[tauri::command]
+fn dock_badge(count: u32) {
+    alert::badge(count)
 }
 
 /// 에이전트 대화창을 연다 (키퍼 자리에 붙는다). 화면은 글자를 `term_next`로 가져간다.
@@ -784,6 +803,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             office,
             seen,
+            notify,
+            notify_sound,
+            dock_badge,
             new_tab,
             agent_catalog,
             pick_projects,
@@ -847,7 +869,10 @@ fn main() {
         .expect("Skein을 띄우지 못했어요")
         .run(|app, event| match event {
             // Dock 아이콘을 macOS 화면 모드에 맞춘다 (다크 모드면 밤 바탕 매듭)
-            RunEvent::Ready => dock::set(dock::dark_now()),
+            RunEvent::Ready => {
+                dock::set(dock::dark_now());
+                alert::setup(app);
+            }
             RunEvent::WindowEvent { event: WindowEvent::ThemeChanged(theme), .. } => dock::set(theme == Theme::Dark),
             // 언어 서버와 대화창(attach)은 앱과 같이 끈다
             RunEvent::Exit => {

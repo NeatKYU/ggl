@@ -647,6 +647,9 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     commit_detail: COMMIT(String(args?.sha ?? "")),
     // 파일 되돌리기 (2026-12-15): 가짜 목록에서 뺀다
     git_discard: cmd === "git_discard" ? mockDiscard(args) : null,
+    notify: null,
+    notify_sound: null,
+    dock_badge: null,
     file_at: card ? (String(args?.rev ?? "").endsWith("^") ? HEAD_CARD : CARD) : sample(path, !String(args?.rev ?? "").endsWith("^")),
     agent_activity: ACTIVITY[String(args?.pane ?? "")] ?? { found: false, prompt: null, reply: null, tools: [], helpers: [], background: [] },
     focus: null,
