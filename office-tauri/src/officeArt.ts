@@ -264,7 +264,8 @@ export const floorRows = (depts: DeptSize[]) => buildingRows(depts);
  * (「프로젝트가 사라질 수 있으니까 층 대신에 팀으로」). 층마다 맨 아래 줄로만 걷고 왼쪽 승강기로 층을 오간다.
  * 입구는 서버실 왼쪽 벽. 오른쪽에 팀별 안내판.
  * extra = 화면을 채우려고 더 쓸 줄 수: 층마다 똑같이 나눠 (남는 줄은 위층부터 하나씩) 층을 높인다. 이름(방 이름 · 팀 이름표 ·
- * 서버실)은 층 위쪽에 그대로 두고 가구 · 책상 · 콘솔은 걷는 줄과 함께 아래로 내려가서 늘어난 줄은 천장 쪽 여유가 된다
+ * 서버실)은 층 위쪽에 그대로 두고 가구 · 책상 · 콘솔은 걷는 줄과 함께 아래로 내려가서 늘어난 줄은 천장 쪽 여유가 된다.
+ * 맨 위층만은 가구가 위쪽까지 채운다 (책장 · 음료 기계 · 화분이 자라고 휴게실 · 대표실 벽에 창)
  */
 export function buildFloor(depts: DeptSize[], cols: number, extra = 0, consoles = SRV_ROWS): Floor {
   const C = Math.max(MIN_COLS, cols);
@@ -368,12 +369,34 @@ export function buildFloor(depts: DeptSize[], cols: number, extra = 0, consoles 
   words(roof + 1, G0 + 3, "휴게실", "muted");
   words(roof + 1, B0 + 3, "대표실", "muted");
   for (let r = roof + 1; r < a; r++) (set(r, L1 + 1, "│"), set(r, G1 + 1, "│"));
-  for (const r of [s + 3, s + 4]) for (let c = L0 + 3; c <= L1 - 2; c++) set(r, c, "▥", "shelf");
+  // 층이 높아지면(pads) 가구가 위쪽까지 채운다 (2026-12-14 「자료실, 대표실 … 아래쪽으로 쏠렸어 위쪽까지 전부 사용하도록」:
+  // 전에는 방 이름만 천장에 붙고 가구는 걷는 줄 위 두 줄에 몰려 그 사이가 비었다). 방 이름 바로 아랫줄(tall)부터:
+  // 책장은 바닥까지, 음료 기계 · 화분은 세 줄까지, 휴게실 소파 위 · 대표실 벽에는 창 (테두리 포함 세 줄이 남을 때만)
+  const tall = roof + 2;
+  for (let r = tall; r <= s + 4; r++) for (let c = L0 + 3; c <= L1 - 2; c++) set(r, c, "▥", "shelf");
+  /** 창: r0~r1 줄, c0~c1 칸. 테두리 + 유리, 넓으면 여섯 칸쯤마다 창살 */
+  const pane = (r0: number, r1: number, c0: number, c1: number) => {
+    if (r1 - r0 < 2 || c1 - c0 < 4) return;
+    const bars = Math.max(1, Math.round((c1 - c0) / 7));
+    const bar = (c: number) => Array.from({ length: bars - 1 }, (_, i) => c0 + Math.round(((i + 1) * (c1 - c0)) / bars)).includes(c);
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        const top = r === r0, low = r === r1, side = c === c0 || c === c1, mid = bar(c);
+        const ch = top
+          ? c === c0 ? "┌" : c === c1 ? "┐" : mid ? "┬" : "─"
+          : low
+            ? c === c0 ? "└" : c === c1 ? "┘" : mid ? "┴" : "─"
+            : side || mid ? "│" : "░";
+        set(r, c, ch, ch === "░" ? "dim" : "wall");
+      }
+  };
   for (let c = L0 + 3; c <= L1 - 2; c += 3) sp("lib", a, c);
-  put(s + 3, G0 + 1, "[≡]", "thing");
+  // 휴게실: 음료 기계는 세 칸 높이까지, 화분도 세 줄까지 자라고, 소파 위 벽에 창
+  for (let r = Math.max(tall, s + 1); r <= s + 3; r++) put(r, G0 + 1, "[≡]", "thing");
   for (let c = G0; c <= G0 + 4; c++) set(s + 4, c, "▀", "wood");
   for (let c = G0 + 7; c <= G1 - 3; c++) set(s + 4, c, "▄", "sofa");
-  set(s + 4, G1 - 1, "♣", "plant");
+  for (let r = Math.max(tall + 1, s + 2); r <= s + 4; r++) set(r, G1 - 1, "♣", "plant");
+  pane(tall, s + 2, G0 + 7, G1 - 3);
   sp("lounge", a, G0 + 2);
   for (let c = G0 + 7; c <= G1 - 2; c += 2) sp("lounge", a, c);
   words(s + 2, B0 + 1, "보고함", "muted");
@@ -387,6 +410,8 @@ export function buildFloor(depts: DeptSize[], cols: number, extra = 0, consoles 
   put(s + 3, desk, "[▓▓▓▓]", "thing");
   for (let c = desk; c <= desk + 5; c++) set(s + 4, c, "▀", "wood");
   words(s + 2, desk + 6, "나", "muted");
+  // 대표실 벽: 기다리는 자리와 내 책상 위로 넓은 창 (보고함 위는 비운다)
+  pane(tall, s + 1, B0 + 6, B1 - 1);
   const me = { r: a, c: desk + 7 };
   g[a][me.c].walk = false;
   for (let c = B0 + 7; c <= desk - 1; c += 2) sp("queue", a, c);
