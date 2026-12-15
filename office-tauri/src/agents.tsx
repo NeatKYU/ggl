@@ -232,16 +232,17 @@ export function StatusIcon({ status, small }: { status: Status; small?: boolean 
 
 type IconButtonProps = {
   label: string;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   children: React.ReactNode;
   disabled?: boolean;
   /** 이 단추가 시킨 일을 하는 중: 아이콘 대신 도는 고리, 누를 수 없다 */
   busy?: boolean;
+  className?: string;
 };
 
-export function IconButton({ label, onClick, children, disabled, busy }: IconButtonProps) {
+export function IconButton({ label, onClick, children, disabled, busy, className }: IconButtonProps) {
   return (
-    <button type="button" className={`ib${busy ? " busy" : ""}`} onClick={onClick} disabled={disabled || busy} title={label} aria-label={label} aria-busy={busy}>
+    <button type="button" className={`ib${busy ? " busy" : ""}${className ? ` ${className}` : ""}`} onClick={onClick} disabled={disabled || busy} title={label} aria-label={label} aria-busy={busy}>
       {busy ? <Spinner size={15} /> : children}
     </button>
   );
@@ -307,6 +308,8 @@ type PanelProps = {
   onRemoveProject: (root: string) => void;
   /** 그 프로젝트 폴더에서 새 에이전트·터미널 (탭 줄 + 메뉴를 그 자리에 연다) */
   onNewIn: (folder: string, at: DOMRect) => void;
+  /** 퇴근 창 (모두 퇴근 · 퇴근 명부에서 깨우기)을 그 단추 자리에 열거나 닫는다. 상태 줄의 「퇴근 N」과 같은 창 */
+  onSleepMenu: (at: DOMRect) => void;
 };
 
 /** 목록의 프로젝트 이름 (office.rs의 project_name과 같게): 폴더 이름, 홈이면 홈 (~). 브랜치 작업 폴더는 원래 저장소 */
@@ -323,14 +326,12 @@ export function revealIn(box: HTMLElement, el: HTMLElement) {
 }
 
 /** 접어 둔 묶음. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
-const folded = { closed: new Set<string>(), sleepers: true };
+const folded = { closed: new Set<string>() };
 
 export function AgentsPanel(props: PanelProps) {
-  const { office, agents, onSleep, leaving } = props;
+  const { office, agents, leaving } = props;
   const [closed, setClosed] = useState<Set<string>>(() => folded.closed);
-  const [confirm, setConfirm] = useState(false);
-  const [showSleepers, setShowSleepers] = useState(() => folded.sleepers);
-  useEffect(() => void Object.assign(folded, { closed, sleepers: showSleepers }), [closed, showSleepers]);
+  useEffect(() => void (folded.closed = closed), [closed]);
   /** 메뉴가 열린 에이전트 */
   const [menu, setMenu] = useState<{ desk: Desk; at: DOMRect } | null>(null);
   /** 메뉴가 열린 프로젝트 줄 (… 단추나 오른쪽 클릭) */
@@ -494,43 +495,22 @@ export function AgentsPanel(props: PanelProps) {
         >
           <Building size={15} />
         </button>
+        {/* 퇴근 창 (2026-12-15 1안): 모두 퇴근과 퇴근 명부(깨우기)를 한 창에. 퇴근 명부는 목록 아래에 늘 펼쳐 두던 것을 뺐다 */}
         <IconButton
           label={
             leaving.length
               ? `퇴근시키는 중… ${leaving.length}명`
-              : sleepable.length
-                ? `쉬는 에이전트 모두 퇴근 (${sleepable.length}명 · ${mb(sleepableMb)})`
-                : "퇴근시킬 쉬는 에이전트가 없어요"
+              : `퇴근${sleepable.length ? ` · 쉬는 에이전트 ${sleepable.length}명 (${mb(sleepableMb)})` : ""}${
+                  office.sleepers.length ? ` · 퇴근한 에이전트 ${office.sleepers.length}명` : ""
+                }`
           }
-          onClick={() => setConfirm((c) => !c)}
-          disabled={leaving.length > 0 || sleepable.length === 0}
+          className="sleep-open"
+          onClick={(e) => props.onSleepMenu(e.currentTarget.getBoundingClientRect())}
+          disabled={leaving.length > 0 || (sleepable.length === 0 && office.sleepers.length === 0)}
         >
           <Leave size={15} />
         </IconButton>
       </header>
-
-      {confirm && (
-        <div className="confirm" role="group" aria-label="모두 퇴근 확인">
-          <span>
-            쉬는 에이전트 {sleepable.length}명을 퇴근시킬까요? <b>{mb(sleepableMb)}</b> 아껴요. 나중에 같은 대화로 깨울 수 있어요.
-          </span>
-          <span className="confirm-btns">
-            <button
-              type="button"
-              className="pill dark"
-              onClick={() => {
-                setConfirm(false);
-                onSleep(sleepable.map((d) => d.pane!));
-              }}
-            >
-              <Leave size={13} /> 퇴근
-            </button>
-            <button type="button" className="pill" onClick={() => setConfirm(false)}>
-              그만두기
-            </button>
-          </span>
-        </div>
-      )}
 
       <div
         className="pane-body"
@@ -654,42 +634,6 @@ export function AgentsPanel(props: PanelProps) {
             </div>
           );
         })}
-
-        {office.sleepers.length > 0 && (
-          <div className="group sleepers">
-            <button
-              type="button"
-              className="group-head"
-              onClick={() => setShowSleepers((s) => !s)}
-              aria-expanded={showSleepers}
-            >
-              {showSleepers ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              <Leave size={13} />
-              <span className="group-name">퇴근</span>
-              <span className="count">{office.sleepers.length}</span>
-            </button>
-            {showSleepers &&
-              office.sleepers.map((s) => (
-                <div key={s.session} className="row sleeper" title={`${kindLabel(s.kind)} · 퇴근함`}>
-                  <span className="sd sleeping" />
-                  <span className="row-main">
-                    <span className="row-title">{s.title}</span>
-                    <span className="row-sub">
-                      {s.project} · {ago(s.slept_at * 1000)} · {mb(s.saved_mb)} 아낌
-                    </span>
-                    {props.errors[s.pane] && <span className="err">{props.errors[s.pane]}</span>}
-                  </span>
-                  <IconButton
-                    label={props.waking === s.pane ? "깨우는 중…" : "깨우기 (같은 대화로 다시 열어요)"}
-                    onClick={() => props.onWake(s)}
-                    disabled={props.waking !== null}
-                  >
-                    <Alarm size={15} />
-                  </IconButton>
-                </div>
-              ))}
-          </div>
-        )}
       </div>
 
       {menu && <RowMenu {...props} desk={menu.desk} at={menu.at} onClose={() => setMenu(null)} />}
@@ -1034,6 +978,83 @@ function RowMenu(props: PanelProps & { desk: Desk; at: DOMRect; onClose: () => v
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * 퇴근 창 (2026-12-15 「에이전트에 터미널, 퇴근한 봇들도 있는데 보기가 불편」 → 1안): 쉬는 에이전트 모두 퇴근 + 퇴근 명부(깨우기).
+ * 퇴근 명부는 목록 아래에 늘 펼쳐 두던 묶음이었는데, 깨우기는 가끔이라 에이전트 패널 머리의 퇴근 단추와 상태 줄의 「퇴근 N」에서 여는 창으로 옮겼다.
+ * 창을 연 것이 첫 누름이라 「모두 퇴근」은 다시 묻지 않는다. 깨우는 동안은 창을 그대로 두고, 깨어난 에이전트는 명부에서 빠진다
+ */
+export function SleepMenu(props: {
+  office: Office;
+  agents: Agent[];
+  at: DOMRect;
+  leaving: string[];
+  waking: string | null;
+  errors: Record<string, string>;
+  onSleep: (panes: string[]) => void;
+  onWake: (s: Sleeper) => void;
+  onClose: () => void;
+}) {
+  const { office, at, onClose } = props;
+  const sleepers = office.sleepers;
+  const sleepable = props.agents.map((a) => a.lead).filter((d) => d.can_sleep && d.status === "idle" && d.pane);
+  const sleepableMb = sleepable.reduce((n, d) => n + (d.mem_mb ?? 0), 0);
+  // 여는 단추(패널 머리 · 상태 줄)를 다시 누르면 그 단추가 닫는다
+  const { box, pos } = useMenuBox(at, ".sleep-open", onClose, [sleepers.length, sleepable.length]);
+  return (
+    <div className="menu sl-menu" role="menu" ref={box} style={pos} aria-label="퇴근">
+      {props.leaving.length > 0 ? (
+        <p className="menu-note">퇴근시키는 중… {props.leaving.length}명</p>
+      ) : sleepable.length > 0 ? (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => props.onSleep(sleepable.map((d) => d.pane!))}
+          title="쉬는 Claude를 Ctrl+C로 닫아요. 아래 명부에서 같은 대화로 다시 깨울 수 있어요. 안 읽은 보고가 있는 에이전트는 빼요"
+        >
+          <Leave size={14} /> 쉬는 에이전트 {sleepable.length}명 모두 퇴근
+          <span className="menu-off">{mb(sleepableMb)} 아낌</span>
+        </button>
+      ) : (
+        <p className="menu-note">퇴근시킬 쉬는 에이전트가 없어요</p>
+      )}
+      <hr />
+      <p className="menu-note">퇴근 명부{sleepers.length ? ` ${sleepers.length}` : ""} · 같은 대화로 깨워요</p>
+      {sleepers.length === 0 && <p className="sl-empty">퇴근한 에이전트가 없어요</p>}
+      <div className="sl-list">
+        {sleepers.map((s) => (
+          <div key={s.session} className="sl-row" title={`${kindLabel(s.kind)} · ${s.project} · 퇴근함`}>
+            <KindMark kind={s.kind} size={14} />
+            <span className="sl-main">
+              <span className="sl-title">{s.title}</span>
+              <span className="sl-sub">
+                {s.project} · {ago(s.slept_at * 1000)} · {mb(s.saved_mb)} 아낌
+              </span>
+              {props.errors[s.pane] && <span className="err">{props.errors[s.pane]}</span>}
+            </span>
+            <button
+              type="button"
+              className="pill sl-wake"
+              onClick={() => props.onWake(s)}
+              disabled={props.waking !== null}
+              title="같은 대화로 다시 열어요"
+            >
+              {props.waking === s.pane ? (
+                <>
+                  <Spinner size={12} /> 깨우는 중
+                </>
+              ) : (
+                <>
+                  <Alarm size={13} /> 깨우기
+                </>
+              )}
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

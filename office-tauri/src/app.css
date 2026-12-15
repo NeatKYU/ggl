@@ -326,9 +326,6 @@ svg { flex: 0 0 auto; }
 .menu-ask code { font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; }
 .pill.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .row.helper .row-title { font-size: 12.5px; color: var(--text-2); }
-.row.sleeper { cursor: default; padding-top: 6px; padding-bottom: 6px; }
-.row.sleeper:hover { background: transparent; }
-.row.sleeper .row-title { color: var(--text-2); }
 
 /* 상태 점: herdr와 같은 모양과 색. 일하는 점은 고리가 퍼진다 (ticker.ts가 옮긴다) */
 .sd { position: relative; flex: 0 0 auto; width: 9px; height: 9px; margin: 0 4px; border-radius: 50%; }
@@ -1176,6 +1173,21 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .sr-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; tab-size: 2; font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; }
 .sr-text mark { border-radius: 3px; background: var(--st-work-soft); color: var(--st-work-ink); font-weight: 700; box-shadow: 0 0 0 1px color-mix(in srgb, var(--st-work) 45%, transparent); }
 .sr-no { flex: 0 0 auto; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; opacity: 0.8; }
+
+/* ── 퇴근 창 (agents.tsx의 SleepMenu, 2026-12-15 1안): 모두 퇴근 + 퇴근 명부. 패널 머리 퇴근 단추 · 상태 줄 「퇴근 N」 ── */
+.menu.sl-menu { width: 320px; max-width: calc(100vw - 16px); }
+.sl-menu > button .menu-off { white-space: nowrap; }
+.sl-menu p.menu-note { margin: 0; }
+.sl-list { max-height: min(360px, 55vh); overflow: auto; }
+.sl-empty { margin: 0; padding: 4px 10px 8px; color: var(--text-2); font-size: 12.5px; }
+.sl-row { display: flex; align-items: center; gap: 9px; padding: 6px 6px 6px 10px; border-radius: 8px; }
+.sl-row:hover { background: var(--hover); }
+.sl-row > svg { flex: 0 0 auto; opacity: 0.75; }
+.sl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sl-title { overflow: hidden; color: var(--text); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.sl-sub { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.sl-main .err { color: var(--danger); font-size: 11px; white-space: normal; }
+.pill.sl-wake { flex: 0 0 auto; gap: 4px; height: 26px; padding: 0 9px; font-size: 11.5px; }
 
 /* 프로젝트 안의 터미널 줄: 에이전트 줄보다 낮고 흐리게, 프로젝트 폴더보다 안쪽이면 그 폴더를 덧붙인다 */
 .row.t-shell { min-height: 28px; gap: 7px; }

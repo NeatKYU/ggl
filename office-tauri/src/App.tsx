@@ -7,7 +7,7 @@ import logoDarkUrl from "./assets/logo-dark-128.png";
 import OfficeFloor from "./OfficeFloor";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, useShowBusy } from "./agents";
+import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -182,6 +182,9 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   /** ⌘P 창: null이면 닫힘, 글이면 처음 검색어 (보통 "") */
   const [quick, setQuick] = useState<string | null>(null);
+  /** 퇴근 창 (모두 퇴근 · 퇴근 명부)을 연 단추 자리. 에이전트 패널 머리의 퇴근 단추와 상태 줄의 「퇴근 N」이 같이 쓴다 */
+  const [sleepMenu, setSleepMenu] = useState<DOMRect | null>(null);
+  const toggleSleepMenu = (at: DOMRect) => setSleepMenu((m) => (m ? null : at));
   /** 파일 내용 찾기 패널에 보내는 부탁: `n`이 늘면 찾을 글 칸에 포커스, `seed`가 있으면 그 글로 (편집기에서 고른 글) */
   const [searchAsk, setSearchAsk] = useState<{ n: number; seed: string | null }>({ n: 0, seed: null });
   const [recent, setRecent] = useState<string[]>([]);
@@ -966,6 +969,7 @@ export default function App() {
                 setAddFolder(folder);
                 setAddMenu(same ? null : at);
               }}
+              onSleepMenu={toggleSleepMenu}
             />
           ) : view === "search" && root ? (
             <SearchPanel
@@ -1217,9 +1221,14 @@ export default function App() {
           <Chip size={12} /> {mb(office.payroll_mb)}
         </span>
         {office.sleepers.length > 0 && (
-          <span className="sb-item" title="퇴근한 에이전트">
+          <button
+            type="button"
+            className="sb-item sleep-open"
+            title={`퇴근한 에이전트 ${office.sleepers.length}명 · 눌러서 깨우기`}
+            onClick={(e) => toggleSleepMenu(e.currentTarget.getBoundingClientRect())}
+          >
             <Leave size={12} /> {office.sleepers.length}
-          </span>
+          </button>
         )}
         {project && (
           <button type="button" className="sb-item" onClick={toggleGit} title={`${base(project.root)} · 깃 그래프${hint("git")}`}>
@@ -1235,6 +1244,19 @@ export default function App() {
 
       <Tips />
       {setup && <AgentSetup onDone={() => setSetup(false)} />}
+      {sleepMenu && (
+        <SleepMenu
+          office={office}
+          agents={agents}
+          at={sleepMenu}
+          leaving={leaving}
+          waking={waking}
+          errors={errors}
+          onSleep={sleep}
+          onWake={wake}
+          onClose={() => setSleepMenu(null)}
+        />
+      )}
 
       {adding && (
         <AddProjectDialog
