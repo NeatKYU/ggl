@@ -216,7 +216,11 @@ svg { flex: 0 0 auto; }
 .pane-title { font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; }
 .pane-sub { margin: -2px 16px 6px; color: var(--muted); font-size: 11.5px; }
 .pane-sub b { color: var(--text-2); }
-.pane-body { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; }
+/* z-index (2026-12-15): 목록이 스크롤될 만큼 길면 WebKit이 목록을 따로 레이어로 만드는데, 그보다 뒤에 그리는 가운데 무대(.stage)의
+   그림자가 목록 오른쪽 끝에 걸치면 무대까지 통째로 레이어가 되어 화면 크기 그래픽 버퍼가 두 장(15·12MB) 더 생겼다. 목록만 무대 위에 그린다.
+   옆 패널 전체(.side)를 올리면 패널 그림자가 대화창의 WebGL 레이어에 걸쳐 목록이 짧을 때 오히려 5MB 버퍼가 하나 생겼다.
+   … 메뉴는 목록 밖이라 그대로다. 21~49는 가운데의 칸 손잡이(6)·알림(20)보다 위, 뜨는 창(50~)·메뉴(60)·말풍선(100)보다 아래 */
+.pane-body { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 12px; z-index: 30; }
 .notice { margin: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
 .notice.bad { background: var(--ask-soft); color: var(--ask); }
 .notice small { display: block; margin-top: 4px; opacity: 0.8; word-break: break-all; }
