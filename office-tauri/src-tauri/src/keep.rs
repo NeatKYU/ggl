@@ -367,6 +367,10 @@ struct State {
     /// 사람이 Enter로 일을 시켰다 (일하다 쉬면 끝남으로 친다). Codex는 켤 때도 잠깐 일하는 표시를 띄워서,
     /// 이것 없이 매기면 막 띄운 에이전트가 끝남이 됐다.
     asked: bool,
+    /// 끝냈는데 사람이 아직 안 봤다 (Skein에서 보거나 Enter를 치면 지운다). 상태와 따로 둬서, 안 읽은 채 에이전트가 스스로 다시
+    /// 일하고(Monitor 알림, 뒤의 일이 끝남) 쉬어도 안 읽음이 남는다. 복구 기록과 화면 사진에도 적어서 키퍼가 바뀌거나 죽어도 남는다
+    /// (2026-12-15 페르소나 평가: 「안 읽음이 조용히 사라진다」)
+    unseen: bool,
     /// 마지막으로 자리에서 글자가 나온 때 (규칙이 없는 에이전트는 이것으로만 일함·쉼을 본다)
     last_out: Instant,
     /// 해석기에 넣은 바이트 수 (홀더의 바이트 위치와 같은 셈. 다시 붙거나 키퍼가 바뀌면 여기부터 받는다)
@@ -408,6 +412,8 @@ struct Snap {
     dark: bool,
     status: String,
     asked: bool,
+    #[serde(default)]
+    unseen: bool,
     agent_seen: bool,
 }
 
@@ -525,7 +531,7 @@ impl Slot {
             } else {
                 activity(&st)
             };
-            let next = settle(&st.status, seen, st.asked);
+            let next = settle(&st.status, seen, st.asked, st.unseen);
             if next != st.status && matches!(next.as_str(), "done" | "idle") {
                 st.asked = false;
             }
@@ -535,14 +541,46 @@ impl Slot {
             "unknown".to_string()
         };
         let changed = next != st.status;
+        let fresh = next == "done" && !st.unseen;
+        if fresh {
+            st.unseen = true;
+        }
         st.status = next;
+        drop(st);
+        // 안 읽음은 복구 기록에도 남긴다 (키퍼가 죽거나 맥을 다시 켜도 남게)
+        if fresh {
+            record();
+        }
         changed
+    }
+
+    /// 사람이 봤다 (Skein에서 그 탭을 봤거나 그 자리에 Enter를 쳤다): 안 읽음을 지운다. 지웠으면 참
+    fn mark_seen(&self) -> bool {
+        let mut st = self.state.lock_ok();
+        let was = st.unseen || st.status == "done";
+        st.unseen = false;
+        if st.status == "done" {
+            st.status = "idle".into();
+        }
+        drop(st);
+        if was {
+            record();
+        }
+        was
     }
 
     /// 화면(사람)이 친 것을 자리에 넣는다. Enter면 일을 시킨 것으로 친다.
     fn input(&self, data: &[u8]) -> Result<(), String> {
         if data.contains(&b'\r') {
-            self.state.lock_ok().asked = true;
+            let mut st = self.state.lock_ok();
+            st.asked = true;
+            // 답했으면 본 것이다 (끝남 표시는 다음 상태 매기기가 바꾼다)
+            let was = st.unseen;
+            st.unseen = false;
+            drop(st);
+            if was {
+                record();
+            }
         }
         // 사람이 친 것은 잠깐(3초) 기다려 본다. 그래도 줄이 차 있으면 프로그램이 입력을 안 읽는 것: 버린다
         let mut data = data.to_vec();
@@ -853,6 +891,9 @@ struct Record {
     name: Option<String>,
     #[serde(default)]
     rules: Option<String>,
+    /// 끝냈는데 아직 안 봤다 (`State.unseen`): 복구한 뒤에도 안 읽음으로
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unseen: bool,
 }
 
 impl Record {
@@ -879,6 +920,7 @@ impl Record {
             rows: default_rows(),
             cols: default_cols(),
             revive: true,
+            unseen: self.unseen,
         }
     }
 }
@@ -896,6 +938,7 @@ fn slot_record(p: &Slot, st: &State) -> Record {
         command: p.command.clone(),
         name: p.name.clone(),
         rules: p.rules.clone(),
+        unseen: st.unseen,
     }
 }
 
@@ -1087,13 +1130,14 @@ fn activity(st: &State) -> Option<crate::detect::Seen> {
 }
 
 /// 감지한 것으로 다음 상태를 정한다. 사람이 시킨 일을 하다(허락 기다리다가 아니라) 쉬면 끝남: Skein에서 볼 때까지 남는다.
-fn settle(prev: &str, seen: Option<crate::detect::Seen>, asked: bool) -> String {
+/// 아직 안 본 끝남(`unseen`)이 있으면, 그 뒤 에이전트가 스스로 다시 일하고 쉬어도(Monitor 알림) 끝남으로 남는다.
+fn settle(prev: &str, seen: Option<crate::detect::Seen>, asked: bool, unseen: bool) -> String {
     use crate::detect::Seen;
     match seen {
         None => prev,
         Some(Seen::Working) => "working",
         Some(Seen::Blocked) => "blocked",
-        Some(Seen::Idle) if prev == "done" || (prev == "working" && asked) => "done",
+        Some(Seen::Idle) if prev == "done" || unseen || (prev == "working" && asked) => "done",
         Some(Seen::Idle) => "idle",
     }
     .to_string()
@@ -1148,6 +1192,9 @@ struct SpawnReq {
     /// 복구: 폴더가 없어졌으면 집 폴더에서 띄운다 (요청으로 오는 것은 폴더가 없으면 거절)
     #[serde(skip)]
     revive: bool,
+    /// 복구: 안 읽음이던 자리 (`Record.unseen`)
+    #[serde(skip)]
+    unseen: bool,
 }
 
 /// 자리 번호를 잡는다: 이미 있거나 다른 요청이 띄우는 중이면 거절. 다 띄우면(또는 실패하면) `Reserved`가 놓는다.
@@ -1297,6 +1344,7 @@ fn spawn_slot(req: SpawnReq) -> Result<Arc<Slot>, String> {
     {
         let mut st = slot.state.lock_ok();
         st.agent_seen = false;
+        st.unseen = req.unseen;
         let meta = slot.meta(&st);
         slot.send(proto::META, &meta)?;
         st.meta_sent = meta;
@@ -1385,6 +1433,7 @@ fn new_slot(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> R
             dirty: true,
             agent_seen: hello.front > 0 && hello.front != hello.pid,
             asked: false,
+            unseen: false,
             last_out: Instant::now(),
             offset: 0,
             quiet_until: 0,
@@ -1596,10 +1645,7 @@ fn handle(stream: UnixStream) {
         }),
         // Skein에서 그 에이전트를 봤다: 끝남 → 쉼
         "seen" => k.find(id).map(|p| {
-            let mut st = p.state.lock_ok();
-            if st.status == "done" {
-                st.status = "idle".into();
-                drop(st);
+            if p.mark_seen() {
                 k.changed();
             }
             json!({})
@@ -1687,6 +1733,7 @@ fn retire_now() {
             dark,
             status: st.status.clone(),
             asked: st.asked,
+            unseen: st.unseen,
             agent_seen: st.agent_seen,
         };
         if let Ok(text) = serde_json::to_vec(&snap) {
@@ -1769,7 +1816,8 @@ fn adopt(records: &[Record]) -> HashSet<String> {
             cwd: std::env::var("HOME").unwrap_or("/".into()),
             ..Default::default()
         });
-        match adopt_one(id.clone(), meta, &hello, stream, snap) {
+        let unseen = records.iter().any(|r| r.id == id && r.unseen);
+        match adopt_one(id.clone(), meta, &hello, stream, snap, unseen) {
             Ok(()) => {
                 adopted.insert(id);
             }
@@ -1802,7 +1850,14 @@ fn take_exit(mut stream: UnixStream, end: u64) {
 /// 홀더 하나를 이어 받는다. 사진이 있으면(물러난 키퍼) 사진을 불러오고 그 뒤만 받는다. 없으면(키퍼가 죽었다)
 /// 꼬리 전체를 다시 읽고 자리 크기를 한 번 흔들어 프로그램이 화면을 새로 그리게 한다 (꼬리보다 앞에 정한 화면 상태를 맞추려고).
 /// 지금까지 나온 것을 다 읽은 뒤에 목록에 넣는다 (그 사이 붙는 화면이 반쯤 그린 화면을 받지 않게).
-fn adopt_one(id: String, meta: Meta, hello: &proto::Hello, stream: UnixStream, snap: Option<Snap>) -> Result<(), String> {
+fn adopt_one(
+    id: String,
+    meta: Meta,
+    hello: &proto::Hello,
+    stream: UnixStream,
+    snap: Option<Snap>,
+    unseen: bool,
+) -> Result<(), String> {
     let slot = new_slot(id, meta, hello, &stream)?;
     let fresh = {
         let mut st = slot.state.lock_ok();
@@ -1817,6 +1872,7 @@ fn adopt_one(id: String, meta: Meta, hello: &proto::Hello, stream: UnixStream, s
                 cb.dark = s.dark;
                 st.status = s.status;
                 st.asked = s.asked;
+                st.unseen = s.unseen || st.status == "done";
                 st.agent_seen = s.agent_seen;
                 st.offset = s.offset;
                 false
@@ -1825,6 +1881,8 @@ fn adopt_one(id: String, meta: Meta, hello: &proto::Hello, stream: UnixStream, s
                 // 지난 키퍼가 이미 답한 물음에는 다시 답하지 않는다
                 st.offset = hello.start;
                 st.quiet_until = hello.end;
+                // 키퍼가 죽었다: 상태는 화면으로 다시 매기고, 안 읽음만 복구 기록에서
+                st.unseen = unseen;
                 true
             }
         }
@@ -3329,15 +3387,19 @@ mod tests {
     #[test]
     fn settles_done_and_idle() {
         use crate::detect::Seen::*;
-        assert_eq!(settle("unknown", Some(Idle), false), "idle");
-        assert_eq!(settle("idle", Some(Working), true), "working");
-        assert_eq!(settle("working", Some(Idle), true), "done");
-        assert_eq!(settle("done", Some(Idle), false), "done");
-        assert_eq!(settle("blocked", Some(Idle), true), "idle");
-        assert_eq!(settle("working", Some(Blocked), true), "blocked");
-        assert_eq!(settle("working", None, true), "working");
+        assert_eq!(settle("unknown", Some(Idle), false, false), "idle");
+        assert_eq!(settle("idle", Some(Working), true, false), "working");
+        assert_eq!(settle("working", Some(Idle), true, false), "done");
+        assert_eq!(settle("done", Some(Idle), false, true), "done");
+        assert_eq!(settle("blocked", Some(Idle), true, false), "idle");
+        assert_eq!(settle("working", Some(Blocked), true, false), "blocked");
+        assert_eq!(settle("working", None, true, false), "working");
         // 켤 때 잠깐 일하는 표시(Codex)는 시킨 일이 아니다
-        assert_eq!(settle("working", Some(Idle), false), "idle");
+        assert_eq!(settle("working", Some(Idle), false, false), "idle");
+        // 안 읽은 채 스스로 다시 일하고(Monitor 알림) 쉬어도 안 읽음이 남는다
+        assert_eq!(settle("working", Some(Idle), false, true), "done");
+        // 복구한 뒤 처음 쉬는 화면: 안 읽음이던 자리는 끝남으로
+        assert_eq!(settle("unknown", Some(Idle), false, true), "done");
     }
 
     /// 묻는 말에 키퍼가 답한다: 커서 위치, 터미널 종류, 바탕 색

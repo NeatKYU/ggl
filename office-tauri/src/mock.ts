@@ -574,6 +574,16 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       });
     }, 2500);
   }
+  // 키퍼처럼 「봤다」면 안 읽음(끝남)을 쉬는 중으로
+  if (cmd === "seen") {
+    const pane = String(args?.pane ?? "");
+    const idle = <D extends { pane?: string | null; status: string }>(d: D) =>
+      d.pane === pane && d.status === "done" ? { ...d, status: "idle" } : d;
+    OFFICE.rooms = OFFICE.rooms.map((r) => ({ ...r, lead: idle(r.lead) }));
+    OFFICE.shared = OFFICE.shared.map(idle);
+    window.setTimeout(() => mockEmit("office-changed", OFFICE), 200);
+    return null as T;
+  }
   if (cmd === "term_write") {
     // 진짜 터미널처럼 친 글자를 되돌려 보낸다 (Ctrl+U는 줄을 지운다)
     const data = String(args?.data ?? "");
