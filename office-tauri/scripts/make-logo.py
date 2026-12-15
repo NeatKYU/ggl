@@ -1,11 +1,14 @@
 # ggl 로고 그리기: 꼬불꼬불 꼬인 선이 꽃처럼 묶인 매듭 ((3, 5) 원환 매듭)을 수식으로 만들어 SVG로 쓴다.
 #   src/assets/logo.svg       밝은 모드: 파랑→보라 바탕에 흰 매듭 (앱 아이콘. 화면 왼쪽 위·설정 로고는 make-icon.sh가 찍은 logo-128.png)
 #   src/assets/logo-dark.svg  다크 모드: 남색 바탕에 은은하게 빛나는 하늘·파랑·보라 매듭
+#   --phone <폴더>: 폰 앱 아이콘 바탕 그림 (모서리 없이 꽉 찬 네모, mobile/scripts/make-icons.sh가 쓴다)
+#     icon.svg 9-1 · icon-dark.svg 9-2 (아이폰 밝게·다크) · icon-android.svg 9-1, 매듭을 2/3로 (안드로이드 적응형 아이콘은 108 중 72만 보인다)
 # 선을 짧은 조각으로 잘라 깊이(z) 순서로 그리고, 조각마다 바탕과 같은 칠로 테두리를 먼저 깔아
 # 겹치는 곳에서 아래 지나가는 선이 끊겨 보이게(위아래로 엇갈리게) 한다.
 # 쓰는 법: cd office-tauri && python3 scripts/make-logo.py && sh scripts/make-icon.sh
 import math
 import os
+import sys
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "assets")
 S = 1024
@@ -79,8 +82,8 @@ def chunks(pts, colfn, width, gap, step=8):
     return out
 
 
-def icon(path, note, pts, colfn, *, bg, width, gap, glow=None, under="", defs_extra=""):
-    """bg = (위 색, 아래 색). glow = (cx, cy, r, 색, 불투명도): 바탕 위에 은은한 빛"""
+def icon(path, note, pts, colfn, *, bg, width, gap, glow=None, under="", defs_extra="", rx=230):
+    """bg = (위 색, 아래 색). glow = (cx, cy, r, 색, 불투명도): 바탕 위에 은은한 빛. rx = 바탕 모서리 (0 = 꽉 찬 네모)"""
     top, bottom = bg
     defs = [
         '<linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024">'
@@ -97,10 +100,10 @@ def icon(path, note, pts, colfn, *, bg, width, gap, glow=None, under="", defs_ex
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">',
         "<!-- %s scripts/make-logo.py가 만든다. 손으로 고치지 말고 스크립트를 고친다. -->" % note,
         "<defs>%s%s</defs>" % ("".join(defs), defs_extra),
-        '<rect width="1024" height="1024" rx="230" fill="url(#bg)"/>',
+        '<rect width="1024" height="1024" rx="%d" fill="url(#bg)"/>' % rx,
     ]
     if glow:
-        out.append('<rect width="1024" height="1024" rx="230" fill="url(#glow)"/>')
+        out.append('<rect width="1024" height="1024" rx="%d" fill="url(#glow)"/>' % rx)
     out.append(under)
     rc = 'fill="none" stroke-linecap="round" stroke-linejoin="round"'
     for z, seg, line, col in sorted(chunks(pts, colfn, width, gap), key=lambda c: c[0]):
@@ -114,42 +117,52 @@ def icon(path, note, pts, colfn, *, bg, width, gap, glow=None, under="", defs_ex
         f.write("\n".join(out))
 
 
-def light():
-    """파랑→보라 바탕에 흰 매듭. 뒤로 지나가는 선일수록 연한 보라"""
+def light(path=os.path.join(OUT, "logo.svg"), note="ggl 로고 (밝은 모드): 파랑→보라 바탕에 흰 매듭.", rx=230, k=1.0):
+    """파랑→보라 바탕에 흰 매듭. 뒤로 지나가는 선일수록 연한 보라. k = 매듭 크기 (바탕은 그대로)"""
     white = ["#FFFFFF", "#EAF6FF", "#F1ECFF", "#EAF6FF", "#FFFFFF"]
     icon(
-        os.path.join(OUT, "logo.svg"),
-        "ggl 로고 (밝은 모드): 파랑→보라 바탕에 흰 매듭.",
-        torus(3, 5, 210, 95),
+        path,
+        note,
+        torus(3, 5, 210 * k, 95 * k),
         lambda p: mix(ramp(white, p[3]), hx("#AFC3FF"), max(0.0, -p[2]) * 0.55),
         bg=("#5AA8FF", "#6A5CFF"),
-        width=42,
-        gap=13,
+        width=42 * k,
+        gap=13 * k,
+        rx=rx,
     )
 
 
-def dark():
+def dark(path=os.path.join(OUT, "logo-dark.svg"), note="ggl 로고 (다크 모드): 남색 바탕에 빛나는 매듭.", rx=230, k=1.0):
     """남색 바탕에 빛나는 매듭. 매듭 아래로 흐린 빛이 번진다"""
     colors = ["#7FE6FF", "#6E9DFF", "#B597FF", "#6E9DFF", "#7FE6FF"]
-    knot = torus(3, 5, 210, 95)
+    knot = torus(3, 5, 210 * k, 95 * k)
     under = (
-        '<g filter="url(#blur)" opacity="0.5"><path d="%s" fill="none" stroke="#5D7BFF" stroke-width="70" stroke-linejoin="round"/></g>'
-        % (d(knot + knot[:1]) + "Z")
+        '<g filter="url(#blur)" opacity="0.5"><path d="%s" fill="none" stroke="#5D7BFF" stroke-width="%g" stroke-linejoin="round"/></g>'
+        % (d(knot + knot[:1]) + "Z", 70 * k)
     )
     icon(
-        os.path.join(OUT, "logo-dark.svg"),
-        "ggl 로고 (다크 모드): 남색 바탕에 빛나는 매듭.",
+        path,
+        note,
         knot,
         lambda p: shade(ramp(colors, p[3]), p[2], 0.22),
         bg=("#232B63", "#0C1030"),
-        width=40,
-        gap=12,
-        glow=(512, 500, 420, "#3B4BC8", 0.4),
+        width=40 * k,
+        gap=12 * k,
+        glow=(512, C + (500 - C) * k, 420 * k, "#3B4BC8", 0.4),
         under=under,
-        defs_extra='<filter id="blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="28"/></filter>',
+        defs_extra='<filter id="blur" x="-20%%" y="-20%%" width="140%%" height="140%%"><feGaussianBlur stdDeviation="%g"/></filter>' % (28 * k),
+        rx=rx,
     )
 
 
-light()
-dark()
-print("src/assets/logo.svg, logo-dark.svg 를 새로 만들었어요")
+if "--phone" in sys.argv:
+    to = sys.argv[sys.argv.index("--phone") + 1]
+    os.makedirs(to, exist_ok=True)
+    light(os.path.join(to, "icon.svg"), "Skein 폰 아이콘 (밝은 모드, 꽉 찬 네모).", rx=0)
+    dark(os.path.join(to, "icon-dark.svg"), "Skein 폰 아이콘 (다크 모드, 꽉 찬 네모).", rx=0)
+    light(os.path.join(to, "icon-android.svg"), "Skein 안드로이드 적응형 아이콘 바탕 (매듭 2/3).", rx=0, k=2 / 3)
+    print("%s 에 icon.svg, icon-dark.svg, icon-android.svg 를 만들었어요" % to)
+else:
+    light()
+    dark()
+    print("src/assets/logo.svg, logo-dark.svg 를 새로 만들었어요")

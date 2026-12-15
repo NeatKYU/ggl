@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 앱 바탕색 (lib/theme.dart의 C.bg). 스플래시와 Flutter가 첫 그림을 그리기 전 창 바탕 -->
+    <color name="skein_bg">#212224</color>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 스플래시 아이콘 (안드로이드 12+): 시스템이 240dp로 그리고 가운데 160dp 원 밖을 자른다.
+     112dp 타일이 원 안에 들어가게 둘레를 64dp 비운다 -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/splash_tile"
+    android:inset="64dp" />

@@ -362,6 +362,7 @@ cd office-tauri/mobile
 flutter run                                   # 연결된 폰에 띄우기 (아이폰은 Xcode에서 서명 팀을 골라야 해요)
 # 맥의 브리지와 진짜로 붙어 보는 시험 (먼저 src-tauri에서 cargo build)
 SKEIN_BIN=$PWD/../src-tauri/target/debug/skein flutter test
+sh scripts/make-icons.sh                      # 앱 아이콘 · 스플래시 그림 다시 만들기 (맥 아이콘과 같은 매듭)
 ```
 
 고칠 곳, 미리보기 주소 값, 시험 방법은 [CLAUDE.md](CLAUDE.md)에 정리돼 있어요.
