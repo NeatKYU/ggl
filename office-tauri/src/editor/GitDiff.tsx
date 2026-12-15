@@ -10,7 +10,7 @@ import { getChunks, MergeView, unifiedMergeView } from "@codemirror/merge";
 import { Loading } from "../agents";
 import { call } from "../bridge";
 import { FileTypeIcon } from "../fileIcons";
-import { ArrowDown, ArrowUp, Close, Code, Columns, Diff, FileIcon, Picture } from "../icons";
+import { ArrowDown, ArrowUp, Close, Code, Columns, Diff, FileIcon, Picture, Sparkles } from "../icons";
 import { hint, hit } from "../shortcuts";
 import { Splitter } from "../split";
 import type { Changed, Opened } from "../types";
@@ -32,6 +32,8 @@ type Props = {
   /** 나란히 볼 때 왼쪽(전) 칸 너비 %. 깃 그래프가 쥐고 있어서 파일을 바꿔도 그대로, 비교 칸을 닫으면 반반으로 */
   pairPct: number;
   onPairPct: (pct: number) => void;
+  /** AI 단추: 고른 줄(없으면 지금 바뀐 곳)을 `경로:줄` + 인용으로 넘긴다. 없으면 단추를 안 보인다 */
+  onAsk?: (quote: string) => void;
 };
 
 type Texts = { before: string | null; after: string | null };
@@ -215,6 +217,38 @@ export default function GitDiff(props: Props) {
     });
   };
 
+  /** 고른 줄(지금 파일 쪽)을 `경로:줄` + 인용으로. 고른 게 없으면 지금 바뀐 곳(↑↓로 간 곳) (2026-12-15 페르소나 평가:
+   *  「검토하다 고칠 곳을 에이전트에게 다시 말하려면 경로를 손으로 쳐야 한다」) */
+  const ask = () => {
+    const v = target.current;
+    if (!v || !props.onAsk) return;
+    let { from, to } = v.state.selection.main;
+    const dom = window.getSelection();
+    if (dom && !dom.isCollapsed && dom.anchorNode && dom.focusNode && v.dom.contains(dom.anchorNode)) {
+      try {
+        const a = v.posAtDOM(dom.anchorNode, dom.anchorOffset);
+        const b = v.posAtDOM(dom.focusNode, dom.focusOffset);
+        from = Math.min(a, b);
+        to = Math.max(a, b);
+      } catch {
+        // 편집기 밖까지 고른 것: 커서 자리로
+      }
+    } else if (from === to) {
+      const c = (getChunks(v.state)?.chunks ?? [])[Math.max(0, at.current)];
+      if (c) {
+        from = c.fromB;
+        to = Math.max(c.fromB, c.toB - 1);
+      }
+    }
+    const doc = v.state.doc;
+    const l1 = doc.lineAt(Math.min(from, doc.length));
+    const l2 = doc.lineAt(Math.min(Math.max(from, to), doc.length));
+    const lines = doc.sliceString(l1.from, l2.to).split("\n");
+    const shown = lines.slice(0, 30).map((l) => `> ${l}`);
+    if (lines.length > 30) shown.push(`> … (${lines.length - 30}줄 더)`);
+    props.onAsk(`${file.path}:${l1.number}${l2.number > l1.number ? `-${l2.number}` : ""}\n${shown.join("\n")}\n`);
+  };
+
   const slash = file.path.lastIndexOf("/");
   const st = file.untracked ? "N" : file.status;
   const oldPath = file.old_path ?? file.path;
@@ -301,6 +335,12 @@ export default function GitDiff(props: Props) {
           {side ? <Diff size={15} /> : <Columns size={15} />}
         </button>
           </>
+        )}
+        {/* 고른 줄을 에이전트 입력칸에: 아이콘만, 설명 없이 (2026-12-15 「ai관련된 아이콘으로만 바꾸고 설명은 없애」) */}
+        {props.onAsk && !pic && texts?.after != null && (
+          <button type="button" className="ib gd-ask" onClick={ask} aria-label="에이전트에게">
+            <Sparkles size={15} />
+          </button>
         )}
         <button type="button" className="ib" onClick={props.onOpen} title="편집기 탭으로 열기" aria-label="편집기 탭으로 열기">
           <FileIcon size={15} />

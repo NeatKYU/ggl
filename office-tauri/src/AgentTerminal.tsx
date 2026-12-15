@@ -296,9 +296,11 @@ type Props = {
   onOpenFile?: (f: FileRef) => void;
   /** Skein의 프로젝트들: 그 자리의 폴더에 없는 경로가 이 가운데 한 곳에만 있으면 그 파일로 링크 */
   roots?: string[];
+  /** 입력칸에 붙일 글 (`n`이 바뀔 때마다 한 번, 깃 그래프의 「에이전트에게」). 붙이기만 하고 Enter는 사람이 친다 */
+  paste?: { text: string; n: number } | null;
 };
 
-export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey, onOpenFile, roots }: Props) {
+export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey, onOpenFile, roots, paste }: Props) {
   /** 지금 보는 자리 (한 번만 만드는 화면 안에서 쓴다) */
   const paneNow = useRef(pane);
   paneNow.current = pane;
@@ -549,6 +551,22 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
     const id = requestAnimationFrame(() => term.current?.focus());
     return () => cancelAnimationFrame(id);
   }, [focusKey]);
+
+  // 붙일 글: 대화창이 자리에 붙을 때까지 (탭을 막 열었으면) 0.1초마다 5초까지 기다렸다가 괄호 붙여넣기로 보낸다
+  useEffect(() => {
+    if (!paste?.text) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const t = term.current;
+      if (t && attach.current?.opened) {
+        window.clearInterval(timer);
+        // 괄호 붙여넣기를 안 켠 프로그램이면 줄바꿈이 Enter가 되어 바로 보내진다: 한 줄로 붙인다 (보내기는 늘 사람이)
+        t.paste(t.modes.bracketedPasteMode ? paste.text.replace(/\n+$/, "\n") : paste.text.replace(/\s*\n\s*/g, " ").trim() + " ");
+        t.focus();
+      } else if (++tries > 50) window.clearInterval(timer);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [paste?.n]);
 
   return (
     <div className={`agt${focused ? " focused" : ""}`}>

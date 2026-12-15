@@ -192,6 +192,61 @@ pub fn graph(cwd: &str, limit: usize) -> Result<Graph, String> {
     Ok(Graph { root, branch, rows, lanes: layout.lanes, more })
 }
 
+/// 저장소 안의 상대 경로만 (깃 명령에 넘기기 전에)
+fn plain_path(p: &str) -> bool {
+    !p.is_empty() && !p.starts_with('/') && !p.starts_with('-') && !p.split('/').any(|s| s == ".." || s == ".git")
+}
+
+/// 고른 파일의 커밋 안 한 변경을 버린다 (HEAD로 되돌린다, 2026-12-15 깃 그래프의 파일 되돌리기).
+/// 새 파일(아직 git에 없거나 막 넣은 것)은 지우지 않고 휴지통으로. 상태는 화면이 준 것을 믿지 않고 지금 다시 읽는다. 되돌린 파일 수
+pub fn discard(dir: &str, paths: &[String]) -> Result<usize, String> {
+    if let Some(p) = paths.iter().find(|p| !plain_path(p)) {
+        return Err(format!("이상한 경로예요: {p}"));
+    }
+    let now = working_changes(dir)?;
+    let mut restore: Vec<String> = Vec::new();
+    let mut unstage: Vec<String> = Vec::new();
+    let mut trash: Vec<String> = Vec::new();
+    let mut n = 0;
+    for p in paths {
+        let Some(f) = now.iter().find(|f| &f.path == p) else { continue };
+        n += 1;
+        if f.untracked {
+            trash.push(f.path.clone());
+            continue;
+        }
+        match f.status.as_str() {
+            // HEAD에 없는 파일: 스테이지에서 빼고 휴지통으로
+            "A" => {
+                unstage.push(f.path.clone());
+                trash.push(f.path.clone());
+            }
+            // 이름 바꿈: 새 이름은 위처럼, 옛 이름은 HEAD에서 되살린다
+            "R" => {
+                unstage.push(f.path.clone());
+                trash.push(f.path.clone());
+                restore.extend(f.old_path.clone());
+            }
+            _ => restore.push(f.path.clone()),
+        }
+    }
+    let with = |head: &[&str], list: &[String]| -> Result<(), String> {
+        if list.is_empty() {
+            return Ok(());
+        }
+        let mut a: Vec<&str> = head.to_vec();
+        a.extend(list.iter().map(String::as_str));
+        git(dir, &a).map(|_| ())
+    };
+    with(&["rm", "--cached", "-q", "--ignore-unmatch", "--"], &unstage)?;
+    let trash: Vec<String> = trash.into_iter().filter(|p| Path::new(dir).join(p).symlink_metadata().is_ok()).collect();
+    if !trash.is_empty() {
+        crate::files::trash(dir, &trash)?;
+    }
+    with(&["restore", "--source=HEAD", "--staged", "--worktree", "--"], &restore)?;
+    Ok(n)
+}
+
 struct LogEntry {
     sha: String,
     parents: Vec<String>,
@@ -404,5 +459,43 @@ mod tests {
         let first = commits.last().unwrap();
         let info = commit(env!("CARGO_MANIFEST_DIR"), &first.sha).unwrap();
         assert_eq!(info.subject, first.subject);
+    }
+
+    fn temp_repo(name: &str) -> (std::path::PathBuf, impl Fn(&[&str]) -> String) {
+        let dir = std::env::temp_dir().join(format!("skein-git-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.clone();
+        let g = move |a: &[&str]| {
+            let out = Command::new("git").arg("-C").arg(&d).args(a).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        g(&["init", "-q", "-b", "main"]);
+        g(&["config", "user.email", "t@t"]);
+        g(&["config", "user.name", "t"]);
+        (dir, g)
+    }
+
+    /// 버리기: 고친 것·지운 것은 HEAD로 (새 파일은 휴지통이라 여기서는 안 본다), 이상한 경로는 거절
+    #[test]
+    fn discards_tracked_changes() {
+        let (dir, g) = temp_repo("discard");
+        let w = |p: &str, t: &str| std::fs::write(dir.join(p), t).unwrap();
+        for p in ["a", "b", "c", "keep"] {
+            w(p, p);
+        }
+        g(&["add", "."]);
+        g(&["commit", "-qm", "init"]);
+        w("a", "a2");
+        w("keep", "k2");
+        std::fs::remove_file(dir.join("b")).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        let n = discard(&root, &["a".into(), "b".into(), "nothing".into()]).unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "a");
+        assert!(dir.join("b").exists());
+        assert_eq!(g(&["status", "--porcelain"]).trim(), "M keep");
+        assert!(discard(&root, &["../x".into()]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

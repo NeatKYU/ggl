@@ -557,6 +557,15 @@ let ghLoggedIn = false;
 /** 미리보기에서 「이 계정 쓰기」로 고른 계정 (gh=two) */
 let ghActive = "NeatKYU";
 
+/** 되돌리기로 줄어드는 커밋 안 한 변경 (커밋 내용 COMMIT은 처음 목록을 쓴다) */
+let wip = [...PROJECT.files];
+
+function mockDiscard(args?: Record<string, unknown>) {
+  const paths = (args?.paths as string[]) ?? [];
+  wip = wip.filter((f) => !paths.includes(f.path));
+  return paths.length;
+}
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
   const slow = Number(new URLSearchParams(location.search).get("slow"));
@@ -632,9 +641,12 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
   const card = path.endsWith("booking_card.dart");
   const answers: Record<string, unknown> = {
     office: OFFICE,
-    project: PROJECT,
+    // 되돌리기로 줄어든 목록을 다시 그리게 새 배열로
+    project: { ...PROJECT, files: [...wip] },
     git_graph: GRAPH,
     commit_detail: COMMIT(String(args?.sha ?? "")),
+    // 파일 되돌리기 (2026-12-15): 가짜 목록에서 뺀다
+    git_discard: cmd === "git_discard" ? mockDiscard(args) : null,
     file_at: card ? (String(args?.rev ?? "").endsWith("^") ? HEAD_CARD : CARD) : sample(path, !String(args?.rev ?? "").endsWith("^")),
     agent_activity: ACTIVITY[String(args?.pane ?? "")] ?? { found: false, prompt: null, reply: null, tools: [], helpers: [], background: [] },
     focus: null,

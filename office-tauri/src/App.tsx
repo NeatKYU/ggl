@@ -192,6 +192,8 @@ export default function App() {
   /** 프로젝트 추가 창 (아이콘 줄 + : 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
    * `then` = 더한 저장소를 열 곳 (파일 패널을 보고 있었으면 그 저장소로) */
   const [adding, setAdding] = useState<{ step: "choose" | "github"; then?: (r: string) => void; initial?: string } | null>(null);
+  /** 깃 그래프 비교 칸의 AI 단추: 그 에이전트 대화창 입력칸에 붙일 글 */
+  const [paste, setPaste] = useState<{ id: string; text: string; n: number } | null>(null);
   /** 에이전트 목록의 프로젝트 + 로 연 메뉴면 그 폴더에서 띄운다 (탭 줄 + 는 null = 보고 있는 곳) */
   const [addFolder, setAddFolder] = useState<string | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
@@ -710,6 +712,11 @@ export default function App() {
     if (r) openGit(r);
     else say("git 저장소가 아니에요");
   };
+  /** 비교 칸의 AI 단추: 고른 줄을 그 에이전트 탭 입력칸에 `경로:줄` + 인용으로 붙인다 (보내기는 사람이 Enter) */
+  const askAgent = (id: string, text: string) => {
+    openAgent(id, true);
+    setPaste((p) => ({ id, text, n: (p?.n ?? 0) + 1 }));
+  };
 
   if (!office)
     return (
@@ -986,6 +993,7 @@ export default function App() {
               focusKey={termFocus}
               onOpenFile={openFile}
               roots={allRoots}
+              paste={paste?.id === activeTab.id ? paste : null}
             />
           )}
           {activeTab?.kind === "term" && (
@@ -1032,6 +1040,10 @@ export default function App() {
                     onOpenFile={openFile}
                     stamp={stamp}
                     agentsHere={desks.filter((d) => d.cwd === t.root || d.cwd.startsWith(`${t.root}/`)).length}
+                    agentsIn={agents
+                      .filter((a) => a.lead.cwd === t.root || a.lead.cwd.startsWith(`${t.root}/`))
+                      .map((a) => ({ id: a.lead.id, title: a.lead.title, cwd: a.lead.cwd, status: a.lead.status }))}
+                    onAsk={askAgent}
                     onChanged={() => setStamp((n) => n + 1)}
                     appDark={theme === "dark"}
                   />

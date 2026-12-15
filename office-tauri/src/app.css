@@ -1105,3 +1105,14 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .row.t-shell { cursor: pointer; padding-top: 5px; padding-bottom: 5px; }
 .t-shell-mark { display: grid; place-items: center; width: 17px; height: 17px; margin: 0 1px; color: var(--muted); }
 .t-shell-mark.on { color: var(--work); }
+
+/* ── 2026-12-15 페르소나 평가: 부르기 · 데려가기 · 파일 되돌리기 ── */
+/* 깃 그래프 「커밋 안 한 변경」: 줄에 마우스를 올리면 끝에 되돌리기, 누르면 한 번 더 묻는다 */
+.chg-item { display: flex; align-items: center; gap: 2px; }
+.chg-item .chg-row { flex: 1; min-width: 0; }
+.gg-undo { flex: 0 0 auto; opacity: 0; }
+.chg-item:hover .gg-undo, .gg-undo:focus-visible, .gg-undo.on { opacity: 1; }
+.gg-undo-ask { display: grid; gap: 8px; margin: 2px 0 6px 26px; padding: 9px 11px; border-radius: 9px; background: var(--st-ask-soft); color: var(--text); font-size: 12px; line-height: 1.45; }
+/* 비교 칸의 AI 단추로 붙일 에이전트 고르기 */
+.gg-diff { position: relative; }
+.menu.gg-ask-menu { position: absolute; top: 40px; right: 12px; z-index: 20; min-width: 220px; }

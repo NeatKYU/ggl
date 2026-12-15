@@ -442,11 +442,22 @@ export function QuickOpen(props: {
 }
 
 /** 바뀐 파일 한 줄 (깃 그래프의 커밋 내용에서 쓴다) */
-export function ChangedRow({ file, onOpen, on }: { file: Changed; onOpen: () => void; on?: boolean }) {
+export function ChangedRow({
+  file,
+  onOpen,
+  on,
+  tail,
+}: {
+  file: Changed;
+  onOpen: () => void;
+  on?: boolean;
+  /** 줄 끝에 붙일 것 (깃 그래프 「커밋 안 한 변경」의 되돌리기 단추) */
+  tail?: React.ReactNode;
+}) {
   const slash = file.path.lastIndexOf("/");
   const st = file.untracked ? "N" : file.status;
   return (
-    <li>
+    <li className={tail ? "chg-item" : undefined}>
       <button type="button" className={`chg-row${on ? " on" : ""}`} onClick={onOpen} title={`${file.path} · 바뀐 부분 보기`} aria-pressed={on}>
         <span className={`st st-${st}`}>{st}</span>
         <FileTypeIcon path={file.path} />
@@ -457,6 +468,7 @@ export function ChangedRow({ file, onOpen, on }: { file: Changed; onOpen: () => 
           {file.removed != null && file.removed > 0 && <span className="minus">−{file.removed}</span>}
         </span>
       </button>
+      {tail}
     </li>
   );
 }

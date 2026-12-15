@@ -3,13 +3,15 @@
 // 저장소를 바꾸는 작업(egui 앱과 같다): 머리의 리모트 새로고침·풀·푸시, 커밋이나 브랜치 라벨 더블클릭 = 체크아웃,
 // 오른쪽 클릭 = 체크아웃·머지·체리픽·풀·푸시·태그·이름 복사. 멈춘 머지·체리픽은 위에 띠로 알리고 취소할 수 있다.
 // 보이는 줄 근처만 그린다 (커밋이 수천 개여도 가볍게).
+// 2026-12-15: 「커밋 안 한 변경」의 파일 줄에 마우스를 올리면 되돌리기 (한 번 더 묻고, 새 파일은 휴지통으로).
+// 비교 칸의 AI 단추는 고른 줄을 그 폴더 에이전트 입력칸에 붙인다 (보내기는 사람이 Enter).
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ago, IconButton, Loading, useShowBusy } from "./agents";
 import { ChangedRow } from "./files";
 import { call } from "./bridge";
 import { ConfirmOp, loadCheckouts, loadMenu, RowMenu, TagDialog, useGitOps } from "./gitOps";
 import { Splitter, useStoredSize } from "./split";
-import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, GitGraph as GitIcon, Refresh, Spinner, TagIcon } from "./icons";
+import { ArrowDown, ArrowUp, Branch, Close, CloudDown, Folder, GitGraph as GitIcon, Refresh, Reset, Spinner, TagIcon } from "./icons";
 import type { Changed, CommitInfo, FileRef, GitMenu, Graph, GraphRow, Project } from "./types";
 
 /** 바뀐 파일을 누르면 아래에 뜨는 비교 칸 (CodeMirror 비교 화면이라 누를 때 불러온다) */
@@ -37,7 +39,15 @@ type Props = {
   appDark: boolean;
   /** 지금 보이는 탭. 안 보이는 동안은 다시 읽지 않고, 돌아왔을 때 그사이 바뀐 게 있으면 그때 읽는다. */
   active: boolean;
+  /** 이 저장소에서 일하는 에이전트 (비교 칸의 AI 단추로 고른 줄을 붙일 곳, 되돌릴 때 일하는 중이면 알린다) */
+  agentsIn: { id: string; title: string; cwd: string; status: string }[];
+  /** 그 에이전트 입력칸에 글을 붙인다 */
+  onAsk: (id: string, text: string) => void;
 };
+
+/** 저장소 맨 위 폴더에서 일하는가 (그 안의 작업 폴더 `.claude/worktrees/…`는 빼고) */
+const inRoot = (cwd: string, root: string) =>
+  cwd === root || (cwd.startsWith(`${root}/`) && !cwd.slice(root.length).includes("/.claude/worktrees/"));
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const laneX = (l: number) => PAD + l * LANE + LANE / 2;
@@ -96,6 +106,12 @@ export default function GitGraph(props: Props) {
   const [pushOpen, setPushOpen] = useState(false);
   /** 아래 비교 칸에 연 파일 (커밋이면 sha, 커밋 안 한 변경이면 null) */
   const [diff, setDiff] = useState<{ file: Changed; sha: string | null } | null>(null);
+  /** 되돌릴지 묻는 중인 파일 */
+  const [undoing, setUndoing] = useState<string | null>(null);
+  /** 에이전트가 여럿일 때 비교 칸의 AI 단추로 붙일 글 (누구에게 줄지 고르는 중) */
+  const [askPick, setAskPick] = useState<string | null>(null);
+  /** 커밋 안 한 변경을 다시 읽게 (되돌린 뒤) */
+  const [detailAgain, setDetailAgain] = useState(0);
   /** 비교 칸 높이: 열 때마다 커밋 목록과 반반 (null). 끌면 닫을 때까지만 그 높이
    *  (2026-12-11 「반반 차지하게해서 나오게해」: 전에는 끈 높이를 남겨 다음에도 그 높이로 열었다) */
   const [diffPx, setDiffPx] = useState<number | null>(null);
@@ -158,7 +174,10 @@ export default function GitGraph(props: Props) {
   const rowKey = row ? row.sha || "wip" : null;
   picked.current = rowKey;
   // 다른 커밋을 고르면 비교 칸을 닫는다 (같은 커밋을 다시 읽은 것이면 그대로)
-  useEffect(() => setDiff(null), [rowKey, root]);
+  useEffect(() => {
+    setDiff(null);
+    setUndoing(null);
+  }, [rowKey, root]);
   // 닫으면 끈 높이·너비를 잊는다: 다음에 열 때 다시 반반
   useEffect(() => {
     if (!diff) {
@@ -194,7 +213,32 @@ export default function GitGraph(props: Props) {
     return () => {
       alive = false;
     };
-  }, [row?.sha, row?.subject, root]);
+    // 커밋 안 한 변경은 되돌린 뒤에도 다시 읽는다
+  }, [row?.sha, row?.subject, root, detailAgain]);
+
+  // ── 커밋 안 한 변경: 되돌리기 · 비교 칸에서 에이전트에게 ──
+  const near = props.agentsIn.filter((a) => inRoot(a.cwd, root));
+  const busyHere = near.filter((a) => a.status === "working").length;
+  const undo = async (f: Changed) => {
+    setUndoing(null);
+    try {
+      await call<number>("git_discard", { dir: root, paths: [f.path] });
+      const fresh = f.untracked || f.status === "A" || f.status === "R";
+      ops.setNotice({ title: fresh ? "되돌렸어요 (새 파일은 휴지통으로 옮겼어요)" : "되돌렸어요", body: f.path, error: false });
+      if (diff?.file.path === f.path) setDiff(null);
+      setDetailAgain((n) => n + 1);
+      reload();
+      props.onChanged();
+    } catch (e) {
+      ops.setNotice({ title: "되돌리지 못했어요", body: String(e), error: true });
+    }
+  };
+  /** 붙일 에이전트: 저장소 맨 위에서 일하는 에이전트, 없으면 이 저장소의 모든 에이전트. 하나면 바로, 여럿이면 고르게 */
+  const askList = near.length ? near : props.agentsIn;
+  const askFor = (text: string) => {
+    if (askList.length === 1) props.onAsk(askList[0].id, text);
+    else setAskPick(text);
+  };
 
   useLayoutEffect(() => {
     const el = list.current;
@@ -532,14 +576,43 @@ export default function GitGraph(props: Props) {
                   <b className="gg-d-subject">커밋 안 한 변경</b>
                   {!changes && <Loading text="바뀐 파일을 읽는 중…" />}
                   <ul className="chg">
-                    {(changes?.files ?? []).map((f) => (
+                    {(changes?.files ?? []).map((f) => [
                       <ChangedRow
                         key={f.path}
                         file={f}
                         on={diff?.sha === null && diff.file.path === f.path}
                         onOpen={() => setDiff({ file: f, sha: null })}
-                      />
-                    ))}
+                        tail={
+                          <button
+                            type="button"
+                            className={`ib gg-undo${undoing === f.path ? " on" : ""}`}
+                            onClick={() => setUndoing(undoing === f.path ? null : f.path)}
+                            title="이 파일의 변경 되돌리기 (한 번 더 물어요)"
+                            aria-label={`${f.path} 되돌리기`}
+                          >
+                            <Reset size={13} />
+                          </button>
+                        }
+                      />,
+                      undoing === f.path && (
+                        <li key={`${f.path}:undo`} className="gg-undo-ask" role="alert">
+                          <span>
+                            {f.untracked || f.status === "A"
+                              ? "새 파일이라 휴지통으로 옮겨요."
+                              : "마지막 커밋(HEAD) 내용으로 되돌려요. 고친 내용은 사라져요."}
+                            {busyHere > 0 && " 이 폴더에서 에이전트가 일하는 중이에요."}
+                          </span>
+                          <span className="confirm-btns">
+                            <button type="button" className="pill danger" onClick={() => void undo(f)} autoFocus>
+                              되돌리기
+                            </button>
+                            <button type="button" className="pill" onClick={() => setUndoing(null)}>
+                              그만두기
+                            </button>
+                          </span>
+                        </li>
+                      ),
+                    ])}
                   </ul>
                 </>
               )}
@@ -575,8 +648,32 @@ export default function GitGraph(props: Props) {
                   pairPct={pairPct}
                   onPairPct={setPairPct}
                   onOpen={() => onOpenFile({ root, path: diff.file.path, rev: diff.sha ?? undefined, diff: true })}
+                  onAsk={props.agentsIn.length ? askFor : undefined}
                 />
               </Suspense>
+              {askPick && (
+                <div className="menu gg-ask-menu" role="menu" onKeyDown={(e) => e.key === "Escape" && setAskPick(null)}>
+                  <span className="menu-note">어느 에이전트에게 붙일까요?</span>
+                  {askList.map((a, i) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      role="menuitem"
+                      autoFocus={i === 0}
+                      onClick={() => {
+                        setAskPick(null);
+                        props.onAsk(a.id, askPick);
+                      }}
+                    >
+                      {a.title}
+                    </button>
+                  ))}
+                  <hr />
+                  <button type="button" role="menuitem" onClick={() => setAskPick(null)}>
+                    그만두기
+                  </button>
+                </div>
+              )}
             </div>
           </>
         )}

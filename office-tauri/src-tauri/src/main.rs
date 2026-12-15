@@ -320,6 +320,12 @@ async fn git_graph(root: String, limit: usize) -> Result<git::Graph, String> {
     blocking(move || git::graph(&root, limit.clamp(1, 5000))).await
 }
 
+/// 고른 파일의 커밋 안 한 변경을 버린다 (새 파일은 휴지통으로)
+#[tauri::command]
+async fn git_discard(dir: String, paths: Vec<String>) -> Result<usize, String> {
+    blocking(move || git::discard(&dir, &paths)).await
+}
+
 /// 깃 그래프 머리의 단추 (풀, 푸시, 리모트 새로고침, 멈춘 작업 취소)
 #[tauri::command]
 async fn git_bar(root: String) -> Result<ops::Bar, String> {
@@ -800,6 +806,7 @@ fn main() {
             wake,
             project,
             git_graph,
+            git_discard,
             commit_detail,
             git_bar,
             git_menu,

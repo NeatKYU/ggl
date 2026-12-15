@@ -29,6 +29,8 @@ type Props = {
   onOpenFile: (f: FileRef) => void;
   /** Skein의 프로젝트들 (대화창의 파일 경로를 찾을 때) */
   roots: string[];
+  /** 대화창 입력칸에 붙일 글 (깃 그래프 비교 칸의 「에이전트에게」). Enter는 사람이 친다 */
+  paste?: { text: string; n: number } | null;
 };
 
 export default function AgentTab(props: Props) {
@@ -88,6 +90,7 @@ export default function AgentTab(props: Props) {
               focusKey={props.focusKey}
               onOpenFile={props.onOpenFile}
               roots={props.roots}
+              paste={props.paste}
             />
           </Suspense>
         </div>
