@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'store.dart';
 import 'theme.dart';
 
 class PairPage extends StatefulWidget {
@@ -17,6 +18,13 @@ class PairPage extends StatefulWidget {
 }
 
 class _PairPageState extends State<PairPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 아이폰의 로컬 네트워크 허락 창을 QR을 찍기 전에 띄운다
+    askLocalNetwork();
+  }
+
   Future<void> scan() async {
     final text = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const ScanPage()));
     if (text != null && mounted) widget.onText(text);

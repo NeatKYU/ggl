@@ -83,6 +83,19 @@ void main() {
     timeout: const Timeout(Duration(seconds: 60)),
   );
 
+  test('맥에 닿았는데 Skein이 안 기다리면 Wi-Fi 말고 그 까닭을 말한다', () async {
+    // 비어 있는 포트를 하나 잡았다 놓아서 그 포트에는 아무도 없게 한다
+    final spare = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = spare.port;
+    await spare.close();
+    final mac = MacInfo(name: '시험 맥', key: '00' * 32, addrs: ['127.0.0.1'], port: port);
+    final link = Link(mac: mac, me: await X25519().newKeyPair(), phoneName: '시험 폰');
+    final err = await link.start(code: 'ff');
+    link.dispose();
+    expect(err, contains('Skein이 받지 않아요'));
+    expect(err, isNot(contains('Wi-Fi')));
+  });
+
   test('QR 글을 읽는다', () {
     final k = 'ab' * 32;
     final (mac, code) = MacInfo.parseQr(

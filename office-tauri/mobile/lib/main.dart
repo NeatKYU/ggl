@@ -66,7 +66,13 @@ class AppModel extends ChangeNotifier {
   Future<String?> pair(MacInfo m, String code) async {
     final old = mac;
     final l = _open(m);
-    final err = await l.start(code: code);
+    final err = await l.start(
+      code: code,
+      waiting: (hint) {
+        pairError = hint;
+        notifyListeners();
+      },
+    );
     if (err != null) {
       l.dispose();
       link = null;

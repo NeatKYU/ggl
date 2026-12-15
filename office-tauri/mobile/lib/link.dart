@@ -102,13 +102,24 @@ class Link extends ChangeNotifier {
   int _tries = 0;
   DateTime _heard = DateTime.now();
 
+  /// 마지막으로 맥에 못 닿은 까닭 (`_dial`이 매긴다)
+  _Miss _miss = _Miss.notFound;
+
   Pane? pane(String id) => panes.where((p) => p.id == id).firstOrNull;
 
   /// 붙는다. `code`가 있으면 처음 등록. 실패하면 이유 (맥이 거절했거나 찾지 못했거나).
   /// 등록은 한 번만 해 보고(실패하면 화면에 이유를 보이고 다시 찍게), 등록된 맥은 끊기면 저절로 다시 붙는다.
-  Future<String?> start({String? code}) async {
+  /// 다만 아이폰이 로컬 네트워크를 막고 있으면(처음 붙을 때 뜨는 허락 창에 아직 답하지 않았을 때도) 30초 동안 다시 해 본다:
+  /// 코드는 맥에 닿지 않아 그대로 쓸 수 있어서, 허락하면 QR을 다시 찍지 않고 이어서 등록한다. 그동안 `waiting`에 안내.
+  Future<String?> start({String? code, void Function(String)? waiting}) async {
     _want = code == null;
-    final err = await _connect(code: code);
+    var err = await _connect(code: code);
+    final until = DateTime.now().add(const Duration(seconds: 30));
+    while (err != null && code != null && _miss == _Miss.blocked && DateTime.now().isBefore(until)) {
+      waiting?.call('아이폰이 「로컬 네트워크」 허락을 기다려요. 뜬 창에서 「허용」을 누르면 바로 이어서 등록해요');
+      await Future<void>.delayed(const Duration(seconds: 1));
+      err = await _connect(code: code);
+    }
     if (err == null) _want = true;
     return err;
   }
@@ -132,22 +143,45 @@ class Link extends ChangeNotifier {
     }
   }
 
+  /// 맥 주소들로 붙어 보고, 안 되면 Bonjour로 새 주소를 찾아 다시. 못 붙으면 `_miss`에 까닭.
   Future<Socket?> _dial() async {
+    _miss = _Miss.notFound;
     for (final a in mac.addrs) {
-      try {
-        return await Socket.connect(a, mac.port, timeout: const Duration(seconds: 3));
-      } catch (_) {}
+      final s = await _knock(a);
+      if (s != null) return s;
     }
+    // 로컬 네트워크가 막혀 있으면 Bonjour도 막혀 있다
+    if (_miss == _Miss.blocked) return null;
     final found = await discover?.call(mac.key.substring(0, 16));
     if (found == null) return null;
     mac.addrs = found.$1;
     mac.port = found.$2;
     onMacMoved?.call(mac);
     for (final a in mac.addrs) {
-      try {
-        return await Socket.connect(a, mac.port, timeout: const Duration(seconds: 3));
-      } catch (_) {}
+      final s = await _knock(a);
+      if (s != null) return s;
     }
+    return null;
+  }
+
+  Future<Socket?> _knock(String addr) async {
+    final t = DateTime.now();
+    try {
+      return await Socket.connect(addr, mac.port, timeout: const Duration(seconds: 3));
+    } on SocketException catch (e) {
+      final code = e.osError?.errorCode;
+      if (code == 61 || code == 111) {
+        // ECONNREFUSED (iOS 61, 안드로이드 111): 맥까지는 닿았는데 그 포트에서 아무도 안 기다린다
+        _miss = _Miss.refused;
+      } else if (Platform.isIOS &&
+          (code == 65 || code == 51 || code == 50) &&
+          DateTime.now().difference(t) < const Duration(seconds: 1) &&
+          _miss != _Miss.refused) {
+        // 아이폰이 로컬 네트워크를 막으면 같은 Wi-Fi 주소에도 곧바로 No route to host (65)·Network is unreachable (51)가 난다.
+        // 정말 다른 네트워크면 주소를 찾느라 몇 초 걸린다
+        _miss = _Miss.blocked;
+      }
+    } catch (_) {}
     return null;
   }
 
@@ -157,10 +191,15 @@ class Link extends ChangeNotifier {
     notifyListeners();
     final sock = await _dial();
     if (sock == null) {
-      return _fail(
-        '${mac.name}을(를) 찾지 못했어요. 같은 Wi-Fi인지, Skein에서 폰 연결이 켜져 있는지 봐 주세요. '
-        '공유 오피스·카페처럼 비밀번호 없는 Wi-Fi는 같은 Wi-Fi여도 기기끼리 못 붙게 막혀 있을 때가 많아요',
-      );
+      return _fail(switch (_miss) {
+        _Miss.blocked =>
+          '아이폰이 로컬 네트워크를 막고 있어서 맥에 붙지 못했어요. 처음이면 뜬 창에서 「허용」을 눌러 주세요. '
+              '전에 막았다면 설정 › 개인정보 보호 및 보안 › 로컬 네트워크에서 Skein을 켜 주세요',
+        _Miss.refused => '${mac.name}은(는) 찾았는데 Skein이 받지 않아요. 맥에서 Skein이 켜져 있는지, 설정 › 폰 연결이 켜져 있는지 봐 주세요',
+        _Miss.notFound =>
+          '${mac.name}을(를) 찾지 못했어요. 같은 Wi-Fi인지, Skein에서 폰 연결이 켜져 있는지 봐 주세요. '
+              '공유 오피스·카페처럼 비밀번호 없는 Wi-Fi는 같은 Wi-Fi여도 기기끼리 못 붙게 막혀 있을 때가 많아요',
+      });
     }
     sock.setOption(SocketOption.tcpNoDelay, true);
     _sock = sock;
@@ -347,4 +386,16 @@ class _Frames {
     _rest = Uint8List.sublistView(all, i);
     return out;
   }
+}
+
+/// 맥에 못 닿은 까닭
+enum _Miss {
+  /// 주소로도 Bonjour로도 못 찾음 (다른 Wi-Fi, 맥이 꺼짐, 기기끼리 막힌 Wi-Fi)
+  notFound,
+
+  /// 맥까지는 닿았는데 그 포트에서 Skein이 기다리지 않음 (Skein이 꺼졌거나 폰 연결을 껐다)
+  refused,
+
+  /// 아이폰이 로컬 네트워크를 막음 (허락 창에 아직 답하지 않았거나 거절했다)
+  blocked,
 }
