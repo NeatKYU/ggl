@@ -232,11 +232,10 @@ async fn seen(pane: String) -> Result<(), String> {
     blocking(move || keep::seen(&pane)).await
 }
 
-/// 에이전트 대화창을 연다 (키퍼 자리에 붙는다). 글자는 "term-output", 끝나면 "term-exit"로 알린다.
+/// 에이전트 대화창을 연다 (키퍼 자리에 붙는다). 화면은 글자를 `term_next`로 가져간다.
 /// `cwd`를 주면 키퍼 대신 Skein 안에서 그 폴더의 셸을 띄운다 (키퍼를 못 쓸 때의 새 터미널). 없는 폴더면 홈.
 #[tauri::command]
 fn term_open(
-    app: AppHandle,
     terms: tauri::State<term::Terms>,
     id: u32,
     pane: String,
@@ -245,7 +244,6 @@ fn term_open(
     cwd: Option<String>,
     dark: Option<bool>,
 ) -> Result<(), String> {
-    let (out, end) = (app.clone(), app.clone());
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     let dir = cwd.as_ref().map(|c| if std::path::Path::new(c).is_dir() { c.clone() } else { home.clone() });
     let target = match &dir {
@@ -253,18 +251,23 @@ fn term_open(
         None if keep::is_keep(&pane) => term::Target::Keep(&pane, dark.unwrap_or(true)),
         None => return Err(format!("에이전트 자리를 찾지 못했어요: {pane}")),
     };
-    terms.open(
-        id,
-        target,
-        rows,
-        cols,
-        move |o| {
-            let _ = out.emit("term-output", o);
-        },
-        move |id| {
-            let _ = end.emit("term-exit", id);
-        },
-    )
+    terms.open(id, target, rows, cols)
+}
+
+/// 대화창에 쌓인 글자를 가져간다: 있으면 바로, 없으면 생길 때까지 (20초 넘게 없으면 빈 답, 화면은 다시 부른다).
+/// Tauri 알림(term-output)으로 보내던 것을 바꿨다: 알림은 조각마다 웹뷰에서 새 스크립트를 돌려 찌꺼기가 쌓였다 (`term.rs`의 `Pipe`).
+/// 답은 바이트 그대로: 첫 바이트 0 = 뒤가 글자, 1 = 끝남 (더 오지 않는다), 2 = 닫힌 대화창.
+#[tauri::command]
+async fn term_next(app: AppHandle, id: u32) -> Result<tauri::ipc::Response, String> {
+    blocking(move || {
+        let reply = match app.state::<term::Terms>().next(id, Duration::from_secs(20)) {
+            term::Next::Text(t) => [&[0], t.as_bytes()].concat(),
+            term::Next::Ended => vec![1],
+            term::Next::Closed => vec![2],
+        };
+        Ok(tauri::ipc::Response::new(reply))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -806,6 +809,7 @@ fn main() {
             file_at,
             agent_activity,
             term_open,
+            term_next,
             term_write,
             term_resize,
             term_close,

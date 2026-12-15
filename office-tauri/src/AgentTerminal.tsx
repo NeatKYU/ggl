@@ -9,7 +9,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 import { isKeep, Loading } from "./agents";
-import { call, listenTo } from "./bridge";
+import { call, followTerm, listenTo } from "./bridge";
 import { getSettings, useSettings } from "./settings";
 import { onDrop } from "./drops";
 import { freeCanvases } from "./gpu";
@@ -71,6 +71,8 @@ const DARK: ITheme = {
 };
 
 let lastId = 0;
+/** 대화창이 자리 하나에 붙은 것: Rust 쪽 번호, 열렸는지, 글자 그만 받기 */
+type Attach = { id: number; opened: boolean; stop?: () => void };
 
 /**
  * 글자 입력은 xterm 대신 직접 보낸다.
@@ -310,11 +312,9 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   /** 지금 붙어 있는 attach. 다른 에이전트로 바꾸면 이것만 갈아 끼우고 화면(xterm, GPU)은 그대로 쓴다. */
-  const attach = useRef<{ id: number; opened: boolean } | null>(null);
+  const attach = useRef<Attach | null>(null);
   /** 지금 붙은 것이 키퍼 자리다 (터미널 물음에 답하지 않는다) */
   const kept = useRef(false);
-  /** term-output을 듣기 시작했다 (그 뒤에 attach를 열어야 첫 화면을 놓치지 않는다) */
-  const listening = useRef<Promise<unknown> | null>(null);
   const [state, setState] = useState<"opening" | "open" | "ended">("opening");
   /** 다시 붙인 횟수 (같은 자리 번호로 다시 떴을 때) */
   const [round, setRound] = useState(0);
@@ -357,15 +357,12 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
       // 크기가 0일 때 (탭이 막 열리는 중)
     }
     const offs = [
-      listenTo<{ id: number; data: string }>("term-output", (o) => o.id === attach.current?.id && t.write(o.data)),
-      listenTo<number>("term-exit", (x) => x === attach.current?.id && setState("ended")),
       // 폰이 이 키퍼 자리에서 떨어지면 자리 크기가 폰 크기로 남아 있어서 이 화면 크기를 다시 보낸다 (mobile.rs)
       listenTo<string>("mobile-left", (id) => {
         const a = attach.current;
         if (id === paneNow.current && a?.opened) call("term_resize", { id: a.id, rows: t.rows, cols: t.cols }).catch(() => {});
       }),
     ];
-    listening.current = Promise.all(offs);
     const send = (d: string) => {
       if (import.meta.env.DEV) devKeys.push(d);
       sentHooks.forEach((f) => f(d));
@@ -485,6 +482,7 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
       offs.forEach((p) => p.then((f) => f()));
       const a = attach.current;
       attach.current = null;
+      a?.stop?.();
       if (a) call("term_close", { id: a.id }).catch(() => {});
       // dispose는 그림판(WebGL 하나 + 링크 줄 2D 하나, 둘 다 대화창 크기)을 떼기만 해서 GC가 올 때까지 버퍼를 쥔다: 뗀 뒤 바로 놓는다
       const boards = [...(t.element?.querySelectorAll("canvas") ?? [])];
@@ -500,8 +498,9 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
     const t = term.current;
     if (!t) return;
     const old = attach.current;
+    old?.stop?.();
     if (old) call("term_close", { id: old.id }).catch(() => {});
-    const a = { id: ++lastId, opened: false };
+    const a: Attach = { id: ++lastId, opened: false };
     attach.current = a;
     kept.current = cwd === undefined && isKeep(pane);
     t.reset();
@@ -510,14 +509,18 @@ export default function AgentTerminal({ pane, dark, cwd, alive, shell, focusKey,
     setState("opening");
     setError(null);
     (async () => {
-      await listening.current;
-      if (attach.current !== a) return;
       try {
+        // 붙자마자 오는 첫 화면부터 Rust가 쌓아 두므로 열고 나서 받기 시작해도 놓치지 않는다
         await call("term_open", { id: a.id, pane, rows: t.rows, cols: t.cols, cwd, dark });
         if (attach.current !== a) {
           call("term_close", { id: a.id }).catch(() => {});
           return;
         }
+        a.stop = followTerm(
+          a.id,
+          (d) => attach.current === a && t.write(d),
+          () => attach.current === a && setState("ended"),
+        );
         a.opened = true;
         setState("open");
       } catch (e) {
