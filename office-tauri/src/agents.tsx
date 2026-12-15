@@ -323,15 +323,14 @@ export function revealIn(box: HTMLElement, el: HTMLElement) {
 }
 
 /** 접어 둔 묶음. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
-const folded = { closed: new Set<string>(), sleepers: true, shells: true };
+const folded = { closed: new Set<string>(), sleepers: true };
 
 export function AgentsPanel(props: PanelProps) {
   const { office, agents, onSleep, leaving } = props;
   const [closed, setClosed] = useState<Set<string>>(() => folded.closed);
   const [confirm, setConfirm] = useState(false);
   const [showSleepers, setShowSleepers] = useState(() => folded.sleepers);
-  const [showShells, setShowShells] = useState(() => folded.shells);
-  useEffect(() => void Object.assign(folded, { closed, sleepers: showSleepers, shells: showShells }), [closed, showSleepers, showShells]);
+  useEffect(() => void Object.assign(folded, { closed, sleepers: showSleepers }), [closed, showSleepers]);
   /** 메뉴가 열린 에이전트 */
   const [menu, setMenu] = useState<{ desk: Desk; at: DOMRect } | null>(null);
   /** 메뉴가 열린 프로젝트 줄 (… 단추나 오른쪽 클릭) */
@@ -356,7 +355,6 @@ export function AgentsPanel(props: PanelProps) {
     const lead = props.selected?.split("/")[0];
     const project = agents.find((a) => a.lead.id === lead)?.lead.project;
     if (project) setClosed((c) => (c.has(project) ? new Set([...c].filter((n) => n !== project)) : c));
-    if (props.shellOn) setShowShells(true);
   }, [props.selected, props.shellOn]);
   useEffect(() => {
     const el = reveal.current && body.current?.querySelector<HTMLElement>(".row.on");
@@ -384,6 +382,25 @@ export function AgentsPanel(props: PanelProps) {
     groups.set(name, []);
     added.set(name, root);
   }
+  // 터미널은 그 셸이 있는 폴더의 프로젝트 맨 아래에 (2026-12-15 「에이전트에 터미널, 퇴근한 봇들도 있는데 보기가 불편」 → 1안:
+  // 전에는 목록 맨 아래 「터미널」 묶음에 모두 모여 이름이 폴더라 같은 이름이 겹쳤다). 셸은 `cd`를 따라가니 그 폴더를 품은 가장 깊은
+  // 프로젝트 폴더로, 없으면 그 폴더 이름의 묶음 (거기서 에이전트를 띄웠을 때와 같은 이름). 홈 (~) 묶음은 홈 폴더 그 자리만
+  const shellsOf = new Map<string, Shell[]>();
+  const shellGroup = new Map<string, string>();
+  const homes = [...folderOf].filter(([n]) => n !== "홈 (~)").sort((a, b) => b[1].length - a[1].length);
+  for (const sh of office.shells) {
+    const hit = homes.find(([, f]) => sh.cwd === f || sh.cwd.startsWith(f.replace(/\/$/, "") + "/"));
+    const name = hit?.[0] ?? projectName(projectRoot(sh.cwd));
+    if (!groups.has(name)) groups.set(name, []);
+    if (!folderOf.has(name)) folderOf.set(name, projectRoot(sh.cwd));
+    shellsOf.set(name, [...(shellsOf.get(name) ?? []), sh]);
+    shellGroup.set(sh.pane, name);
+  }
+  // 터미널 탭을 고르면 그 터미널이 든 묶음을 펼친다
+  useEffect(() => {
+    const name = props.shellOn && shellGroup.get(props.shellOn);
+    if (name) setClosed((c) => (c.has(name) ? new Set([...c].filter((n) => n !== name)) : c));
+  }, [props.shellOn]);
   const groupNames = arrange([...groups.keys()], (n) => n, order.groups);
   for (const [name, list] of groups) groups.set(name, arrange(list, (a) => orderKey(a.lead), order.agents));
   // 프로젝트 = 사무실의 팀: 폴더 아이콘은 팀 색, 팀 이름은 말풍선에
@@ -527,6 +544,7 @@ export function AgentsPanel(props: PanelProps) {
 
         {groupNames.map((name) => {
           const list = groups.get(name)!;
+          const shells = shellsOf.get(name) ?? [];
           const open = !closed.has(name);
           const lifted = dragging?.what === "group" && dragging.key === name;
           return (
@@ -548,7 +566,7 @@ export function AgentsPanel(props: PanelProps) {
                   {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   <FolderIcon open={open} size={15} color={teamColor(teams[name])} />
                   <span className="group-name">{name}</span>
-                  <span className="count">{list.length}</span>
+                  {(list.length > 0 || shells.length === 0) && <span className="count">{list.length}</span>}
                 </button>
                 <span className="group-acts">
                   {folderOf.has(name) && (
@@ -579,7 +597,7 @@ export function AgentsPanel(props: PanelProps) {
                   </button>
                 </span>
               </div>
-              {open && list.length === 0 && added.has(name) && (
+              {open && list.length === 0 && shells.length === 0 && added.has(name) && (
                 <div className="group-body">
                   <p className="group-empty">
                     에이전트가 없어요 ·{" "}
@@ -597,7 +615,7 @@ export function AgentsPanel(props: PanelProps) {
                   </p>
                 </div>
               )}
-              {open && list.length > 0 && (
+              {open && (list.length > 0 || shells.length > 0) && (
                 <div className="group-body">
                   {list.map((a) => {
                     const key = orderKey(a.lead);
@@ -619,34 +637,23 @@ export function AgentsPanel(props: PanelProps) {
                       </div>
                     );
                   })}
+                  {shells.map((sh) => (
+                    <ShellRow
+                      key={sh.pane}
+                      sh={sh}
+                      folder={folderOf.get(name)}
+                      on={props.shellOn === sh.pane}
+                      onOpen={props.onOpenShell}
+                      onEnd={props.onEnd}
+                      ending={props.ending.includes(sh.pane)}
+                      error={props.errors[sh.pane]}
+                    />
+                  ))}
                 </div>
               )}
             </div>
           );
         })}
-
-        {office.shells.length > 0 && (
-          <div className="group shells">
-            <button type="button" className="group-head" onClick={() => setShowShells((s) => !s)} aria-expanded={showShells}>
-              {showShells ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              <Terminal size={13} />
-              <span className="group-name">터미널</span>
-              <span className="count">{office.shells.length}</span>
-            </button>
-            {showShells &&
-              office.shells.map((sh) => (
-                <ShellRow
-                  key={sh.pane}
-                  sh={sh}
-                  on={props.shellOn === sh.pane}
-                  onOpen={props.onOpenShell}
-                  onEnd={props.onEnd}
-                  ending={props.ending.includes(sh.pane)}
-                  error={props.errors[sh.pane]}
-                />
-              ))}
-          </div>
-        )}
 
         {office.sleepers.length > 0 && (
           <div className="group sleepers">
@@ -705,13 +712,25 @@ export function AgentsPanel(props: PanelProps) {
 export const shellName = (cwd: string) => (/^\/Users\/[^/]+\/?$/.test(cwd) ? "~" : (cwd.split("/").filter(Boolean).pop() ?? "/"));
 
 /**
- * 키퍼의 셸 자리 하나 (터미널 묶음). 누르면 탭으로 열고, 탭을 닫아도 셸은 계속 돈다.
- * 끄기 단추는 안에서 프로그램(서버, 빌드 …)이 돌고 있으면 한 번 더 묻는다.
+ * 키퍼의 셸 자리 하나. 그 셸이 있는 프로젝트 묶음의 에이전트 아래에 한 줄로 (2026-12-15 1안, 전에는 목록 맨 아래 「터미널」 묶음).
+ * 폴더는 묶음 이름과 겹치니 줄에는 도는 프로그램을, 프로젝트 폴더보다 안쪽이면 그 폴더를 흐리게 붙인다.
+ * 누르면 탭으로 열고, 탭을 닫아도 셸은 계속 돈다. 끄기 단추는 안에서 프로그램(서버, 빌드 …)이 돌고 있으면 한 번 더 묻는다.
  */
-function ShellRow(props: { sh: Shell; on: boolean; onOpen: (s: Shell) => void; onEnd: (pane: string) => void; ending: boolean; error?: string }) {
-  const { sh } = props;
+function ShellRow(props: {
+  sh: Shell;
+  /** 이 줄이 든 묶음의 프로젝트 폴더 */
+  folder?: string;
+  on: boolean;
+  onOpen: (s: Shell) => void;
+  onEnd: (pane: string) => void;
+  ending: boolean;
+  error?: string;
+}) {
+  const { sh, folder } = props;
   const [asking, setAsking] = useState(false);
-  const what = sh.program ? `${sh.program} 도는 중` : sh.left_by ? `${kindLabel(sh.left_by)}가 끝나고 남은 셸` : "셸";
+  const what = sh.program ? `${sh.program} 도는 중` : sh.left_by ? `${kindLabel(sh.left_by)}가 끝나고 남은 터미널` : "터미널";
+  const f = folder?.replace(/\/$/, "");
+  const inner = f && sh.cwd.startsWith(f + "/") ? sh.cwd.slice(f.length + 1) : null;
   return (
     <>
       <div className={`row-wrap${props.on ? " on" : ""}`}>
@@ -724,17 +743,15 @@ function ShellRow(props: { sh: Shell; on: boolean; onOpen: (s: Shell) => void; o
           <span className={`t-shell-mark${sh.program ? " on" : ""}`}>
             <Terminal size={13} />
           </span>
-          <span className="row-main">
-            <span className="row-title">{shellName(sh.cwd)}</span>
-            <span className="row-sub">{what}</span>
-          </span>
+          <span className="row-title">{what}</span>
+          {inner && <span className="t-shell-dir">{inner}</span>}
           {props.ending && <span className="row-note">끄는 중…</span>}
         </button>
         <button
           type="button"
           className="row-more"
           title="터미널 끄기"
-          aria-label={`${shellName(sh.cwd)} 터미널 끄기`}
+          aria-label={`${shellName(sh.cwd)} ${what} 끄기`}
           onClick={() => (sh.program ? setAsking(true) : props.onEnd(sh.pane))}
         >
           <Power size={14} />
@@ -950,8 +967,9 @@ function GroupMenu(
               {muted ? <Bell size={14} /> : <BellOff size={14} />} {muted ? "알림 다시 켜기" : "이 프로젝트 알림 끄기"}
             </button>
           )}
-          <hr />
-          {leads.length === 0 ? (
+          {/* 터미널만 있는 묶음(더한 프로젝트도, 에이전트도 없음)은 뺄 것이 없다: 터미널을 끄면 사라진다 */}
+          {(root || leads.length > 0) && <hr />}
+          {!root && leads.length === 0 ? null : leads.length === 0 ? (
             <button type="button" role="menuitem" className="danger" onClick={remove("list")} title="목록에서만 빼요. 폴더는 그대로예요">
               <Minus size={14} /> 프로젝트 빼기
             </button>

@@ -1101,8 +1101,8 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .acct-bad { margin: 5px 0 0 16px; color: var(--danger); font-size: 11.5px; }
 .acct-foot { margin: 10px 4px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 
-/* 터미널 묶음 (키퍼의 셸 창): 아이콘은 프로그램이 돌면 초록 */
-.row.t-shell { cursor: pointer; padding-top: 5px; padding-bottom: 5px; }
+/* 터미널 줄 (키퍼의 셸 자리, 그 프로젝트 묶음 안): 아이콘은 프로그램이 돌면 초록 */
+.row.t-shell { cursor: pointer; padding-top: 3px; padding-bottom: 3px; }
 .t-shell-mark { display: grid; place-items: center; width: 17px; height: 17px; margin: 0 1px; color: var(--muted); }
 .t-shell-mark.on { color: var(--work); }
 
@@ -1176,3 +1176,9 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .sr-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; tab-size: 2; font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; }
 .sr-text mark { border-radius: 3px; background: var(--st-work-soft); color: var(--st-work-ink); font-weight: 700; box-shadow: 0 0 0 1px color-mix(in srgb, var(--st-work) 45%, transparent); }
 .sr-no { flex: 0 0 auto; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; opacity: 0.8; }
+
+/* 프로젝트 안의 터미널 줄: 에이전트 줄보다 낮고 흐리게, 프로젝트 폴더보다 안쪽이면 그 폴더를 덧붙인다 */
+.row.t-shell { min-height: 28px; gap: 7px; }
+.row.t-shell .row-title { flex: 0 1 auto; color: var(--text-2); font-size: 12.5px; }
+.row.t-shell.on .row-title, .row.t-shell:hover .row-title { color: var(--text); }
+.t-shell-dir { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
