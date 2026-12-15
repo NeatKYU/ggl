@@ -1107,6 +1107,9 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .t-shell-mark.on { color: var(--work); }
 
 /* ── 2026-12-15 페르소나 평가: 부르기 · 데려가기 · 파일 되돌리기 ── */
+/* 사무실 머리 칩: 누르면 그 에이전트로 */
+.state.of-chip { border: 0; cursor: pointer; font: inherit; }
+.state.of-chip:hover { filter: brightness(0.96); }
 /* 깃 그래프 「커밋 안 한 변경」: 줄에 마우스를 올리면 끝에 되돌리기, 누르면 한 번 더 묻는다 */
 .chg-item { display: flex; align-items: center; gap: 2px; }
 .chg-item .chg-row { flex: 1; min-width: 0; }

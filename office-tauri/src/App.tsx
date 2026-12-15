@@ -18,6 +18,7 @@ import { getSettings, launchArgs, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
 import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
 import { dropFolder, onDrop, overTerminal } from "./drops";
+import { listOrder, needQueue, type Need } from "./need";
 import { agentName, commandWord, menuAgents, useCatalog } from "./agentKinds";
 import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
@@ -198,6 +199,8 @@ export default function App() {
   const [addFolder, setAddFolder] = useState<string | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   const ws = useRef<WorkspaceHandle>(null);
+  /** 탭 줄 + 단추 (⌘T가 그 자리에 메뉴를 연다) */
+  const addButton = useRef<HTMLButtonElement>(null);
   const tabsRef = useRef<Tab[]>([]);
   tabsRef.current = tabs;
   /** 에이전트마다 지난번 상태 (어느 에이전트가 바뀌었는지 보려고) */
@@ -261,6 +264,7 @@ export default function App() {
   // 에이전트의 활동(지금 쓰는 도구 → 갈 곳)은 사무실(고른 탭이 없을 때의 바탕)이 보일 때만 모든 에이전트 것을 읽는다
   // (쉬거나 끝낸 에이전트도 뒤에 돌려 둔 일(하청)이 있을 수 있다)
   const activities = useActivities(!activeTab ? agents.map((a) => a.lead.id) : [], agents);
+  const viewingId = activeTab?.kind === "agent" ? activeTab.id : null;
 
   const say = (text: string) => {
     setToast(text);
@@ -559,9 +563,22 @@ export default function App() {
       closeTab: () => (active ? closeTab(active) : false),
       nextTab: () => cycleTab(1),
       prevTab: () => cycleTab(-1),
+      nextNeed: () => goNeed(),
+      newTab: () => {
+        setAddFolder(null);
+        setAddMenu(addMenu && !addFolder ? null : (addButton.current?.getBoundingClientRect() ?? null));
+      },
     } satisfies Partial<Record<ShortcutId, () => boolean | void>>;
     const onKey = (e: KeyboardEvent) => {
       if (isRecording()) return;
+      // ⌥1–9: 목록 차례의 N번째 에이전트 (바꿀 수 없다, 설정 → 단축키에 적어 둔다). 그 에이전트가 없으면 키는 그대로 간다
+      if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+        const a = listOrder(agents)[Number(e.code.slice(5)) - 1];
+        if (!a) return;
+        e.preventDefault();
+        e.stopPropagation();
+        return void select(a.lead.id, false);
+      }
       const id = which(e, true);
       if (!id || run[id]?.() === false) return;
       e.preventDefault();
@@ -718,6 +735,15 @@ export default function App() {
     setPaste((p) => ({ id, text, n: (p?.n ?? 0) + 1 }));
   };
 
+  /** 「다음 나 필요」(⇧⌘U, 아이콘 줄 배지, 사무실 칩): 허락 → 안 읽음, 목록 차례로 지금 보는 것 다음 에이전트.
+   *  `only`면 그 가운데 하나만 (사무실의 「나 필요」·「보고」 칩) */
+  const goNeed = (only?: Need) => {
+    const q = needQueue(agents, only);
+    if (!q.length) return say(only === "done" ? "안 읽은 보고가 없어요" : "나를 기다리는 에이전트가 없어요");
+    const i = q.findIndex((a) => a.lead.id === viewingId);
+    void select(q[(i + 1) % q.length].lead.id, false);
+  };
+
   if (!office)
     return (
       <div className="loading">
@@ -787,8 +813,16 @@ export default function App() {
         </ActButton>
         <ActButton
           on={view === "agents"}
-          label={[`에이전트${hint("agents")}`, waiting.length && `허락 기다림 ${waiting.length}`, reports.length && `보고 ${reports.length}`].filter(Boolean).join(" · ")}
-          onClick={() => showView("agents")}
+          label={[
+            `에이전트${hint("agents")}`,
+            waiting.length && `허락 기다림 ${waiting.length}`,
+            reports.length && `보고 ${reports.length}`,
+            (waiting.length || reports.length) && `배지를 누르면 그 에이전트로${hint("nextNeed")}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          // 배지를 누르면 기다리는 에이전트로 간다 (2026-12-15), 나머지는 전처럼 에이전트 목록
+          onClick={(e) => ((e.target as Element).closest(".badge") ? goNeed() : showView("agents"))}
         >
           <Bot size={21} />
           {(waiting.length > 0 || reports.length > 0) && (
@@ -926,9 +960,10 @@ export default function App() {
           {/* 고른 탭이 없으면(사무실) 새 탭은 맨 끝에 붙는다 */}
           {dropTab && !tabs.some((t) => t.key === active) && <DropGhost paths={dropTab} />}
           <button
+            ref={addButton}
             type="button"
             className={`tab-add${addMenu && !addFolder ? " open" : ""}`}
-            title="새 터미널 · 새 에이전트"
+            title={`새 터미널 · 새 에이전트${hint("newTab")}`}
             aria-label="새 터미널 또는 새 에이전트"
             aria-haspopup="menu"
             aria-expanded={!!addMenu && !addFolder}
@@ -1055,6 +1090,7 @@ export default function App() {
             <OfficeFloor
               agents={agents}
               activities={activities}
+              onNeed={goNeed}
               onOpen={(id, pin) => {
                 openAgent(id, pin);
                 focusTerm();
@@ -1128,7 +1164,7 @@ export default function App() {
   );
 }
 
-function ActButton(props: { on?: boolean; label: string; onClick: () => void; children: React.ReactNode }) {
+function ActButton(props: { on?: boolean; label: string; onClick: (e: React.MouseEvent) => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -1164,11 +1200,21 @@ function AddMenu(props: {
     const key = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
     window.addEventListener("mousedown", away);
     window.addEventListener("keydown", key);
+    // 첫 줄에 포커스: ⌘T로 열면 ↑↓·Enter로 바로 고른다 (2026-12-15)
+    box.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     return () => {
       window.removeEventListener("mousedown", away);
       window.removeEventListener("keydown", key);
     };
   }, []);
+  /** ↑↓로 줄을 옮긴다 (Enter는 단추가 받는다) */
+  const arrows = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = [...(box.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  };
   const where = props.folder ? base(props.folder) : "홈 폴더";
   // 단추 아래에 펴고, 창 아래로 넘치면 단추 위로 (에이전트 목록 아래쪽 프로젝트의 + 에서 열 때)
   const [top, setTop] = useState(props.at.bottom + 4);
@@ -1178,9 +1224,14 @@ function AddMenu(props: {
     setTop(below + h > window.innerHeight - 8 ? Math.max(8, props.at.top - 4 - h) : below);
   }, [props.at]);
   return (
-    <div className="menu add-menu" role="menu" ref={box} style={{ top, left: Math.max(8, props.at.right - 240) }}>
+    <div className="menu add-menu" role="menu" ref={box} style={{ top, left: Math.max(8, props.at.right - 240) }} onKeyDown={arrows}>
       <span className="menu-note">{where}에서 열어요</span>
-      <button type="button" role="menuitem" onClick={() => props.onPick(null)} title="Skein 안에서 셸을 띄워요. 탭을 닫으면 셸도 끝나요">
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => props.onPick(null)}
+        title="키퍼에 셸을 띄워요. 탭이나 Skein을 닫아도 셸과 그 안의 서버·빌드는 계속 돌아요 (에이전트 목록의 터미널 묶음에서 다시 열고 꺼요)"
+      >
         <Terminal size={14} /> 새 터미널
       </button>
       {agents.map((a) => (

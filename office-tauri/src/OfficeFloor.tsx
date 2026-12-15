@@ -778,9 +778,12 @@ type Props = {
   activities: Record<string, Activity>;
   onOpen: (id: string, pin: boolean) => void;
   selected: string | null;
+  /** 머리의 「나 필요」·「보고」 칩을 눌렀다: 그 에이전트로 (여럿이면 누를 때마다 다음) */
+  onNeed?: (only?: "blocked" | "done") => void;
 };
 
-export default function OfficeFloor({ agents, activities, onOpen, selected }: Props) {
+export default function OfficeFloor(props: Props) {
+  const { agents, activities, onOpen, selected } = props;
   const settings = useSettings();
   const instant = !settings.motion || reducedMotion();
   const scroller = useRef<HTMLDivElement>(null);
@@ -1062,8 +1065,16 @@ export default function OfficeFloor({ agents, activities, onOpen, selected }: Pr
             {subs > 0 && ` · 하청 ${subs}`}
           </span>
         </span>
-        {asking > 0 && <span className="state blocked">나 필요 {asking}</span>}
-        {reports > 0 && <span className="state done">보고 {reports}</span>}
+        {asking > 0 && (
+          <button type="button" className="state blocked of-chip" onClick={() => props.onNeed?.("blocked")} title="허락을 기다리는 에이전트로 (누를 때마다 다음)">
+            나 필요 {asking}
+          </button>
+        )}
+        {reports > 0 && (
+          <button type="button" className="state done of-chip" onClick={() => props.onNeed?.("done")} title="안 읽은 보고로 (누를 때마다 다음)">
+            보고 {reports}
+          </button>
+        )}
         <span className="grow" />
         <span className="of-legend">
           <span>

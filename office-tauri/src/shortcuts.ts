@@ -17,6 +17,8 @@ export type ShortcutId =
   | "nextTab"
   | "prevTab"
   | "settings"
+  | "nextNeed"
+  | "newTab"
   | "save"
   | "find"
   | "replace"
@@ -40,6 +42,9 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "nextTab", title: "다음 탭", def: "Ctrl+Tab", app: true },
   { id: "prevTab", title: "이전 탭", def: "Ctrl+Shift+Tab", app: true },
   { id: "settings", title: "설정", def: "Meta+Comma", app: true },
+  // 2026-12-15 페르소나 평가: 「나를 기다리는 에이전트로 바로 가는 키가 없다」. 허락 → 답 기다림 → 안 읽음 차례로, 목록 순서대로 돈다
+  { id: "nextNeed", title: "다음 나 필요 (허락 · 안 읽음)", def: "Shift+Meta+KeyU", app: true },
+  { id: "newTab", title: "새 터미널 · 새 에이전트 메뉴", def: "Meta+KeyT", app: true },
   { id: "save", title: "저장", def: "Meta+KeyS", where: "편집기" },
   { id: "find", title: "찾기", def: "Meta+KeyF", where: "편집기" },
   { id: "replace", title: "바꾸기", def: "Alt+Meta+KeyF", where: "편집기" },

@@ -724,6 +724,13 @@ export default function SettingsView(props: Props) {
         }),
         { key: "k:click", title: "대화창·터미널의 링크 · 파일 열기", desc: "바꿀 수 없어요", words: "⌘ 클릭", node: <kbd className="set-kbd">⌘ + 클릭</kbd> },
         {
+          key: "k:alt",
+          title: "N번째 에이전트 열기",
+          desc: "에이전트 목록 차례 (위에서부터 1~9) · 바꿀 수 없어요",
+          words: "옵션 숫자 에이전트 이동 alt option",
+          node: <kbd className="set-kbd">⌥1 … ⌥9</kbd>,
+        },
+        {
           key: "k:reset",
           title: "모든 단축키",
           desc: Object.keys(s.keys).length ? `바꾼 것 ${Object.keys(s.keys).length}개` : "처음 그대로예요",
