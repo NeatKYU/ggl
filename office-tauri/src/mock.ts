@@ -560,6 +560,49 @@ let ghActive = "NeatKYU";
 /** 되돌리기로 줄어드는 커밋 안 한 변경 (커밋 내용 COMMIT은 처음 목록을 쓴다) */
 let wip = [...PROJECT.files];
 
+/** 파일 내용 찾기 (⇧⌘F): 가짜 파일 글에서 Rust `search.rs`처럼 찾는다 (넣을 · 뺄 파일은 `*`만 아는 간단한 글로브) */
+function mockSearch(args?: Record<string, unknown>) {
+  const q = (args?.query ?? {}) as { text?: string; case?: boolean; word?: boolean; regex?: boolean; include?: string; exclude?: string };
+  const empty = { files: [], count: 0, truncated: false, searched: 0, stale: false };
+  if (!q.text) return empty;
+  const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let re: RegExp;
+  try {
+    const body = q.regex ? q.text : esc(q.text);
+    re = new RegExp(q.word ? `\\b(?:${body})\\b` : body, q.case ? "gu" : "giu");
+  } catch (e) {
+    throw new Error(`정규식이 맞지 않아요: ${(e as Error).message}`);
+  }
+  const globs = (list = "") =>
+    list
+      .split(",")
+      .map((g) => g.trim().replace(/^\.?\//, "").replace(/\/$/, ""))
+      .filter(Boolean)
+      .map((g) => new RegExp(`${g.includes("/") ? "^" : "(^|/)"}${g.split("*").map(esc).join("[^/]*")}(/|$)`, "i"));
+  const inc = globs(q.include);
+  const exc = globs(q.exclude);
+  const files: { path: string; lines: unknown[] }[] = [];
+  let count = 0;
+  let searched = 0;
+  for (const path of FILES) {
+    if (/\.(png|jpe?g|gif|webp)$/i.test(path)) continue;
+    if ((inc.length && !inc.some((r) => r.test(path))) || exc.some((r) => r.test(path))) continue;
+    searched++;
+    const text = path.endsWith("booking_card.dart") ? CARD : path.endsWith(".md") ? README : /\.svg$/i.test(path) ? SVG : sample(path, true);
+    const lines: unknown[] = [];
+    text.split("\n").forEach((line, i) => {
+      const hits = [...line.matchAll(re)].filter((m) => m[0].length).map((m) => [m.index!, m.index! + m[0].length]);
+      if (!hits.length) return;
+      const lead = line.length - line.trimStart().length;
+      const cut = Math.min(lead, hits[0][0]);
+      lines.push({ line: i + 1, text: line.slice(cut, cut + 160), cut, head: false, tail: line.length - cut > 160, hits, count: hits.length });
+      count += hits.length;
+    });
+    if (lines.length) files.push({ path, lines });
+  }
+  return { files, count, truncated: false, searched, stale: false };
+}
+
 function mockDiscard(args?: Record<string, unknown>) {
   const paths = (args?.paths as string[]) ?? [];
   wip = wip.filter((f) => !paths.includes(f.path));
@@ -660,6 +703,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     account_use: "work@example.com 계정으로 바꿨어요",
     // 끌어 놓아 더하면 새 배열이어야 다시 그린다
     list_files: [...FILES],
+    search_files: cmd === "search_files" ? mockSearch(args) : null,
     copy_in: cmd === "copy_in" ? mockCopyIn(args) : null,
     // 파일 트리에서 휴지통으로: 가짜 목록에서 뺀다 (폴더면 안까지)
     trash_files:

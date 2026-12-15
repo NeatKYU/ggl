@@ -12,6 +12,7 @@ import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
 import { base, FilesPanel, QuickOpen } from "./files";
+import { SearchPanel } from "./search";
 import GitGraph from "./GitGraph";
 import { AddProjectDialog } from "./github";
 import { getSettings, launchArgs, useSettings } from "./settings";
@@ -35,12 +36,13 @@ import {
   PanelLeft,
   Plus,
   Terminal,
+  TextSearch,
   Leave,
 } from "./icons";
 import type { Activity, Agent, FileFlags, FileRef, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
 
 type Theme = "light" | "dark";
-type View = "agents" | "files";
+type View = "agents" | "files" | "search";
 
 const Workspace = lazy(() => import("./editor/Workspace"));
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
@@ -158,7 +160,7 @@ function useActivities(watch: string[], agents: Agent[]): Record<string, Activit
 export default function App() {
   const [office, setOffice] = useState<Office | null>(null);
   const [theme, setTheme] = useState<Theme>(() => saved("ggl.theme", ["light", "dark"] as const, "light"));
-  const [view, setView] = useState<View | null>(() => saved("ggl.view", ["agents", "files"] as const, "agents"));
+  const [view, setView] = useState<View | null>(() => saved("ggl.view", ["agents", "files", "search"] as const, "agents"));
   const [selected, setSelected] = useState<string | null>(query.get("pick"));
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -180,6 +182,8 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   /** ⌘P 창: null이면 닫힘, 글이면 처음 검색어 (보통 "") */
   const [quick, setQuick] = useState<string | null>(null);
+  /** 파일 내용 찾기 패널에 보내는 부탁: `n`이 늘면 찾을 글 칸에 포커스, `seed`가 있으면 그 글로 (편집기에서 고른 글) */
+  const [searchAsk, setSearchAsk] = useState<{ n: number; seed: string | null }>({ n: 0, seed: null });
   const [recent, setRecent] = useState<string[]>([]);
   /** 바뀌면 파일 표시와 깃 그래프를 다시 읽는다 */
   const [stamp, setStamp] = useState(0);
@@ -470,7 +474,8 @@ export default function App() {
       // (2026-12-11 「사이드에 파일목록으로 바뀌는데 파일에 없으면 바뀌지않게」)
       if (!allRoots.includes(t.file.root)) return;
       if (t.file.root !== root) setRoot(t.file.root);
-      setView((v) => (v ? "files" : v));
+      // 파일 내용 찾기 패널이면 그대로 (찾은 곳을 눌러 연 파일 탭이 패널을 파일 목록으로 바꾸지 않게)
+      setView((v) => (v && v !== "search" ? "files" : v));
     } else if (t.kind === "agent" || t.kind === "term") {
       setView((v) => (v ? "agents" : v));
       // 팀원 줄을 골라 둔 것이면 그대로 (같은 팀장의 탭)
@@ -478,6 +483,15 @@ export default function App() {
     }
   };
   useEffect(() => followTab(tabs.find((x) => x.key === active)), [active]);
+  /** 파일 내용 찾기 (⇧⌘F, VS Code처럼): 옆 패널을 찾기로 바꾸고 찾을 글 칸에 포커스.
+   *  편집기에서 한 줄 안의 글을 골라 두었으면 그 글로 찾는다 */
+  const openSearch = () => {
+    const inEditor = !!document.activeElement?.closest(".cm-editor");
+    const sel = inEditor ? (window.getSelection()?.toString() ?? "") : "";
+    setView("search");
+    remember("ggl.view", "search");
+    setSearchAsk((a) => ({ n: a.n + 1, seed: sel.trim() && !sel.includes("\n") ? sel : null }));
+  };
   const openQuick = () => {
     if (!root) return say("저장소를 먼저 골라 주세요");
     setQuick("");
@@ -604,7 +618,13 @@ export default function App() {
       const gh = q.get("github");
       if (gh) setAdding({ step: "github", initial: gh === "1" ? "" : gh });
       const v = q.get("view");
-      if (v === "agents" || v === "files") setView(v);
+      if (v === "agents" || v === "files" || v === "search") setView(v);
+      // 파일 내용 찾기 패널을 그 글로 (search=<글>)
+      const sq = q.get("search");
+      if (sq) {
+        setView("search");
+        setSearchAsk((a) => ({ n: a.n + 1, seed: sq }));
+      }
       if (q.get("motion") === "off") stopMotion();
       if (q.get("motion") === "always") alwaysMove();
       if (q.get("fps")) setFps(Number(q.get("fps")));
@@ -619,6 +639,7 @@ export default function App() {
   useEffect(() => {
     const run: Record<string, () => boolean | void> = {
       quickOpen: () => openQuick(),
+      findFiles: () => openSearch(),
       git: () => toggleGit(),
       office: () => toggleOffice(),
       settings: () => openSettings(),
@@ -897,6 +918,13 @@ export default function App() {
         <ActButton on={view === "files"} label={`파일${hint("files")}`} onClick={() => showView("files")}>
           <Files size={20} />
         </ActButton>
+        <ActButton
+          on={view === "search"}
+          label={`파일 내용 찾기${hint("findFiles")}`}
+          onClick={() => (view === "search" ? showView("search") : openSearch())}
+        >
+          <TextSearch size={20} />
+        </ActButton>
         <ActButton on={activeTab?.kind === "git"} label={`깃 그래프${hint("git")}`} onClick={toggleGit}>
           <GitIcon size={20} />
         </ActButton>
@@ -938,6 +966,15 @@ export default function App() {
                 setAddFolder(folder);
                 setAddMenu(same ? null : at);
               }}
+            />
+          ) : view === "search" && root ? (
+            <SearchPanel
+              root={root}
+              roots={allRoots}
+              onRoot={setRoot}
+              onOpen={openFile}
+              focusKey={searchAsk.n}
+              seed={searchAsk.seed}
             />
           ) : root ? (
             <FilesPanel

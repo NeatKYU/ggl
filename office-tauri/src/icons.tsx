@@ -69,6 +69,15 @@ export const Search = (p: Props) => (
   </Svg>
 );
 
+/** 파일 내용 찾기 (⇧⌘F): 글 줄 + 돋보기 */
+export const TextSearch = (p: Props) => (
+  <Svg {...p}>
+    <path d="M4 6h16M4 12h6M4 18h6" />
+    <circle cx="16.5" cy="15.5" r="3.5" />
+    <path d="M21 20l-2-2" />
+  </Svg>
+);
+
 /** 에이전트 (AI): 큰 별과 작은 별 */
 export const Sparkles = (p: Props) => (
   <Svg {...p}>

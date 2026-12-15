@@ -8,6 +8,7 @@ import { getSettings, setSettings } from "./settings";
 
 export type ShortcutId =
   | "quickOpen"
+  | "findFiles"
   | "office"
   | "git"
   | "agents"
@@ -33,6 +34,8 @@ export type Shortcut = { id: ShortcutId; title: string; def: string; where?: str
 
 export const SHORTCUTS: Shortcut[] = [
   { id: "quickOpen", title: "파일 찾기", def: "Meta+KeyP", app: true },
+  // 2026-12-15 「vscode에서 검색어로 전체파일 검색하는 기능 … cmd+shift+f 로」
+  { id: "findFiles", title: "파일 내용 찾기", def: "Shift+Meta+KeyF", app: true },
   { id: "office", title: "사무실 보기 ↔ 보던 탭", def: "Ctrl+Shift+KeyA", app: true },
   { id: "git", title: "깃 그래프", def: "Ctrl+Shift+KeyG", app: true },
   { id: "agents", title: "에이전트 목록", def: "Shift+Meta+KeyA", app: true },

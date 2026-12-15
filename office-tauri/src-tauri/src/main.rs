@@ -19,6 +19,7 @@ mod ops;
 mod payroll;
 mod models;
 mod pick;
+mod search;
 mod sleep;
 mod term;
 
@@ -422,6 +423,12 @@ async fn agent_activity(current: tauri::State<'_, Current>, pane: String) -> Res
 #[tauri::command]
 async fn list_files(root: String) -> Result<Vec<String>, String> {
     blocking(move || files::list(&root)).await
+}
+
+/// 파일 내용 찾기 (⇧⌘F). 새로 부르면 앞의 찾기는 그만두고 `stale`로 끝난다
+#[tauri::command]
+async fn search_files(root: String, query: search::Query) -> Result<search::Found, String> {
+    blocking(move || search::search(&root, &query)).await
 }
 
 #[tauri::command]
@@ -843,6 +850,7 @@ fn main() {
             term_resize,
             term_close,
             list_files,
+            search_files,
             read_file,
             read_bytes,
             bytes_at,

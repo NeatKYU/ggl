@@ -13,7 +13,7 @@ import { Splitter, useStoredSize } from "../split";
 import { call, listenTo } from "../bridge";
 import { Columns, Diff, Eye, Minus, Palette, Plus, Wrap } from "../icons";
 import { hint, hit } from "../shortcuts";
-import type { Diagnostics, FileFlags, LspStatus, Opened, OpenRequest, Problem } from "../types";
+import type { Diagnostics, FileFlags, FileRef, LspStatus, Opened, OpenRequest, Problem } from "../types";
 import {
   actions,
   changedChunks,
@@ -273,13 +273,18 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   };
 
   /** 대화창에서 `파일:줄`을 눌러 열었다: 지금 탭이 그 파일이면 그 줄 처음에 커서를 두고 가운데에 보인다.
+   *  ⇧⌘F 찾은 곳이면(`col`·`len`) 그 글자를 골라 둔다 (그사이 줄이 바뀌었으면 줄 끝까지만).
    *  막 바꿔 끼운 화면은 줄 높이를 아직 못 재서 굴리기는 다음 그림에서 한다 */
-  const goLine = (key: string, n?: number) => {
+  const goLine = (key: string, req: FileRef) => {
     const v = view.current;
+    const n = req.line;
     if (!n || !v || activeRef.current !== key) return;
     const line = v.state.doc.line(Math.min(Math.max(1, n), v.state.doc.lines));
-    v.dispatch({ selection: { anchor: line.from } });
-    window.requestAnimationFrame(() => v.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: "center" }) }));
+    const from = Math.min(line.to, line.from + (req.col ?? 0));
+    const to = Math.min(line.to, from + (req.len ?? 0));
+    v.dispatch({ selection: { anchor: from, head: to } });
+    if (req.focus) v.focus();
+    window.requestAnimationFrame(() => v.dispatch({ effects: EditorView.scrollIntoView(from, { y: "center" }) }));
   };
 
   const activate = (key: string) => {
@@ -410,7 +415,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       if (wanted.current === key) {
         activate(key);
         if (diff && !existing.diff) toggleDiff();
-        goLine(key, req.line);
+        goLine(key, req);
       }
       return;
     }
@@ -470,7 +475,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       setFlags(key, { dirty: false, conflict: false });
       if (wanted.current === key) {
         activate(key);
-        goLine(key, req.line);
+        goLine(key, req);
       }
       if (rev) return;
       watch();
