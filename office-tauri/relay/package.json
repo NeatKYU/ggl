@@ -1,0 +1,14 @@
+{
+  "name": "skein-relay",
+  "private": true,
+  "description": "Skein 폰 연결 중계 서버 (Cloudflare Workers + Durable Objects). 암호화된 바이트를 넘기기만 한다",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787 --ip 127.0.0.1",
+    "deploy": "wrangler deploy",
+    "test": "node test/relay-test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.175.0"
+  }
+}

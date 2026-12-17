@@ -1,0 +1,15 @@
+# Skein 중계 서버 (src/index.js). 올리기: npx wrangler deploy (처음 한 번 npx wrangler login)
+name = "skein-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+# 요청 기록을 남기지 않는다 (주소의 방 이름도 남지 않게)
+observability = { enabled = false }
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+# 무료 요금제는 SQLite에 저장하는 Durable Object만 쓸 수 있다
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
