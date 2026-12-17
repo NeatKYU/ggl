@@ -23,6 +23,7 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  scrollPastEnd,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, selectLine } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from "@codemirror/language";
@@ -65,6 +66,8 @@ export const themeSlot = new Compartment();
 export const languageSlot = new Compartment();
 export const diffSlot = new Compartment();
 export const wrapSlot = new Compartment();
+/** 마지막 줄 아래 빈 자리 (설정 › 편집기 › 끝 줄 아래로 더 스크롤) */
+export const pastEndSlot = new Compartment();
 export const fontSlot = new Compartment();
 
 // ── 바뀐 줄 표시: HEAD와 비교해서 왼쪽에 초록(새 줄), 파랑(고친 줄), 빨강 삼각형(지운 자리) ──
@@ -276,6 +279,7 @@ export type StateOptions = {
   theme: Extension;
   font: number;
   wrap: boolean;
+  pastEnd: boolean;
   readOnly: boolean;
   server: boolean;
   head: Text | null;
@@ -334,6 +338,7 @@ export function createState(o: StateOptions): EditorState {
       languageSlot.of(o.language),
       diffSlot.of(diffExtension(o.head, o.diff)),
       wrapSlot.of(o.wrap ? EditorView.lineWrapping : []),
+      pastEndSlot.of(o.pastEnd ? scrollPastEnd() : []),
       fontSlot.of(fontTheme(o.font)),
       o.readOnly ? EditorState.readOnly.of(true) : [],
       EditorView.updateListener.of((u) => {

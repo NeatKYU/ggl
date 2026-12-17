@@ -49,6 +49,8 @@ export type Settings = {
   chatter: boolean;
   /** 아래 상태 줄에 이 맥에 남은 저장공간 (2026-12-17, `disk.tsx`). 보고 싶은 사람만 켠다: 끄면 묻지도 않는다 */
   showDisk: boolean;
+  /** 편집기에서 마지막 줄 아래로도 한 화면만큼 더 스크롤 (VS Code `editor.scrollBeyondLastLine`, CodeMirror `scrollPastEnd`, 2026-12-17) */
+  scrollPastEnd: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -75,6 +77,7 @@ export const DEFAULTS: Settings = {
   labLedger: false,
   chatter: true,
   showDisk: false,
+  scrollPastEnd: true,
 };
 
 /** 고를 수 있는 알림 소리 (`/System/Library/Sounds`) */
@@ -134,6 +137,7 @@ function load(): Settings {
     if (typeof s.labLedger !== "boolean") s.labLedger = DEFAULTS.labLedger;
     if (typeof s.chatter !== "boolean") s.chatter = DEFAULTS.chatter;
     if (typeof s.showDisk !== "boolean") s.showDisk = DEFAULTS.showDisk;
+    if (typeof s.scrollPastEnd !== "boolean") s.scrollPastEnd = DEFAULTS.scrollPastEnd;
     return s;
   } catch {
     return { ...DEFAULTS };

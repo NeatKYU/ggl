@@ -563,6 +563,13 @@ export default function SettingsView(props: Props) {
           ),
         },
         { key: "wrap", title: "긴 줄 접기", desc: "화면보다 긴 줄을 다음 줄로 넘겨 보여요", node: <Toggle on={editor.wrap} onChange={(wrap) => editorSet({ wrap })} label="긴 줄 접기" /> },
+        {
+          key: "pastEnd",
+          title: "끝 줄 아래로 더 스크롤",
+          desc: "마지막 줄을 화면 맨 위까지 올릴 수 있게 아래에 빈 자리를 둬요 (VS Code의 scrollBeyondLastLine)",
+          words: "스크롤 아래 여백 빈 줄 scroll past end beyond last line",
+          node: <Toggle on={s.scrollPastEnd} onChange={set("scrollPastEnd")} label="끝 줄 아래로 더 스크롤" />,
+        },
       ],
     },
     {

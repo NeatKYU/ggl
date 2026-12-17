@@ -5,7 +5,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EditorState, Text } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, scrollPastEnd } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { Loading } from "../agents";
 import { FileTypeIcon } from "../fileIcons";
@@ -26,9 +26,11 @@ import {
   headOf,
   serverFiles,
   setHead,
+  pastEndSlot,
   themeSlot,
   wrapSlot,
 } from "./extensions";
+import { useSettings } from "../settings";
 import { openFind } from "./find";
 import { languageFor, mayHaveServer } from "./languages";
 import ImageDiff, { differsFromHead, pictureAt, type Side } from "./ImageDiff";
@@ -196,6 +198,8 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
   const themeId = appDark ? themeIds.dark : themeIds.light;
   const [font, setFont] = useState<number>(() => load("ggl.fontSize", 13));
   const [wrap, setWrap] = useState<boolean>(() => load("ggl.wrap", false));
+  /** 설정 › 편집기 › 끝 줄 아래로 더 스크롤 */
+  const { scrollPastEnd: pastEnd } = useSettings();
   const [servers, setServers] = useState<LspStatus[]>([]);
   const [noServer, setNoServer] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
@@ -254,6 +258,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
         themeSlot.reconfigure(themeExtension(pal)),
         fontSlot.reconfigure(fontTheme(font)),
         wrapSlot.reconfigure(wrap ? EditorView.lineWrapping : []),
+        pastEndSlot.reconfigure(pastEnd ? scrollPastEnd() : []),
       ],
     });
   };
@@ -382,6 +387,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
       theme: themeExtension(pal),
       font,
       wrap,
+      pastEnd,
       readOnly: true,
       server: false,
       head: null,
@@ -454,6 +460,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
         theme: themeExtension(pal),
         font,
         wrap,
+        pastEnd,
         readOnly: opened.readonly,
         server,
         head,
@@ -647,7 +654,7 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
     applySettings();
     store("ggl.fontSize", font);
     store("ggl.wrap", wrap);
-  }, [themeId, font, wrap, appDark]);
+  }, [themeId, font, wrap, appDark, pastEnd]);
 
   useEffect(() => {
     wanted.current = active;
