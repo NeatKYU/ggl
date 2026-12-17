@@ -121,6 +121,11 @@ egui 앱과 따로 빌드한다. 편집기가 바탕이고, 왼쪽 패널에 에
   여러 에이전트: `cargo test agents` (규칙 파일이 다 읽히는지, 영역 자르기, OpenCode·Gemini·Grok 화면), 키퍼에서는 `runs_custom_agents`.
   규칙 한 번 읽는 시간: `cargo test --release agents_measure -- --ignored --nocapture` (2026-12-09: 대부분 10~100µs, Copilot 400µs)
   망나니 요청: `survives_a_wide_emoji_in_the_last_cell`, `refuses_odd_requests` (그냥 `cargo test`에 들어 있다)
+  끝난 프로그램이 남긴 마우스: `clears_mouse_left_by_a_dead_program` (`GGL_KEEP_BIN`만). 2026-12-17 Claude가 segmentation fault로 죽자 마우스 추적(1003·1006)이
+  켜진 채 남아, 남은 셸에서 마우스를 움직일 때마다 `35;43;28M…`이 프롬프트에 들어갔다. 앞 프로세스 그룹이 셸로 돌아왔는데 마우스·포커스 알림(1004)이 켜져 있으면
+  키퍼가 끄는 글자를 해석기와 붙은 화면에 넣는다 (`clear_leftovers`, 커서를 숨긴 채면 보이게도. 대체 화면은 두고, 키퍼를 이어 받을 때도 한 번 본다).
+  이 맥은 zsh가 뜨는 데 3~4초라 셸이 뜨기 전에 친 줄은 화면에 찍히기만 한다: 시험은 먼저 `echo ready-…`가 나오길 기다린다
+  (`swaps_keepers_without_losing_shells`·`adopts_holders_after_a_keeper_crash`는 1.5초만 기다려서 이 맥에서 「셸 번호가 안 보여요」로 실패한다)
   사무실 한 번 만드는 시간 (떠 있는 키퍼에 목록만 묻는다): `cargo test office_measure -- --ignored --nocapture` (2026-12-09 디버그: 에이전트 9개 4.9ms)
   (화면을 흉내 내는 python 스크립트 둘: OpenCode 규칙으로 쉼→일함→기다림→끝남, 규칙 없이 쉼→일함→끝남, SIGKILL 뒤 같은 번호·명령으로 복구)
   3단계: `sleeps_and_wakes_a_kept_claude` (퇴근하면 자리가 닫히고 깨우면 같은 번호·대화), `revives_after_the_keeper_dies` (키퍼를 SIGKILL로 꺼도 같은 에이전트 프로세스가 살고 같은 번호·대화로 이어 받기, `GGL_KEEP_AGENT=codex`면 Codex). 모두 `GGL_KEEP_BIN`·`GGL_KEEP_CWD`를 준다.

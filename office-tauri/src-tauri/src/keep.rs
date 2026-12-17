@@ -667,6 +667,9 @@ impl Slot {
             if front > 0 && front != self.pid {
                 st.agent_seen = true;
             }
+            if moved {
+                self.clear_leftovers(&mut st);
+            }
             (moved, was_alive, self.agent_alive(&st))
         };
         if moved {
@@ -679,6 +682,38 @@ impl Slot {
         } else if was_alive && !alive {
             record_soon();
         }
+    }
+
+    /// 앞이 셸로 돌아왔는데 끝난 프로그램이 켜 둔 마우스·포커스 알림이 남아 있으면 끈다 (커서를 숨긴 채 끝났으면 보이게).
+    /// 프로그램이 죽으면 이것들을 끄지 못하고 끝난다. 2026-12-17 Claude(bun)가 segmentation fault로 죽자 마우스 추적(1003·1006)이
+    /// 남아서, 남은 셸에서 마우스를 움직일 때마다 `35;43;28M…`이 프롬프트에 줄줄이 들어갔다. 셸 프롬프트는 이 알림을 쓰지 않는다.
+    /// 해석기에도 넣어서 다시 붙는 화면도 꺼진 채로 받는다. 대체 화면은 그대로 둔다 (나가면 셸이 막 그린 프롬프트가 가려진다).
+    fn clear_leftovers(&self, st: &mut State) {
+        if st.front != self.pid {
+            return;
+        }
+        let screen = st.vt.screen();
+        let mouse = screen.mouse_protocol_mode() != vt100::MouseProtocolMode::None;
+        let hidden = screen.hide_cursor();
+        if !mouse && !st.vt.callbacks().focus_events {
+            return;
+        }
+        let mut reset = b"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1004l".to_vec();
+        if hidden {
+            reset.extend_from_slice(b"\x1b[?25h");
+        }
+        st.vt.process(&reset);
+        // 밀린 화면은 끊는다 (`output`과 같다): 다시 붙으면 꺼진 채로 받는다
+        let id = &self.id;
+        st.clients.retain(|(_, tx)| match tx.try_send((OUTPUT, reset.clone())) {
+            Ok(()) => true,
+            Err(mpsc::TrySendError::Full(_)) => {
+                eprintln!("{id} 자리를 읽지 않는 화면을 끊었어요");
+                false
+            }
+            Err(_) => false,
+        });
+        eprintln!("{id} 자리: 끝난 프로그램이 남긴 마우스·포커스 알림을 껐어요");
     }
 
     /// 홀더와 끊겼을 때: 홀더가 살아 있으면 다시 붙어서 넣은 위치부터 받는다 (홀더는 못 따라오는 키퍼를 끊는다)
@@ -1914,6 +1949,8 @@ fn adopt_one(
         let mut st = slot.state.lock_ok();
         st.vt.callbacks_mut().title_changed = false;
         st.dirty = true;
+        // 지난 키퍼 때 끝난 프로그램이 남긴 마우스 알림 (이 고침 전 키퍼에서 넘어온 자리도)
+        slot.clear_leftovers(&mut st);
         if fresh && slot.kind != "shell" {
             let (rows, cols) = st.vt.screen().size();
             drop(st);
@@ -2575,6 +2612,55 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
         }
         assert!(!list().unwrap().iter().any(|p| p.id == id), "닫은 자리가 남았어요");
+        stop();
+    }
+
+    /// 마우스 추적을 켠 프로그램이 죽어 셸로 돌아오면 키퍼가 끄는지 (2026-12-17 Claude가 segmentation fault로 죽은 뒤 셸에서
+    /// 마우스를 움직이면 `35;43;28M…`이 들어갔다). 프로그램이 앞에 있는 동안은 그대로 두는지, 다시 붙은 화면도 꺼진 채인지:
+    /// `cargo build && GGL_KEEP_BIN=$PWD/target/debug/skein cargo test clears_mouse_left_by_a_dead_program -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn clears_mouse_left_by_a_dead_program() {
+        use vt100::MouseProtocolMode as M;
+        fn modes(bytes: &[u8]) -> (M, bool) {
+            let mut vt = vt100::Parser::new(NonZeroU16::new(24).unwrap(), NonZeroU16::new(80).unwrap(), 0);
+            vt.process(bytes);
+            (vt.screen().mouse_protocol_mode(), vt.screen().hide_cursor())
+        }
+        fn last(bytes: &[u8], what: &[u8]) -> Option<usize> {
+            bytes.windows(what.len()).rposition(|w| w == what)
+        }
+        test_keep("mouse");
+        let id = spawn("shell", "/tmp", &[]).expect("셸 자리");
+        let (mut a, seen) = attach_and_collect(&id, 24, 80);
+        // 셸이 다 뜬 뒤에 친다 (그 전에 친 줄은 셸 설정을 읽는 동안 화면에 찍히기만 한다)
+        a.input(b"echo ready-$((1+1))\r").unwrap();
+        assert!(wait_for(&seen, "ready-2", 20), "셸이 안 떠요");
+        // 마우스(1003 · 1006) · 포커스(1004)를 켜고 커서를 숨긴 채 SIGSEGV로 죽는 프로그램 (셸과 다른 프로세스 그룹)
+        a.input(
+            b"/bin/sh -c 'printf \"\\033[?1003h\\033[?1006h\\033[?1004h\\033[?25l\"; sleep 2; echo mouse-$((40+2)); kill -SEGV $$'\r",
+        )
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(1200));
+        assert_eq!(modes(&seen.lock_ok()), (M::AnyMotion, true), "프로그램이 앞에 있는 동안은 그대로 둬요");
+        assert!(wait_for(&seen, "mouse-42", 5), "프로그램이 안 끝났어요");
+        let until = Instant::now() + Duration::from_secs(3);
+        while modes(&seen.lock_ok()).0 != M::None && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let got = seen.lock_ok().clone();
+        println!("셸로 돌아온 화면:\n{}", screen_of(&got, 24, 80));
+        assert_eq!(modes(&got), (M::None, false), "셸로 돌아왔는데 마우스 추적이 켜져 있어요");
+        assert!(last(&got, b"\x1b[?1004l") > last(&got, b"\x1b[?1004h"), "포커스 알림이 켜져 있어요");
+        a.close();
+        // 다시 붙은 화면도 꺼진 채 (키퍼의 해석기에도 넣었다)
+        let (b, again) = attach_and_collect(&id, 24, 80);
+        assert!(wait_for(&again, "mouse-42", 3), "다시 붙은 화면이 안 와요");
+        let again = again.lock_ok().clone();
+        assert_eq!(modes(&again), (M::None, false));
+        assert!(last(&again, b"\x1b[?1004h").is_none());
+        b.close();
+        kill(&id).unwrap();
         stop();
     }
 
