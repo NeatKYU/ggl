@@ -4,9 +4,11 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import AgentTab from "./AgentTab";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
+import wordmarkUrl from "./assets/wordmark.svg";
+import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useShowBusy } from "./agents";
+import { AgentDots, AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -24,6 +26,7 @@ import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
 import { alwaysMove, reducedMotion, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
+import { Slide } from "./slide";
 import type { AskTo } from "./Ledger";
 import {
   Bot,
@@ -169,7 +172,7 @@ export default function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   /**
-   * 대화창에 포커스를 보내 달라는 부탁 수. 사람이 에이전트·터미널 탭을 열 때(옆 패널·탭 줄을 누르거나 + 로 새로 띄울 때)
+   * 대화창에 포커스를 보내 달라는 부탁 수. 사람이 에이전트·터미널 탭을 열 때(옆 패널 · 접은 도크 · 탭 줄을 누르거나 + 로 새로 띄울 때)
    * 하나 늘리면 그 대화창이 입력칸에 포커스를 준다 (2026-12-10 「탭 클릭하고 터미널 또 클릭해야함」, `AgentTerminal`의 `focusKey`)
    */
   const [termFocus, setTermFocus] = useState(0);
@@ -279,6 +282,12 @@ export default function App() {
     setLedgerNeed(0);
     if (tabsRef.current.some((t) => t.key === "ledger")) closeTab("ledger");
   }, [labLedger]);
+  const [winH, setWinH] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const f = () => setWinH(window.innerHeight);
+    window.addEventListener("resize", f);
+    return () => window.removeEventListener("resize", f);
+  }, []);
   // 처음 켤 때 한 번: 쓸 에이전트 고르기 (미리보기는 주소에 setup=1일 때만, 자가 시험에서는 묻지 않는다)
   const [setup, setSetup] = useState(() => {
     const q = new URLSearchParams(location.search);
@@ -449,6 +458,8 @@ export default function App() {
   };
   const toggleGit = () => {
     if (activeTab?.kind === "git") return closeTab(activeTab.key);
+    // 에이전트 탭을 보고 있으면 그 에이전트의 저장소 (에이전트 머리의 깃 단추를 뺀 대신, 2026-12-16)
+    if (activeAgent) return void gitOf(activeAgent.lead.cwd);
     if (root) openGit(root);
     else addProject(openGit);
   };
@@ -641,6 +652,8 @@ export default function App() {
       if (gh) setAdding({ step: "github", initial: gh === "1" ? "" : gh });
       const v = q.get("view");
       if (v === "agents" || v === "files" || v === "search") setView(v);
+      // 옆 패널을 접은 모양 (아이콘 줄이 동그라미 도크가 된다)
+      if (v === "none") setView(null);
       // 파일 내용 찾기 패널을 그 글로 (search=<글>)
       const sq = q.get("search");
       if (sq) {
@@ -827,12 +840,6 @@ export default function App() {
       setEnding((e) => e.filter((p) => p !== pane));
     }
   };
-  const filesOf = async (cwd: string) => {
-    const r = await rootOf(cwd);
-    if (!r) return say("git 저장소가 아니에요");
-    setRoot(r);
-    setView("files");
-  };
   const gitOf = async (cwd: string) => {
     const r = await rootOf(cwd);
     if (r) openGit(r);
@@ -902,7 +909,7 @@ export default function App() {
     }
   };
 
-  /** 「다음 나 필요」(⇧⌘U, 아이콘 줄 배지): 허락 → 안 읽음, 목록 차례로 지금 보는 것 다음 에이전트. `only`면 그 가운데 하나만 */
+  /** 「다음 나 필요」(⇧⌘U): 허락 → 안 읽음, 목록 차례로 지금 보는 것 다음 에이전트. `only`면 그 가운데 하나만 */
   const goNeed = (only?: Need) => {
     const q = needQueue(agents, only);
     if (!q.length) return say(only === "done" ? "안 읽은 보고가 없어요" : "나를 기다리는 에이전트가 없어요");
@@ -964,96 +971,141 @@ export default function App() {
     }
   };
 
-  return (
-    <div className={`frame${view ? "" : " no-side"}`} style={view ? { gridTemplateColumns: `56px ${side.size}px minmax(0, 1fr)` } : undefined}>
-      <nav className="actbar" aria-label="화면 고르기">
-        <img className="logo" src={theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />
-        {/* 프로젝트 추가는 여기 한 곳 (2026-12-10 「로고와 에이전트 사이에 + 로」). 파일 패널을 보고 있으면 더한 첫 저장소를 연다.
-            누르면 창에서 고른다: 이 맥에서 폴더 고르기 / GitHub에서 가져오기 + GitHub 연결 (2026-12-14, 처음엔 단추 옆 메뉴였다) */}
-        <ActButton
-          on={!!adding}
-          label="프로젝트 추가 (이 맥의 폴더 · GitHub에서 가져오기)"
-          onClick={() => setAdding(adding ? null : { step: "choose", then: view === "files" ? setRoot : undefined })}
-        >
-          <Plus size={20} />
-        </ActButton>
-        <ActButton
-          on={view === "agents"}
-          label={[
-            `에이전트${hint("agents")}`,
-            waiting.length && `허락 기다림 ${waiting.length}`,
-            reports.length && `보고 ${reports.length}`,
-            (waiting.length || reports.length) && `배지를 누르면 그 에이전트로${hint("nextNeed")}`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          // 배지를 누르면 기다리는 에이전트로 간다 (2026-12-15), 나머지는 전처럼 에이전트 목록
-          onClick={(e) => ((e.target as Element).closest(".badge") ? goNeed() : showView("agents"))}
-        >
-          <Bot size={21} />
-          {(waiting.length > 0 || reports.length > 0) && (
-            <i className={`badge ${waiting.length ? "ask" : "report"}`}>{waiting.length || reports.length}</i>
-          )}
-        </ActButton>
-        <ActButton on={view === "files"} label={`파일${hint("files")}`} onClick={() => showView("files")}>
-          <Files size={20} />
-        </ActButton>
-        <ActButton
-          on={view === "search"}
-          label={`파일 내용 찾기${hint("findFiles")}`}
-          onClick={() => (view === "search" ? showView("search") : openSearch())}
-        >
-          <TextSearch size={20} />
-        </ActButton>
-        <ActButton on={activeTab?.kind === "git"} label={`깃 그래프${hint("git")}`} onClick={toggleGit}>
-          <GitIcon size={20} />
-        </ActButton>
-        {/* 일 장부 (실험실에서 켰을 때만): 손댈 것 수 = 배지 */}
-        {labLedger && (
-          <ActButton on={activeTab?.kind === "ledger"} label={`일 장부${ledgerNeed ? ` · 손댈 것 ${ledgerNeed}` : ""}`} onClick={openLedger}>
-            <LedgerIcon size={20} />
-            {ledgerNeed > 0 && <i className="badge ask">{ledgerNeed}</i>}
-          </ActButton>
-        )}
+  // ── 왼쪽 도크의 로고 · 접기 · 아이콘 단추 (펼친 도크와 접은 도크가 같이 쓴다) ──
+  const logo = <img className="logo" src={theme === "dark" ? logoDarkUrl : logoUrl} alt="" aria-hidden="true" />;
+  const fold = (
+    <button type="button" className="ib dock-fold" title={`옆 패널 접기${hint("side")}`} aria-label="옆 패널 접기" onClick={() => setView(null)}>
+      <PanelLeft size={17} />
+    </button>
+  );
+  // + = 새 터미널 · 새 에이전트 메뉴(⌘T), 맨 아래에 프로젝트 추가 (시안: 「새 에이전트 · 터미널 · 프로젝트」). 탭 줄의 + 는 뺐다
+  const plusBtn = (
+    <ActButton
+      on={!!addMenu && !addFolder}
+      label={`새 터미널 · 새 에이전트 · 프로젝트 추가${hint("newTab")}`}
+      btnRef={addButton}
+      addMenu
+      onClick={(e) => {
+        setAddFolder(null);
+        setAddMenu(addMenu && !addFolder ? null : (e.currentTarget as HTMLElement).getBoundingClientRect());
+      }}
+    >
+      <Plus size={19} />
+    </ActButton>
+  );
+  const dockTop = (
+    <div className="dock-top">
+      {/* 첫 줄 = Skein 로고 · 접기, 둘째 줄 = 보기 탭 (2026-12-16 「아이콘 사라졌는데? 내 skein 아이콘도 나오게」: 한 줄에 다 넣으면 좁은 패널에서 로고 · 아이콘을 빼야 했다) */}
+      <div className="dock-brand">
+        {logo}
+        {/* Skein 글자 로고 (설정 화면 맨 위와 같은 그림, 「위쪽에 skein 아이콘과 글자까지」) */}
+        <img className="dock-word" src={theme === "dark" ? wordmarkDarkUrl : wordmarkUrl} alt="Skein" />
         <span className="grow" />
-        <ActButton on={activeTab?.kind === "settings"} label={`설정${hint("settings")}`} onClick={openSettings}>
-          <Gear size={19} />
-        </ActButton>
-        <ActButton label={`${view ? "옆 패널 접기" : "옆 패널 펴기"}${hint("side")}`} onClick={() => setView((v) => (v ? null : "agents"))}>
-          <PanelLeft size={19} />
-        </ActButton>
-      </nav>
+        {fold}
+      </div>
+      <div className="dock-tabrow">
+        <Slide
+          className="dock-tabs"
+          label="도크 보기"
+          value={view ?? "agents"}
+          onChange={(v) => (v === "search" && view !== "search" ? openSearch() : showView(v))}
+          items={[
+            {
+              id: "agents",
+              title: `에이전트${hint("agents")}`,
+              label: (
+                <>
+                  <Bot size={14} />
+                  <span className="sl-txt">에이전트</span>
+                  {view !== "agents" && waiting.length > 0 && <i className="dock-ask" aria-label={`허락 기다림 ${waiting.length}`} />}
+                </>
+              ),
+            },
+            { id: "files", title: `파일${hint("files")}`, label: (<><Files size={14} /><span className="sl-txt">파일</span></>) },
+            { id: "search", title: `파일 내용 찾기${hint("findFiles")}`, label: (<><TextSearch size={14} /><span className="sl-txt">찾기</span></>) },
+          ]}
+        />
+        {/* + = 새 터미널 · 새 에이전트 · 프로젝트 추가. 탭 칸 오른쪽에 따로 떨어진 단추로 (2026-12-16 「+ 버튼도 찾기 버튼 오른쪽에, 따로 동떨어져 있도록」) */}
+        {plusBtn}
+      </div>
+    </div>
+  );
+  const gitBtn = (
+    <ActButton on={activeTab?.kind === "git"} label={`깃 그래프${hint("git")}`} onClick={toggleGit}>
+      <GitIcon size={18} />
+    </ActButton>
+  );
+  const ledgerBtn = labLedger && (
+    <ActButton on={activeTab?.kind === "ledger"} label={`일 장부${ledgerNeed ? ` · 손댈 것 ${ledgerNeed}` : ""}`} onClick={openLedger}>
+      <LedgerIcon size={18} />
+      {ledgerNeed > 0 && <i className="act-dot" />}
+    </ActButton>
+  );
+  const settingsBtn = (
+    <ActButton on={activeTab?.kind === "settings"} label={`설정${hint("settings")}`} onClick={openSettings}>
+      <Gear size={18} />
+    </ActButton>
+  );
+  // 접은 도크의 동그라미: 처음엔 한 줄, 창 높이에 다 안 들어가면 두 줄 (2026-12-16 「엄청 많아지면 두 줄로, 처음부터 두 줄로 나오지 말고」).
+  // 한 칸 = 동그라미 + 그 0.3배 사이 · 묶음 선 15px, 로고 · + · 아래 아이콘 · 여백 · 상태 줄을 뺀 높이와 견준다
+  // 2026-12-16 다시 「접으면 메뉴도 한 줄, 가로 길이를 줄이고, 에이전트가 너무 많아지면 두 줄로 유동적으로」:
+  // 처음엔 동그라미 · 메뉴 모두 한 줄(도크 60px). 동그라미를 26px부터 18px까지 줄여 보고 그래도 넘치면 둘 다 두 줄(도크 80px, 24 또는 20px)
+  const dotCount = agents.length + office.shells.length;
+  const dotGroups = new Set([...agents.map((a) => a.lead.project), ...office.shells.map((s) => s.cwd)]).size;
+  const menuCount = labLedger ? 3 : 2;
+  // 로고(펴기) · + · 여백 · 상태 줄(약 170px) + 아래 메뉴 (한 줄이면 한 칸 36px씩, 두 줄이면 그 반)
+  const dotRoom = (cols: number) => winH - 170 - Math.ceil(menuCount / cols) * 36;
+  const dotsHigh = (size: number, cols: number) => Math.ceil(dotCount / cols) * (size + Math.round(size * 0.3)) + Math.max(0, dotGroups - 1) * 15;
+  let dotSize = 26;
+  while (dotSize > 18 && dotsHigh(dotSize, 1) > dotRoom(1)) dotSize -= 2;
+  const dotsTwo = dotsHigh(dotSize, 1) > dotRoom(1);
+  if (dotsTwo) dotSize = dotsHigh(24, 2) <= dotRoom(2) ? 24 : 20;
 
-      {view && (
-        <aside className="side">
-          {view === "agents" ? (
-            <AgentsPanel
-              office={office}
-              agents={agents}
-              selected={selected}
-              onSelect={select}
-              onSleep={sleep}
-              onEnd={end}
-              onWake={wake}
-              onOpenShell={(s) => {
-                openShell(s.pane, s.cwd);
-                focusTerm();
-              }}
-              leaving={leaving}
-              ending={ending}
-              waking={waking}
-              errors={errors}
-              shellOn={activeTab?.kind === "term" ? activeTab.pane : null}
-              projects={projects}
-              onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
-              onNewIn={(folder, at) => {
-                const same = !!addMenu && addFolder === folder;
-                setAddFolder(folder);
-                setAddMenu(same ? null : at);
-              }}
-              onSleepMenu={toggleSleepMenu}
-            />
-          ) : view === "search" && root ? (
+  /** 옆 패널 에이전트 목록과 접은 도크의 동그라미가 같이 받는 것 */
+  const panelProps: React.ComponentProps<typeof AgentsPanel> = {
+    office: office,
+    agents: agents,
+    selected: selected,
+    onSelect: select,
+    onSleep: sleep,
+    onEnd: end,
+    onWake: wake,
+    onOpenShell: (s) => {
+      openShell(s.pane, s.cwd);
+      focusTerm();
+    },
+    leaving: leaving,
+    ending: ending,
+    waking: waking,
+    errors: errors,
+    shellOn: activeTab?.kind === "term" ? activeTab.pane : null,
+    projects: projects,
+    onRemoveProject: (r) => saveProjects(projects.filter((p) => p !== r)),
+    onNewIn: (folder, at) => {
+      const same = !!addMenu && addFolder === folder;
+      setAddFolder(folder);
+      setAddMenu(same ? null : at);
+    },
+    onSleepMenu: toggleSleepMenu,
+  };
+
+  return (
+    <div
+      className={`frame${view ? "" : " no-side"}`}
+      style={{ gridTemplateColumns: `${view ? (side.size ?? 300) + 12 : dotsTwo ? 92 : 72}px minmax(0, 1fr)` }}
+    >
+      {/* 왼쪽 도크 (2026-12-16 캔버스 「Skein 시안 모음」 › 새 모양 2-e 고침): 아이콘 줄과 목록이 둥근 카드 하나.
+          펼치면 로고 · 글자 로고 · 접기 / 에이전트 | 파일 | 찾기 탭 · + / 목록 / 아래 아이콘 한 줄,
+          접으면 60px에 로고(펴기) · + · 동그라미 · 아이콘 한 줄 (많아지면 80px에 두 줄) */}
+      {view ? (
+        <nav className="dock wide" aria-label="에이전트와 화면 고르기">
+          {dockTop}
+          <div className="dock-body">
+            {view === "agents" ? (
+              <AgentsPanel {...panelProps} bare />
+            ) : (
+              <>
+                {view === "search" && root ? (
             <SearchPanel
               root={root}
               roots={allRoots}
@@ -1083,8 +1135,17 @@ export default function App() {
               onTrash={(path, dir) => void trashIn(path, dir)}
             />
           ) : (
-            <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 아이콘 줄 맨 위의 + 로 프로젝트를 더해요</p>
+            <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 위 + 로 프로젝트를 더해요</p>
           )}
+              </>
+            )}
+          </div>
+          <div className="dock-bar">
+            <span className="grow" />
+            {gitBtn}
+            {ledgerBtn}
+            {settingsBtn}
+          </div>
           <Splitter
             dir="x"
             label="옆 패널 너비"
@@ -1094,10 +1155,26 @@ export default function App() {
             onDone={side.commit}
             onReset={side.reset}
           />
-        </aside>
+        </nav>
+      ) : (
+        <nav className={`dock narrow${dotsTwo ? " two" : ""}`} aria-label="에이전트와 화면 고르기">
+          {/* 로고 = 펴기 (2026-12-16 제안 1 「1번으로」, 누르면 펼친다. 마우스를 올리면 사이드바 아이콘이 덮던 것은 「호버하면 아이콘 나오는데 안 나오게」로 뺐다).
+              그래서 위쪽은 로고 · + 둘 (펼친 도크에서 + 가 탭 옆 위쪽이라 접어도 위쪽에) */}
+          <button type="button" className="dock-logo" title={`옆 패널 펴기${hint("side")}`} aria-label="옆 패널 펴기" onClick={() => setView("agents")}>
+            {logo}
+          </button>
+          {plusBtn}
+          <AgentDots {...panelProps} two={dotsTwo} size={dotSize} />
+          <div className="act-grid">
+            {gitBtn}
+            {ledgerBtn}
+            {settingsBtn}
+          </div>
+        </nav>
       )}
 
       <main className="main">
+        {(tabs.length > 0 || dropTab) && (
         <div className="tabs" role="tablist" aria-label="열린 탭">
           {tabs.map((t) => {
             const f = flags[t.key];
@@ -1149,22 +1226,8 @@ export default function App() {
           })}
           {/* 고른 탭이 없으면 새 탭은 맨 끝에 붙는다 */}
           {dropTab && !tabs.some((t) => t.key === active) && <DropGhost paths={dropTab} />}
-          <button
-            ref={addButton}
-            type="button"
-            className={`tab-add${addMenu && !addFolder ? " open" : ""}`}
-            title={`새 터미널 · 새 에이전트${hint("newTab")}`}
-            aria-label="새 터미널 또는 새 에이전트"
-            aria-haspopup="menu"
-            aria-expanded={!!addMenu && !addFolder}
-            onClick={(e) => {
-              setAddFolder(null);
-              setAddMenu(addMenu && !addFolder ? null : e.currentTarget.getBoundingClientRect());
-            }}
-          >
-            <Plus size={15} />
-          </button>
         </div>
+        )}
         {addMenu && (
           <AddMenu
             at={addMenu}
@@ -1175,11 +1238,15 @@ export default function App() {
               showSettingsSection("agents");
               openSettings();
             }}
+            onProject={() => {
+              setAddMenu(null);
+              setAdding({ step: "choose", then: view === "files" ? setRoot : undefined });
+            }}
             onClose={() => setAddMenu(null)}
           />
         )}
 
-        <div className="stage">
+        <div className={`stage${activeTab?.kind === "agent" || activeTab?.kind === "term" || !activeTab ? " flat" : ""}`}>
           {editorWanted && (
             <div className={`ed-wrap${activeFile ? "" : " off"}`}>
               <Suspense fallback={<div className="stage-empty">편집기 여는 중…</div>}>
@@ -1210,10 +1277,6 @@ export default function App() {
               title={activeTab.title}
               tabPane={activeTab.id.includes("/") ? null : activeTab.id}
               dark={theme === "dark"}
-              onSleep={sleep}
-              onGit={gitOf}
-              onFiles={filesOf}
-              leaving={leaving}
               error={pane ? errors[pane] : undefined}
               focusKey={termFocus}
               onOpenFile={openFile}
@@ -1294,7 +1357,7 @@ export default function App() {
             <div className="stage-empty idle-hint">
               <b>{agents.length ? "왼쪽에서 에이전트를 골라요" : "에이전트가 없어요"}</b>
               <span>
-                새 에이전트 · 터미널은 탭 줄의 + {hint("newTab").trim()}
+                새 에이전트 · 터미널은 왼쪽 위 + {hint("newTab").trim()}
                 {waiting.length + reports.length > 0 && ` · 나를 기다리는 에이전트로 ${hint("nextNeed").trim()}`}
               </span>
             </div>
@@ -1304,6 +1367,8 @@ export default function App() {
       </main>
 
       <footer className="statusbar">
+        <span className="sb-editor" ref={setStatusSlot} />
+        <span className="grow" />
         {/* 나를 기다리는 것(허락·보고)은 아이콘 줄의 에이전트 배지 한 곳에만. 여기는 맥 사정만 */}
         <span
           className={`sb-item${heavy ? " heavy" : ""}`}
@@ -1315,14 +1380,14 @@ export default function App() {
         >
           <Chip size={12} /> {mb(office.payroll_mb)}
         </span>
-        {office.sleepers.length > 0 && (
+        {(office.sleepers.length > 0 || agents.some((a) => a.lead.can_sleep && a.lead.status === "idle" && a.lead.pane)) && (
           <button
             type="button"
             className="sb-item sleep-open"
-            title={`퇴근한 에이전트 ${office.sleepers.length}명 · 눌러서 깨우기`}
+            title={office.sleepers.length ? `퇴근한 에이전트 ${office.sleepers.length}명 · 눌러서 깨우기 · 모두 퇴근` : "쉬는 에이전트 모두 퇴근"}
             onClick={(e) => toggleSleepMenu(e.currentTarget.getBoundingClientRect())}
           >
-            <Leave size={12} /> {office.sleepers.length}
+            <Leave size={12} /> {office.sleepers.length || ""}
           </button>
         )}
         {project && (
@@ -1333,8 +1398,6 @@ export default function App() {
           </button>
         )}
         <AccountButton say={say} />
-        <span className="grow" />
-        <span className="sb-editor" ref={setStatusSlot} />
       </footer>
 
       <Tips />
@@ -1383,10 +1446,20 @@ export default function App() {
   );
 }
 
-function ActButton(props: { on?: boolean; label: string; onClick: (e: React.MouseEvent) => void; children: React.ReactNode }) {
+function ActButton(props: {
+  on?: boolean;
+  label: string;
+  onClick: (e: React.MouseEvent) => void;
+  children: React.ReactNode;
+  btnRef?: React.Ref<HTMLButtonElement>;
+  /** + 메뉴를 여는 단추 (메뉴 바깥 누르기로 치지 않는다) */
+  addMenu?: boolean;
+}) {
   return (
     <button
       type="button"
+      ref={props.btnRef}
+      data-add-menu={props.addMenu ? "" : undefined}
       className={`act${props.on ? " on" : ""}`}
       onClick={props.onClick}
       title={props.label}
@@ -1405,6 +1478,8 @@ function AddMenu(props: {
   onPick: (agent: string | null) => void;
   /** 설정 → 에이전트 열기 */
   onMore: () => void;
+  /** 프로젝트 추가 창 (도크의 + 에서 열 때) */
+  onProject?: () => void;
   onClose: () => void;
 }) {
   const s = useSettings();
@@ -1467,6 +1542,11 @@ function AddMenu(props: {
         </button>
       ))}
       <hr />
+      {props.onProject && (
+        <button type="button" role="menuitem" onClick={props.onProject} title="이 맥의 폴더나 GitHub 저장소를 프로젝트로 더해요">
+          <Plus size={14} /> 프로젝트 추가…
+        </button>
+      )}
       <button type="button" role="menuitem" className="menu-more" onClick={props.onMore}>
         에이전트 고르기·더하기…
       </button>

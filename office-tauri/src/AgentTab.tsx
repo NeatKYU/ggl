@@ -1,15 +1,13 @@
-// 에이전트 탭: 머리 한 줄(상태 점·이름·프로젝트, 파일·깃 그래프·퇴근 단추) 아래에 키퍼 자리에 붙은 대화창.
-// 상태는 제목 왼쪽에 옆 목록과 같은 점으로 (일하는 중·안 읽음이면 맥박, 글은 말풍선). 2026-12-10 「쉬는중 일하는중
-// 제목 왼쪽에 놔줘, pulse 애니메이션 사이드처럼, 배지로 말고」 전에는 제목 오른쪽에 「쉬는 중」 같은 글자 배지였다.
+// 에이전트 탭: 키퍼 자리에 붙은 대화창 (실험실 채팅 보기를 켜면 Claude는 말풍선).
+// 머리 줄(동그라미 · 이름 · 프로젝트 · 메모리, 파일 · 깃 그래프 · 퇴근 단추)은 2026-12-16 「이부분도 필요없을듯」으로 뺐다:
+// 누구인지는 왼쪽 목록의 고른 줄, 깃 그래프는 도크 아래 깃 단추(에이전트 탭이면 그 저장소), 퇴근은 줄의 … 메뉴 · 상태 줄의 퇴근 창.
+// 에이전트가 끝난 자리(터미널로 돌아옴)는 무슨 화면인지 알려야 해서 그 안내 머리만 남긴다.
 // 예전에는 머리 아래에 상태 그래프(나 ─ 에이전트 ─ 팀원·코드·터미널·웹·도구)가 있었는데, 에이전트 속사정이라
 // 보지 않아서 2026-12-10에 뺐다 (hide처럼 사람에게는 나를 기다리는 것만).
-// 설정 › 실험실 › 채팅 보기를 켜면 Claude 에이전트는 대화창 대신 말풍선 (`ChatView.tsx`).
 import { lazy, Suspense, useEffect } from "react";
-import { IconButton, kindLabel, mb, StatusIcon } from "./agents";
 import { pushDraft } from "./chatDraft";
-import { Bot, Files, GitGraph, Leave } from "./icons";
+import { Bot } from "./icons";
 import { setSettings, useSettings } from "./settings";
-import { hint } from "./shortcuts";
 import type { Agent, FileRef } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
@@ -25,10 +23,7 @@ type Props = {
   /** 탭이 붙은 키퍼 자리. 에이전트가 끝나 목록에서 빠져도 그 자리의 셸을 계속 보여 준다. */
   tabPane: string | null;
   dark: boolean;
-  onSleep: (panes: string[]) => void;
-  onGit: (cwd: string) => void;
-  onFiles: (cwd: string) => void;
-  leaving: string[];
+  /** 이 자리에서 난 오류 (끄기 · 퇴근에 실패) */
   error?: string;
   /** 바뀌면 대화창에 포커스 (옆 패널·탭 줄에서 이 탭을 연 것, App.tsx의 `focusTerm`) */
   focusKey: number;
@@ -54,35 +49,7 @@ export default function AgentTab(props: Props) {
   return (
     <div className="ag">
       {lead ? (
-        <header className="ag-head">
-          <span className="ag-title">
-            <span className="ag-name">
-              <StatusIcon status={lead.status} />
-              <b>{lead.title}</b>
-            </span>
-            <span>
-              {lead.project} · {kindLabel(lead.kind)}
-              {lead.mem_mb != null && ` · ${mb(lead.mem_mb)}`}
-            </span>
-          </span>
-          <span className="grow" />
-          {props.error && <span className="err">{props.error}</span>}
-          <IconButton label="이 저장소의 파일 목록" onClick={() => props.onFiles(lead.cwd)}>
-            <Files size={16} />
-          </IconButton>
-          <IconButton label={`이 저장소의 깃 그래프${hint("git")}`} onClick={() => props.onGit(lead.cwd)}>
-            <GitGraph size={16} />
-          </IconButton>
-          {lead.can_sleep && pane && (
-            <IconButton
-              label={props.leaving.includes(pane) ? "퇴근시키는 중…" : "퇴근시키기 (Ctrl+C로 닫고, 나중에 같은 대화로 깨워요)"}
-              onClick={() => props.onSleep([pane])}
-              disabled={props.leaving.length > 0}
-            >
-              <Leave size={16} />
-            </IconButton>
-          )}
-        </header>
+        props.error && <p className="ag-err err">{props.error}</p>
       ) : (
         <header className="ag-head">
           <span className="ag-title">

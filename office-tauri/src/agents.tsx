@@ -7,8 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onFrame, reducedMotion } from "./ticker";
 import { agentName } from "./agentKinds";
 import { KindMark } from "./agentNode";
-import { FolderIcon } from "./fileIcons";
-import { teamColor, teamNames, useTeams } from "./teams";
+import { teamNames, useTeams } from "./teams";
 import { setSettings, useSettings } from "./settings";
 import {
   Alarm,
@@ -304,6 +303,8 @@ type PanelProps = {
   onNewIn: (folder: string, at: DOMRect) => void;
   /** 퇴근 창 (모두 퇴근 · 퇴근 명부에서 깨우기)을 그 단추 자리에 열거나 닫는다. 상태 줄의 「퇴근 N」과 같은 창 */
   onSleepMenu: (at: DOMRect) => void;
+  /** 머리(에이전트 N · 퇴근) 없이: 도크 머리(로고 · 에이전트 | 파일 | 찾기 탭 · 접기)는 App이 그린다 (2026-12-16) */
+  bare?: boolean;
 };
 
 /** 목록의 프로젝트 이름 (office.rs의 project_name과 같게): 폴더 이름, 홈이면 홈 (~). 브랜치 작업 폴더는 원래 저장소 */
@@ -319,8 +320,65 @@ export function revealIn(box: HTMLElement, el: HTMLElement) {
   box.scrollTop += r.top - b.top - (b.height - r.height) / 2;
 }
 
+
+/**
+ * 목록의 묶음 (옆 패널 목록과 접은 도크의 동그라미가 같이 쓴다): 프로젝트 이름 → 에이전트, 그 폴더, 더한 프로젝트, 터미널.
+ * 순서는 내가 끌어서 정한 순서(`order`)대로.
+ */
+export function groupAgents(office: Office, agents: Agent[], projects: string[], order: Order) {
+  const groups = new Map<string, Agent[]>();
+  /** 묶음 → 그 프로젝트 폴더 (+ 로 새 에이전트를 띄울 곳). 더한 프로젝트면 그 폴더, 아니면 첫 에이전트의 폴더 */
+  const folderOf = new Map<string, string>();
+  for (const a of agents) {
+    const g = groups.get(a.lead.project) ?? [];
+    g.push(a);
+    groups.set(a.lead.project, g);
+    if (!folderOf.has(a.lead.project)) folderOf.set(a.lead.project, projectRoot(a.lead.cwd));
+  }
+  // 더한 프로젝트는 에이전트가 없어도 폴더로 보인다 (거기서 + 로 새 에이전트를 띄운다)
+  /** 에이전트 없이 더한 프로젝트만 있는 묶음 → 그 폴더 (목록에서 뺄 수 있다) */
+  const added = new Map<string, string>();
+  for (const root of projects) {
+    const name = projectName(root);
+    folderOf.set(name, root);
+    if (groups.has(name)) continue;
+    groups.set(name, []);
+    added.set(name, root);
+  }
+  // 터미널은 그 셸이 있는 폴더의 프로젝트 맨 아래에 (2026-12-15 「에이전트에 터미널, 퇴근한 봇들도 있는데 보기가 불편」 → 1안:
+  // 전에는 목록 맨 아래 「터미널」 묶음에 모두 모여 이름이 폴더라 같은 이름이 겹쳤다). 셸은 `cd`를 따라가니 그 폴더를 품은 가장 깊은
+  // 프로젝트 폴더로, 없으면 그 폴더 이름의 묶음 (거기서 에이전트를 띄웠을 때와 같은 이름). 홈 (~) 묶음은 홈 폴더 그 자리만
+  const shellsOf = new Map<string, Shell[]>();
+  const shellGroup = new Map<string, string>();
+  const homes = [...folderOf].filter(([n]) => n !== "홈 (~)").sort((a, b) => b[1].length - a[1].length);
+  for (const sh of office.shells) {
+    const hit = homes.find(([, f]) => sh.cwd === f || sh.cwd.startsWith(f.replace(/\/$/, "") + "/"));
+    const name = hit?.[0] ?? projectName(projectRoot(sh.cwd));
+    if (!groups.has(name)) groups.set(name, []);
+    if (!folderOf.has(name)) folderOf.set(name, projectRoot(sh.cwd));
+    shellsOf.set(name, [...(shellsOf.get(name) ?? []), sh]);
+    shellGroup.set(sh.pane, name);
+  }
+  const groupNames = arrange([...groups.keys()], (n) => n, order.groups);
+  for (const [name, list] of groups) groups.set(name, arrange(list, (a) => orderKey(a.lead), order.agents));
+  return { groups, folderOf, added, shellsOf, shellGroup, groupNames };
+}
+
+/** 끌어서 정한 순서 (설정의 「처음 순서로」를 누르면 다시 읽는다) */
+export function useOrder() {
+  const [order, setOrder] = useState<Order>(loadOrder);
+  useEffect(() => {
+    const reload = () => setOrder(loadOrder());
+    orderSubs.add(reload);
+    return () => void orderSubs.delete(reload);
+  }, []);
+  return [order, setOrder] as const;
+}
+
 /** 접어 둔 묶음. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
 const folded = { closed: new Set<string>() };
+/** 접힌 묶음 머리의 상태 점 (급한 것부터 넷까지) */
+const RANK: Record<string, number> = { blocked: 0, done: 1, working: 2, quiet: 3, idle: 4, unknown: 5 };
 
 export function AgentsPanel(props: PanelProps) {
   const { office, agents, leaving } = props;
@@ -332,12 +390,7 @@ export function AgentsPanel(props: PanelProps) {
   /** 메뉴가 열린 프로젝트 줄 (… 단추나 오른쪽 클릭) */
   const [groupMenu, setGroupMenu] = useState<{ name: string; at: DOMRect } | null>(null);
 
-  const [order, setOrder] = useState<Order>(loadOrder);
-  useEffect(() => {
-    const reload = () => setOrder(loadOrder());
-    orderSubs.add(reload);
-    return () => void orderSubs.delete(reload);
-  }, []);
+  const [order, setOrder] = useOrder();
   const [dragging, setDragging] = useState<Dragging | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
   /** 방금 끌기를 끝냈다: 이어서 오는 click은 열기로 치지 않는다 */
@@ -359,47 +412,13 @@ export function AgentsPanel(props: PanelProps) {
     reveal.current = false;
   });
 
-  const groups = new Map<string, Agent[]>();
-  /** 묶음 → 그 프로젝트 폴더 (+ 로 새 에이전트를 띄울 곳). 더한 프로젝트면 그 폴더, 아니면 첫 에이전트의 폴더 */
-  const folderOf = new Map<string, string>();
-  for (const a of agents) {
-    const g = groups.get(a.lead.project) ?? [];
-    g.push(a);
-    groups.set(a.lead.project, g);
-    if (!folderOf.has(a.lead.project)) folderOf.set(a.lead.project, projectRoot(a.lead.cwd));
-  }
-  // 더한 프로젝트는 에이전트가 없어도 폴더로 보인다 (거기서 + 로 새 에이전트를 띄운다)
-  /** 에이전트 없이 더한 프로젝트만 있는 묶음 → 그 폴더 (목록에서 뺄 수 있다) */
-  const added = new Map<string, string>();
-  for (const root of props.projects) {
-    const name = projectName(root);
-    folderOf.set(name, root);
-    if (groups.has(name)) continue;
-    groups.set(name, []);
-    added.set(name, root);
-  }
-  // 터미널은 그 셸이 있는 폴더의 프로젝트 맨 아래에 (2026-12-15 「에이전트에 터미널, 퇴근한 봇들도 있는데 보기가 불편」 → 1안:
-  // 전에는 목록 맨 아래 「터미널」 묶음에 모두 모여 이름이 폴더라 같은 이름이 겹쳤다). 셸은 `cd`를 따라가니 그 폴더를 품은 가장 깊은
-  // 프로젝트 폴더로, 없으면 그 폴더 이름의 묶음 (거기서 에이전트를 띄웠을 때와 같은 이름). 홈 (~) 묶음은 홈 폴더 그 자리만
-  const shellsOf = new Map<string, Shell[]>();
-  const shellGroup = new Map<string, string>();
-  const homes = [...folderOf].filter(([n]) => n !== "홈 (~)").sort((a, b) => b[1].length - a[1].length);
-  for (const sh of office.shells) {
-    const hit = homes.find(([, f]) => sh.cwd === f || sh.cwd.startsWith(f.replace(/\/$/, "") + "/"));
-    const name = hit?.[0] ?? projectName(projectRoot(sh.cwd));
-    if (!groups.has(name)) groups.set(name, []);
-    if (!folderOf.has(name)) folderOf.set(name, projectRoot(sh.cwd));
-    shellsOf.set(name, [...(shellsOf.get(name) ?? []), sh]);
-    shellGroup.set(sh.pane, name);
-  }
+  const { groups, folderOf, added, shellsOf, shellGroup, groupNames } = groupAgents(office, agents, props.projects, order);
   // 터미널 탭을 고르면 그 터미널이 든 묶음을 펼친다
   useEffect(() => {
     const name = props.shellOn && shellGroup.get(props.shellOn);
     if (name) setClosed((c) => (c.has(name) ? new Set([...c].filter((n) => n !== name)) : c));
   }, [props.shellOn]);
-  const groupNames = arrange([...groups.keys()], (n) => n, order.groups);
-  for (const [name, list] of groups) groups.set(name, arrange(list, (a) => orderKey(a.lead), order.agents));
-  // 프로젝트 = 사무실의 팀: 폴더 아이콘은 팀 색, 팀 이름은 말풍선에
+  // 프로젝트 = 팀 (일 장부도 쓴다): 팀 이름은 묶음 머리의 말풍선에
   const teams = useTeams(groupNames);
   const teamOf = teamNames(groupNames, teams);
 
@@ -475,6 +494,7 @@ export function AgentsPanel(props: PanelProps) {
 
   return (
     <section className="pane agents" aria-label="에이전트">
+      {!props.bare && (
       <header className="pane-head">
         <span className="pane-title">에이전트</span>
         <span className="count">{agents.length}</span>
@@ -495,6 +515,8 @@ export function AgentsPanel(props: PanelProps) {
           <Leave size={15} />
         </IconButton>
       </header>
+      )}
+      {/* 찾기 칸 · 「전체 · 나 필요 · 일하는 중」 거르기는 2026-12-16에 넣었다가 뺐다 (「필요없을 듯, 더 많이 쓰게 되면 고려」 · 「에이전트 찾기도 없애줘」) */}
 
       <div
         className="pane-body"
@@ -531,8 +553,20 @@ export function AgentsPanel(props: PanelProps) {
                   title={`${teamOf.get(name)} · ${folderOf.get(name) ?? name} · 끌어서 순서 바꾸기`}
                 >
                   {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  <FolderIcon open={open} size={15} color={teamColor(teams[name])} />
                   <span className="group-name">{name}</span>
+                  {!open && list.length > 0 && (
+                    <span className="group-sum" aria-hidden="true">
+                      {[...list]
+                        .sort((x, y) => RANK[x.lead.status] - RANK[y.lead.status])
+                        .slice(0, 4)
+                        .map((a) => (
+                          <i key={a.lead.id} className={`gs-${a.lead.status}`} />
+                        ))}
+                    </span>
+                  )}
+                  {!open && list.some((a) => a.lead.status === "blocked") && (
+                    <i className="group-ask">{list.filter((a) => a.lead.status === "blocked").length}</i>
+                  )}
                   {(list.length > 0 || shells.length === 0) && <span className="count">{list.length}</span>}
                 </button>
                 <span className="group-acts">
@@ -640,6 +674,105 @@ export function AgentsPanel(props: PanelProps) {
   );
 }
 
+
+/**
+ * 옆 패널을 접으면 도크 가운데에 서는 작은 동그라미 (2026-12-16 시안 2-e 고침). 처음엔 한 줄, 창 높이에 다 안 들어가면
+ * 26px부터 18px까지 줄이고 그래도 넘치면 두 줄 (「처음부터 두 줄로 나오지 말고」, 크기 · 줄 수는 App이 정한다).
+ * 목록과 같은 순서 · 같은 묶음이고, 묶음 사이는 가는 선. 링 색 = 상태, 허락 기다림 · 안 읽음은 모서리의 작은 점.
+ * 이름 옆 상태 · 시간 글자는 없다 (「쉼 4분째 이런 거 필요없고」): 이름과 프로젝트는 올리면 말풍선으로.
+ * 누르면 그 에이전트 탭, 두 번 누르면 고정 탭, 오른쪽 클릭은 목록 줄의 … 메뉴와 같다.
+ */
+export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) {
+  const { office, agents, selected } = props;
+  const [order] = useOrder();
+  const [menu, setMenu] = useState<{ desk: Desk; at: DOMRect } | null>(null);
+  const { groups, shellsOf, groupNames } = groupAgents(office, agents, props.projects, order);
+  const shown = groupNames.filter((n) => groups.get(n)!.length > 0 || (shellsOf.get(n)?.length ?? 0) > 0);
+  const lead = selected?.split("/")[0] ?? null;
+  // 고른 동그라미가 가려져 있으면 보이게 한 번 굴린다
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>(".ad-dot.on");
+    if (el) revealIn(box.current!, el);
+  }, [selected, props.shellOn]);
+  return (
+    <div
+      className="ad-dots"
+      ref={box}
+      role="list"
+      aria-label="에이전트"
+      onScroll={() => setMenu(null)}
+      style={{ "--ds": `${props.size ?? 26}px` } as React.CSSProperties}
+    >
+      {shown.length === 0 && (
+        <span className="ad-empty" title="에이전트가 없어요">
+          0
+        </span>
+      )}
+      {shown.map((name, i) => (
+        <div key={name} className="ad-group" role="group" aria-label={name}>
+          {i > 0 && <span className="ad-sep" aria-hidden="true" />}
+          <div className={`ad-grid${props.two ? " two" : ""}`}>
+            {groups.get(name)!.map((a) => (
+              <Dot
+                key={a.lead.id}
+                size={props.size ?? 26}
+                agent={a}
+                group={name}
+                on={lead === a.lead.id}
+                onSelect={props.onSelect}
+                onMenu={(at) => a.lead.pane && setMenu({ desk: a.lead, at })}
+              />
+            ))}
+            {(shellsOf.get(name) ?? []).map((sh) => {
+              const what = sh.program ? `${sh.program} 도는 중` : sh.left_by ? `${kindLabel(sh.left_by)}가 끝나고 남은 터미널` : "터미널";
+              return (
+                <button
+                  key={sh.pane}
+                  type="button"
+                  role="listitem"
+                  className={`ad-dot ad-shell${sh.program ? " ad-run" : ""}${props.shellOn === sh.pane ? " on" : ""}`}
+                  title={`${what} · ${name}`}
+                  aria-label={`${what} · ${name}`}
+                  onClick={() => props.onOpenShell(sh)}
+                >
+                  <Terminal size={12} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {menu && <RowMenu {...props} desk={menu.desk} at={menu.at} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+/** 접은 도크의 동그라미 하나. 허락 · 안 읽음은 바깥 모서리의 작은 점 (2026-12-16 「완료 닷이 너무 커서 아이콘을 가려」) */
+function Dot(props: { agent: Agent; size: number; group: string; on: boolean; onSelect: (id: string, pin: boolean) => void; onMenu: (at: DOMRect) => void }) {
+  const d = props.agent.lead;
+  const team = props.agent.helpers.length ? ` · 팀원 ${props.agent.helpers.length}` : "";
+  return (
+    <button
+      type="button"
+      role="listitem"
+      className={`ad-dot ${d.status}${props.on ? " on" : ""}`}
+      data-chat-id={d.id}
+      title={`${d.title} · ${props.group}${team}`}
+      aria-label={`${d.title} · ${props.group} · ${STATUS_TEXT[d.status]}${team}`}
+      onClick={() => props.onSelect(d.id, false)}
+      onDoubleClick={() => props.onSelect(d.id, true)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        props.onMenu(new DOMRect(e.clientX, e.clientY, 0, 0));
+      }}
+    >
+      <KindMark kind={d.kind} size={Math.round(props.size / 2)} />
+      {(d.status === "blocked" || d.status === "done") && <i className={`ad-bd ${d.status}`} />}
+    </button>
+  );
+}
+
 /** 셸 자리 이름: 폴더 이름 (홈이면 ~) */
 export const shellName = (cwd: string) => (/^\/Users\/[^/]+\/?$/.test(cwd) ? "~" : (cwd.split("/").filter(Boolean).pop() ?? "/"));
 
@@ -741,6 +874,7 @@ function AgentRows(props: RowsProps) {
           onClick={() => open(lead.id, false)}
           onDoubleClick={() => open(lead.id, true)}
           onPointerDown={onGrab}
+          data-chat-id={lead.id}
           title={`${lead.title} · ${kindLabel(lead.kind)} · ${STATUS_TEXT[lead.status]}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
         >
           <StatusIcon status={lead.status} />

@@ -174,16 +174,79 @@ svg { flex: 0 0 auto; }
 ::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, 0.28); border: 3px solid transparent; border-radius: 999px; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: rgba(127, 127, 127, 0.45); }
 
-/* ── 뼈대: 아이콘 줄 | 옆 패널 | 가운데, 아래 상태 줄 ── */
+/* ── 뼈대: 왼쪽 도크 | 가운데, 아래 상태 줄 ── */
 .frame { display: grid; grid-template-columns: 56px 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 30px; height: 100vh; }
-.frame.no-side { grid-template-columns: 56px minmax(0, 1fr); }
-/* 탭이 없을 때 가운데 빈 안내 (사무실 대신) */
+/* 왼쪽 도크 (2026-12-16 캔버스 「Skein 시안 모음」 › 새 모양 2-e 고침): 아이콘 줄과 목록이 둥근 카드 하나.
+   열은 App이 정한다 (펼친 도크 = 옆 패널 너비, 접은 도크 = 동그라미 한 줄 60px · 두 줄 80px). 상태 줄은 창 아래 끝까지 */
+.dock { grid-row: 1; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 6px 0 0 12px; border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); }
+.dock-body { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.dock .pane { background: transparent; box-shadow: none; border-radius: 0; }
+.dock .pane-head { min-height: 56px; padding: 10px 8px 6px 14px; }
+/* 로고는 펼친 · 접은 도크에서 같은 크기 · 같은 자리 (위 14px · 왼쪽 26px): 접고 펼 때 움직이지 않게 (2026-12-16 「접을 때 아이콘이 살짝 위로 올라가는데」).
+   펼친 도크에 옛 옆 패널의 위 여백 8px가 남아 있고 로고가 30px라 접으면 위로 튀었다 */
+.dock-top .logo { width: 32px; height: 32px; margin: 0 2px 0 0; }
+.dock-top { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 12px; flex: none; }
+.dock-brand { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-left: 2px; user-select: none; }
+.dock-word { display: block; width: auto; height: 22px; -webkit-user-drag: none; }
+/* 미끄러지는 고르기 칸 (slide.tsx, 2026-12-16 「토스 슬라이드마냥」): 고른 칸 밑의 바탕 한 장이 미끄러진다. 고름 = 바탕 + 굵게, 마우스 올림 = 글자만 */
+.slide { position: relative; display: flex; gap: 0; padding: 3px; border-radius: 10px; background: var(--bg); }
+.slide button { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; transition: color 0.15s; }
+.slide button:hover { color: var(--text); }
+.slide button.on { color: var(--text); font-weight: 650; }
+.sl-thumb { position: absolute; top: 3px; bottom: 3px; left: 0; border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root[data-theme="dark"] .sl-thumb { background: var(--line-2); }
+:root.still .sl-thumb, :root.still .slide button { transition: none; }
+.slide button svg { flex: none; }
+.sl-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 도크 머리 탭은 칸을 넘지 않는다 (2026-12-16 스크린샷: 옆 패널이 좁으면 「찾기」가 접기 단추에 붙고 바탕이 첫 칸 뒤에만 깔렸다).
+   탭은 둘째 줄 전체 폭을 똑같이 나누고, 아이콘 · 글자를 늘 보인다. 아주 좁을 때(250px 아래)만 글자를 뺀다 */
+.dock { container: dock / inline-size; }
+.dock-tabrow { display: flex; align-items: center; gap: 0; }
+.dock-tabrow .dock-tabs { flex: 1; min-width: 0; }
+/* 탭 칸 옆의 + : 아이콘만 (바탕 · 테두리 없이, 칸에 바로 붙여), 마우스를 올리면 아이콘만 진하게
+   (2026-12-16 「맨 처음에 + 아이콘만, border 필요없음, 왼편 컴포넌트랑 간격 필요 없을 듯」) */
+.dock-tabrow .act { flex: none; width: 32px; height: 32px; border-radius: 10px; background: transparent; box-shadow: none; color: var(--muted); }
+.dock-tabrow .act:hover, .dock-tabrow .act.on { background: transparent; box-shadow: none; color: var(--text); }
+.dock-tabs button { flex: 1 1 auto; gap: 5px; padding: 0 6px; font-size: 12.5px; }
+@container dock (max-width: 249px) { .dock-tabs .sl-txt { display: none; } }
+.dock-ask { position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--st-ask); }
+.dock-bar { display: flex; align-items: center; gap: 4px; flex: none; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
+.dock .act { width: 34px; height: 34px; border-radius: 10px; }
+/* 도크 아이콘: 마우스 올림 = 글자색만, 고름 = 브랜드 색 바탕 + 아이콘 (둘이 갈리게) */
+.dock .act:hover { background: transparent; box-shadow: none; color: var(--text); }
+.dock .act.on { background: var(--brand-soft); box-shadow: none; color: var(--brand-ink); }
+.act-dot { position: absolute; right: 5px; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--st-ask); box-shadow: 0 0 0 2px var(--surface); }
+.dock.wide .split.side-split { top: 12px; bottom: 12px; right: -10px; }
+.dock.narrow { align-items: center; gap: 8px; width: 60px; padding: 8px 0 10px; }
+.dock.narrow.two { width: 80px; }
+/* 접은 도크 메뉴: 동그라미가 한 줄이면 메뉴도 한 줄, 두 줄이면 두 줄 */
+.act-grid { display: grid; grid-template-columns: 34px; gap: 2px 4px; flex: none; }
+.dock.narrow.two .act-grid { grid-template-columns: repeat(2, 34px); }
+.dock.narrow .logo { width: 32px; height: 32px; margin: 0; }
+/* 접은 도크의 로고 = 펴기 (누르면 펼친다) */
+.dock-logo { position: relative; flex: none; align-self: flex-start; width: 32px; height: 32px; margin: 0 0 2px 14px; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: pointer; }
+.group-sum { display: inline-flex; gap: 3px; margin-left: auto; }
+.group-sum i { width: 7px; height: 7px; border-radius: 50%; }
+.group-sum .gs-working { background: var(--st-work); }
+.group-sum .gs-blocked { background: var(--st-ask); }
+.group-sum .gs-done { background: var(--st-done); }
+.group-sum .gs-idle, .group-sum .gs-quiet, .group-sum .gs-unknown { box-shadow: inset 0 0 0 1.4px var(--st-idle); }
+.group-ask { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--st-ask); color: #fff; font-style: normal; font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; }
 .stage-empty.idle-hint { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .idle-hint b { color: var(--text-2); font-size: 15px; font-weight: 600; }
 .idle-hint span { color: var(--muted); font-size: 12.5px; }
 
-.actbar { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0 8px; }
-/* 왼쪽 위 로고 = 앱 아이콘과 같은 그림. 밝은 테마는 src/assets/logo.svg, 어두운 테마는 logo-dark.svg */
+/* 에이전트 · 터미널 · 빈 안내는 카드 없이 바탕 위에 (시안). 대화창 칸만 테두리 */
+.stage.flat { background: transparent; box-shadow: none; border-radius: 0; }
+/* 바닥 · 위 끝을 도크 카드와 맞춘다 (2026-12-16 「바닥부분의 높낮이가 안맞는데 맞춰줘」): 도크와 .main 이 같은 위 여백을 띄우므로
+   여기서는 더 띄우지 않는다 (전에는 아래 12라 대화창이 도크보다 8px 위에서 끝났다) */
+.stage.flat .ag { padding: 0; }
+.stage.flat .term-tab { inset: 0; }
+.ag-err { margin: 0; padding: 0 4px; }
+.stage.flat .ag-head { gap: 12px; padding: 0 2px 2px; }
+.stage.flat .ag-title b { font-size: 16px; }
+
+/* 도크 로고 = 앱 아이콘과 같은 그림. 밝은 테마는 src/assets/logo.svg, 어두운 테마는 logo-dark.svg */
 .logo { display: block; width: 34px; height: 34px; margin-bottom: 10px; user-select: none; -webkit-user-drag: none; }
 .act {
   position: relative; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px;
@@ -192,15 +255,36 @@ svg { flex: 0 0 auto; }
 /* 마우스 올림은 탭 줄과 같게: --hover는 카드(흰 바탕)용이라 아이콘 줄 바탕(--bg)과 밝은 테마에서 거의 같았다 (2026-12-10 「배경색이랑 똑같아서 구분이 안 된다」) */
 .act:hover { background: var(--tab-hover); box-shadow: inset 0 0 0 1px var(--tab-edge-hover); color: var(--text); }
 .act.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
-.badge {
-  position: absolute; right: 3px; top: 3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
-  font-style: normal; font-size: 10px; font-weight: 800; line-height: 16px; color: #fff; box-shadow: 0 0 0 2px var(--bg);
-}
-.badge.ask { background: var(--st-ask); }
-.badge.report { background: var(--st-done); }
 
-.side { display: flex; min-height: 0; padding: 8px 0 0; }
-.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 8px 0 8px; }
+/* 접은 도크: 목록과 같은 순서 · 같은 묶음, 묶음 사이는 가는 선. 링 색 = 상태 (herdr 색), 허락 · 안 읽음은 모서리 작은 점. 굴러도 막대는 숨긴다 */
+.ad-dots {
+  flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 7px;
+  padding: 9px 0 9px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none;
+}
+.ad-dots::-webkit-scrollbar { display: none; }
+.ad-group { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.ad-sep { width: 40px; height: 1px; background: var(--line); }
+.ad-grid { display: grid; grid-template-columns: var(--ds, 26px); gap: calc(var(--ds, 26px) * 0.3); }
+.ad-grid.two { grid-template-columns: repeat(2, var(--ds, 26px)); }
+.ad-dot {
+  --ring: var(--st-idle); --rw: 1.5px;
+  position: relative; display: grid; place-items: center; width: var(--ds, 26px); height: var(--ds, 26px); padding: 0; border: 0; border-radius: 50%;
+  background: var(--surface); box-shadow: 0 0 0 var(--rw) var(--ring); cursor: pointer;
+}
+.ad-dot.working { --ring: var(--st-work); --rw: 2px; }
+.ad-dot.blocked { --ring: var(--st-ask); --rw: 2px; }
+.ad-dot.done { --ring: var(--st-done); --rw: 2px; }
+.ad-dot.idle svg, .ad-dot.quiet svg, .ad-dot.unknown svg { opacity: 0.55; }
+.ad-dot:hover { background: var(--hover); }
+.ad-dot.on { box-shadow: 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--surface), 0 0 0 6px var(--brand); }
+/* 허락 · 안 읽음 점: 7px, 동그라미 바깥 모서리 (아이콘을 가리지 않게, 2026-12-16 「완료 닷이 너무 커서 아이콘을 가려」) */
+.ad-bd { position: absolute; right: -3px; top: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--st-ask); box-shadow: 0 0 0 2px var(--surface); }
+.ad-bd.done { background: var(--st-done); }
+.ad-shell { --ring: var(--line-2); --rw: 1px; border-radius: 8px; color: var(--muted); }
+.ad-shell.ad-run { color: var(--brand); }
+.ad-empty { color: var(--muted); font-size: 11px; }
+
+.main { grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 6px 12px 0 12px; }
 
 /* ── 칸 나누기 손잡이 (split.tsx): 칸 사이의 얇은 띠. 올리거나 끄는 동안 선이 보인다 ── */
 .split { position: relative; z-index: 6; flex: 0 0 auto; outline: none; touch-action: none; }
@@ -214,8 +298,7 @@ svg { flex: 0 0 auto; }
 :root.resizing, :root.resizing * { user-select: none !important; -webkit-user-select: none !important; }
 :root.resizing-x, :root.resizing-x * { cursor: col-resize !important; }
 :root.resizing-y, :root.resizing-y * { cursor: row-resize !important; }
-/* 옆 패널: 패널과 가운데 사이 (오른쪽 끝에 붙인다) */
-.side { position: relative; }
+/* 옆 패널(펼친 도크) 너비 손잡이: 도크 오른쪽 끝에 붙인다 */
 .split.side-split { position: absolute; top: 8px; bottom: 0; right: -8px; width: 8px; margin: 0; }
 .split.side-split::after { left: 2.5px; }
 
@@ -298,8 +381,9 @@ svg { flex: 0 0 auto; }
   display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: 10px;
   background: transparent; text-align: left; cursor: pointer;
 }
-.row:hover { background: var(--hover); }
-.row.on { background: var(--brand-soft); }
+.row:hover { background: var(--tab-hover); }
+.row.on { background: var(--brand-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 40%, transparent); }
+.row.on .row-title { font-weight: 600; }
 .row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .row.blocked .row-title, .row.done .row-title { font-weight: 600; }
@@ -449,7 +533,9 @@ svg { flex: 0 0 auto; }
 }
 
 /* ── 상태 줄 ── */
-.statusbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 10px 0 12px; color: var(--text-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+/* 왼쪽 끝 = 도크 카드 왼쪽 끝(12px), 오른쪽 끝 = 가운데 카드 오른쪽 끝 (2026-12-16 「여기 왼쪽에 좀 짤리는데」:
+   4px만 띄워서 맥 창의 둥근 아래 모서리에 「그림 PNG」 같은 왼쪽 글자가 잘렸다). 오른쪽은 끝 칸(.sb-item) 안 여백 5px만큼 덜 띄운다 */
+.statusbar { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 7px 0 12px; color: var(--text-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
 .sb-item { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px; background: transparent; font-variant-numeric: tabular-nums; }
 button.sb-item { cursor: pointer; }
 button.sb-item:hover { background: var(--hover); color: var(--text); }
@@ -849,7 +935,6 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 
 .brand { flex: 0 0 auto; display: block; }
 
-
 /* 바뀐 파일 줄 (깃 그래프) */
 .chg { list-style: none; margin: 0 -6px; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .chg-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
@@ -1008,13 +1093,7 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .crash pre { max-width: 100%; padding: 14px; border-radius: 12px; background: var(--surface); color: var(--danger); font: 12px/1.5 "SF Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; }
 .crash .btn { height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); cursor: pointer; }
 
-/* 탭 줄의 + 단추와 메뉴 */
-.tab-add {
-  flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; margin: 0 2px; padding: 0; border: 0; border-radius: 9px;
-  background: transparent; color: var(--text-2); cursor: pointer;
-}
-.tab-add svg { display: block; }
-.tab-add:hover, .tab-add.open { background: var(--tab-hover); box-shadow: inset 0 0 0 1px var(--tab-edge-hover); color: var(--text); }
+/* + 메뉴 (도크의 + 단추) */
 .add-menu { min-width: 240px; }
 .menu-note { display: block; padding: 6px 10px 4px; color: var(--muted); font-size: 11.5px; }
 /* + 로 연 터미널 탭 */
