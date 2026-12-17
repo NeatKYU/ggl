@@ -744,6 +744,8 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
       });
     }, 2500);
   }
+  // 빈 화면 시작 화면 (mockUsage.ts): usage=wait|fail|empty
+  if (cmd === "usage_get" || cmd === "usage_folders") return (await import("./mockUsage")).mockUsage(cmd) as Promise<T>;
   // 일 장부 (mockLedger.ts): ledger=setup|found면 처음 설정부터
   if (cmd.startsWith("ledger_")) {
     const { LEDGER, CANDIDATES, FOUND } = await import("./mockLedger");

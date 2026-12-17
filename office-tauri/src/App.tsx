@@ -19,6 +19,7 @@ import { AddProjectDialog } from "./github";
 import { getSettings, launchArgs, setSettings, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
 import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
+import { Start } from "./Start";
 import { dropFolder, onDrop, overTerminal } from "./drops";
 import { allowText, lastLine, listOrder, needQueue, type Need } from "./need";
 import { agentName, commandWord, menuAgents, useCatalog } from "./agentKinds";
@@ -1106,7 +1107,6 @@ export default function App() {
   /** 에이전트 메모리가 맥 메모리의 4분의 1을 넘으면 상태 줄에서 칠한다 (16GB 맥이면 4GB) */
   const heavy = office.ram_mb > 0 && office.payroll_mb * 4 >= office.ram_mb;
   const waiting = agents.filter((a) => a.lead.status === "blocked");
-  const reports = agents.filter((a) => a.lead.status === "done");
   const activeFile = activeTab?.kind === "file" ? activeTab.key : null;
   const activeAgent = activeTab?.kind === "agent" ? (agents.find((a) => a.lead.id === activeTab.id) ?? null) : null;
   const pane = activeAgent?.lead.pane;
@@ -1116,9 +1116,10 @@ export default function App() {
   const newTabCwd = activeAgent?.lead.cwd ?? root ?? null;
   /** 키퍼의 셸 자리를 탭으로 연다 (이미 열려 있으면 그 탭으로) */
   const openShell = (pane: string, cwd: string) => addTab({ key: `term:${pane}`, kind: "term", pane, cwd, title: `${shellName(cwd)} · 터미널` });
-  const newTab = async (agent: string | null) => {
+  /** `at`: 이 폴더에서 (빈 화면 시작 화면의 폴더 줄) */
+  const newTab = async (agent: string | null, at?: string) => {
     setAddMenu(null);
-    const cwd = addFolder ?? newTabCwd;
+    const cwd = at ?? addFolder ?? newTabCwd;
     if (!agent) {
       // 셸도 키퍼에 띄운다 (Skein을 꺼도 남는다). 키퍼를 못 쓰면 예전처럼 Skein 안에서 연다
       try {
@@ -1569,15 +1570,14 @@ export default function App() {
                 </div>
               ),
           )}
-          {/* 고른 탭이 없으면 빈 안내 (사무실은 2026-12-16에 뺐다: 「사무실은 이제 필요없을 거 같아 삭제해줘」) */}
+          {/* 고른 탭이 없으면 시작 화면: 최근 폴더에서 바로 시작 + 쓴 토큰 통계 (2026-12-17 캔버스 「Skein 시안 모음」 › 빈 화면 통계의
+              A-3 「적용해줘」. 그 전에는 「왼쪽에서 에이전트를 골라요」 안내만, 사무실은 2026-12-16에 뺐다) */}
           {!activeTab && (
-            <div className="stage-empty idle-hint">
-              <b>{agents.length ? "왼쪽에서 에이전트를 골라요" : "에이전트가 없어요"}</b>
-              <span>
-                새 에이전트 · 터미널은 왼쪽 위 + {hint("newTab").trim()}
-                {waiting.length + reports.length > 0 && ` · 나를 기다리는 에이전트로 ${hint("nextNeed").trim()}`}
-              </span>
-            </div>
+            <Start
+              onStart={(cwd, agent) => void newTab(agent, cwd)}
+              onPickFolder={(agent) => void addProject((r) => void newTab(agent, r))}
+              onGithub={(agent) => setAdding({ step: "github", then: (r) => void newTab(agent, r) })}
+            />
           )}
           {toast && <div className="toast">{toast}</div>}
         </div>

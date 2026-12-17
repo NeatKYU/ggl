@@ -236,9 +236,6 @@ svg { flex: 0 0 auto; }
 .group-sum .gs-done { background: var(--st-done); }
 .group-sum .gs-idle, .group-sum .gs-quiet, .group-sum .gs-unknown { box-shadow: inset 0 0 0 1.4px var(--st-idle); }
 .group-ask { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--st-ask); color: #fff; font-style: normal; font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; }
-.stage-empty.idle-hint { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
-.idle-hint b { color: var(--text-2); font-size: 15px; font-weight: 600; }
-.idle-hint span { color: var(--muted); font-size: 12.5px; }
 
 /* 에이전트 · 터미널 · 빈 안내는 카드 없이 바탕 위에 (시안). 대화창 칸만 테두리 */
 .stage.flat { background: transparent; box-shadow: none; border-radius: 0; }
@@ -1497,3 +1494,58 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .lg-opt > span { flex: 0 0 110px; color: var(--text-2); }
 .set-seg.sm button { height: 24px; padding: 0 10px; font-size: 12px; }
 .set-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+/* 빈 화면 시작 화면 (Start.tsx, 2026-12-17 캔버스 「Skein 시안 모음」 › 빈 화면 통계 A-3): 폴더에서 바로 시작 + 쓴 토큰 통계.
+   작은 글은 밝게에서 대비를 맞춰 조금 진하게, 잔디는 바탕 → 브랜드 색 한 색 단계 */
+.start { --st-muted: #5f636b; --st-bar: #b9bdc4; --st-bar-hi: #a3a8b0; display: flex; height: 100%; overflow: auto; }
+:root[data-theme="dark"] .start { --st-muted: var(--muted); --st-bar: #585c65; --st-bar-hi: #6c717b; }
+.st-col { display: flex; flex-direction: column; width: min(540px, 100% - 48px); margin: auto; padding: 28px 0; }
+.st-folders { display: flex; flex-direction: column; gap: 14px; }
+.st-title { display: block; font-size: 17px; font-weight: 650; }
+.st-sub { display: block; margin-top: 5px; color: var(--st-muted); font-size: 12.5px; }
+.st-row { cursor: pointer; }
+.st-row:hover { background: var(--hover); }
+.st-ficon { display: grid; place-items: center; flex: none; color: var(--text-2); }
+.st-actions { display: flex; align-items: center; gap: 8px; }
+.st-hint { color: var(--st-muted); font-size: 12px; white-space: nowrap; }
+.st-stats { display: flex; flex-direction: column; gap: 16px; margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line); }
+.st-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 300px; color: var(--st-muted); font-size: 12.5px; text-align: center; }
+.st-wait small { font-size: 12px; }
+.st-head { display: flex; align-items: center; gap: 8px; }
+.st-head b { font-size: 13px; font-weight: 650; }
+.st-range { color: var(--st-muted); font-size: 12px; white-space: nowrap; }
+.st-hero { display: flex; align-items: center; justify-content: center; gap: 40px; padding: 4px 0 2px; }
+.st-big { display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
+.st-big b { font-size: 56px; font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; white-space: nowrap; }
+.st-big span { color: var(--text-2); font-size: 13px; }
+.st-grass { display: flex; flex-direction: column; gap: 6px; }
+.st-cells { display: grid; grid-template-rows: repeat(7, 10px); grid-auto-flow: column; grid-auto-columns: 10px; gap: 2px; }
+.st-cell { display: block; border-radius: 2px; background: color-mix(in srgb, var(--text) 7%, var(--bg)); }
+.st-cell.l1 { background: color-mix(in srgb, var(--brand) 30%, var(--bg)); }
+.st-cell.l2 { background: color-mix(in srgb, var(--brand) 50%, var(--bg)); }
+.st-cell.l3 { background: color-mix(in srgb, var(--brand) 72%, var(--bg)); }
+.st-cell.l4 { background: var(--brand); }
+.st-cell.off { background: transparent; }
+.st-cell.today { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2px var(--text); }
+.st-note { color: var(--st-muted); font-size: 11px; white-space: nowrap; }
+/* 네 숫자 · 막대는 폴더 목록(.ag-list)과 같은 테두리 카드에 (2026-12-17 「좀 더 구분감이 있으면」): 숫자는 칸막이로 나눈다 */
+.st-kpis {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden;
+}
+.st-kp { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 11px 6px 12px; }
+.st-kp + .st-kp { border-left: 1px solid var(--line); }
+.st-kp > span { color: var(--st-muted); font-size: 11.5px; white-space: nowrap; }
+.st-kp b { display: flex; align-items: baseline; gap: 6px; font-size: 16px; font-weight: 650; white-space: nowrap; }
+.st-new { color: var(--brand-ink); font-size: 11.5px; font-style: normal; font-weight: 600; }
+.st-chart {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+}
+.st-chart-head { display: flex; color: var(--st-muted); font-size: 11.5px; }
+.st-bars { display: flex; align-items: flex-end; gap: 2px; height: 72px; border-bottom: 1px solid var(--line); }
+.st-slot { display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; height: 100%; }
+.st-slot i { display: block; width: 100%; max-width: 12px; border-radius: 3px 3px 0 0; background: var(--st-bar); }
+.st-slot:hover i { background: var(--st-bar-hi); }
+.st-slot.now i { background: var(--brand); }
+.st-labels { display: flex; gap: 2px; }
+.st-labels span { display: flex; flex: 1 1 0; justify-content: center; min-width: 0; color: var(--st-muted); font-size: 11px; white-space: nowrap; }

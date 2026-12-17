@@ -27,6 +27,7 @@ mod pick;
 mod search;
 mod sleep;
 mod term;
+mod usage;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -579,6 +580,19 @@ async fn ledger_get(current: tauri::State<'_, Current>, force: bool) -> Result<l
     .await
 }
 
+/// 빈 화면 시작 화면의 통계 (usage.rs). `max_age`초 안에 센 것이 있으면 그대로, 아니면 새로 붙은 기록만 읽어 다시 센다.
+/// 처음 한 번은 대화 기록을 다 읽어서 몇 초 걸린다
+#[tauri::command]
+async fn usage_get(max_age: u64) -> Result<usage::Usage, String> {
+    blocking(move || usage::get(Duration::from_secs(max_age))).await
+}
+
+/// 시작 화면의 폴더: 최근 30일 동안 Claude가 일한 폴더 4개 (usage.rs)
+#[tauri::command]
+async fn usage_folders() -> Result<Vec<usage::Folder>, String> {
+    blocking(|| Ok(usage::folders(4))).await
+}
+
 #[tauri::command]
 async fn list_files(root: String) -> Result<Vec<String>, String> {
     blocking(move || files::list(&root)).await
@@ -966,6 +980,7 @@ fn main() {
     if let Some(home) = std::env::var_os("HOME") {
         let dir = Path::new(&home).join("Library/Application Support").join(&context.config().identifier);
         keep::set_dir(dir.clone());
+        usage::set_dir(dir.clone());
         ledger::set_dir(dir);
     }
     // `skein keep`: 창 없이 키퍼로만 돈다 (에이전트 터미널을 붙잡고 있는 프로세스, keep.rs)
@@ -976,6 +991,14 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("bridge-test") {
         let dir = std::env::args().nth(2).map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("skein-bridge-test"));
         return mobile::serve_test(&dir);
+    }
+    // `skein usage-scan`: 창 없이 대화 기록을 처음부터 읽어 빈 화면 통계의 요약 파일을 쓴다 (usage.rs의 `scan_apart`가 띄운다)
+    if std::env::args().nth(1).as_deref() == Some("usage-scan") {
+        return usage::scan_here();
+    }
+    // `skein usage-dump`: 창 없이 앱처럼 시작 화면 통계를 세어 JSON으로 (터미널에서 시험, 처음이면 `usage-scan`을 띄우는 것까지)
+    if std::env::args().nth(1).as_deref() == Some("usage-dump") {
+        return usage::dump();
     }
     // `skein ledger-dump [find|detect]`: 창 없이 일 장부를 만들어 JSON으로 (터미널에서 시험)
     if std::env::args().nth(1).as_deref() == Some("ledger-dump") {
@@ -1091,6 +1114,8 @@ fn main() {
             ledger_save,
             ledger_config,
             ledger_get,
+            usage_get,
+            usage_folders,
             ledger_resume,
             ledger_on
         ])
