@@ -94,7 +94,7 @@ class _LinkLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (color, text) = switch (link.state) {
-      LinkState.online => (C.done, link.mac.name),
+      LinkState.online => (C.done, link.relayed ? '${link.mac.name} · 중계로 연결됨' : link.mac.name),
       LinkState.connecting => (C.work, '${link.mac.name}에 연결하는 중…'),
       _ => (C.idle, '${link.mac.name} · 연결 안 됨'),
     };
