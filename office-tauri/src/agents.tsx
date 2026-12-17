@@ -28,8 +28,8 @@ import {
   Sparkles,
   Terminal,
   Leave,
-  Minus,
   Spinner,
+  Trash,
 } from "./icons";
 import type { Activity, Agent, Desk, Kind, Office, Shell, Sleeper, Status, ToolGroup, ToolUse } from "./types";
 
@@ -330,6 +330,7 @@ const folded = { closed: new Set<string>() };
 
 export function AgentsPanel(props: PanelProps) {
   const { office, agents, leaving } = props;
+  const { notify } = useSettings();
   const [closed, setClosed] = useState<Set<string>>(() => folded.closed);
   useEffect(() => void (folded.closed = closed), [closed]);
   /** 메뉴가 열린 에이전트 */
@@ -527,6 +528,9 @@ export function AgentsPanel(props: PanelProps) {
           const shells = shellsOf.get(name) ?? [];
           const open = !closed.has(name);
           const lifted = dragging?.what === "group" && dragging.key === name;
+          // … 메뉴 = 알림 끄기 · 프로젝트 빼기. 터미널만 있는 묶음은 둘 다 없다
+          const hasMenu =
+            (notify && list.length > 0) || list.some((a) => a.lead.pane) || props.projects.some((r) => projectName(r) === name);
           return (
             <div key={name} className={`group${lifted ? " dragging" : ""}${dropClass(name)}`} data-group-key={name}>
               <div className="group-line">
@@ -538,7 +542,7 @@ export function AgentsPanel(props: PanelProps) {
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setMenu(null);
-                    setGroupMenu({ name, at: new DOMRect(e.clientX, e.clientY, 0, 0) });
+                    if (hasMenu) setGroupMenu({ name, at: new DOMRect(e.clientX, e.clientY, 0, 0) });
                   }}
                   aria-expanded={open}
                   title={`${teamOf.get(name)} · ${folderOf.get(name) ?? name} · 끌어서 순서 바꾸기`}
@@ -561,20 +565,22 @@ export function AgentsPanel(props: PanelProps) {
                       <Plus size={14} />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className={`group-add group-more${groupMenu?.name === name ? " open" : ""}`}
-                    title="메뉴 (프로젝트 빼기)"
-                    aria-label={`${name} 메뉴`}
-                    aria-haspopup="menu"
-                    aria-expanded={groupMenu?.name === name}
-                    onClick={(e) => {
-                      setMenu(null);
-                      setGroupMenu(groupMenu?.name === name ? null : { name, at: e.currentTarget.getBoundingClientRect() });
-                    }}
-                  >
-                    <More size={14} />
-                  </button>
+                  {hasMenu && (
+                    <button
+                      type="button"
+                      className={`group-add group-more${groupMenu?.name === name ? " open" : ""}`}
+                      title="메뉴 (프로젝트 빼기)"
+                      aria-label={`${name} 메뉴`}
+                      aria-haspopup="menu"
+                      aria-expanded={groupMenu?.name === name}
+                      onClick={(e) => {
+                        setMenu(null);
+                        setGroupMenu(groupMenu?.name === name ? null : { name, at: e.currentTarget.getBoundingClientRect() });
+                      }}
+                    >
+                      <More size={14} />
+                    </button>
+                  )}
                 </span>
               </div>
               {open && list.length === 0 && shells.length === 0 && added.has(name) && (
@@ -643,7 +649,6 @@ export function AgentsPanel(props: PanelProps) {
           name={groupMenu.name}
           list={groups.get(groupMenu.name)!}
           root={props.projects.find((r) => projectName(r) === groupMenu.name)}
-          folder={folderOf.get(groupMenu.name)}
           at={groupMenu.at}
           onClose={() => setGroupMenu(null)}
         />
@@ -838,12 +843,13 @@ export function useMenuBox(at: DOMRect, opener: string, onClose: () => void, dep
 /**
  * 프로젝트 줄의 … 메뉴 (오른쪽 클릭도). 프로젝트 빼기: 목록에서만 빼고 폴더는 그대로다.
  * 에이전트가 일하는 폴더는 더하지 않아도 보이니, 그 에이전트를 퇴근시키거나 종료해야 목록에서 빠진다. 그래서 한 번 더 묻는다
- * (2026-12-10 「프로젝트 제거하는 방법도 있으면 좋겠어」)
+ * (2026-12-10 「프로젝트 제거하는 방법도 있으면 좋겠어」).
+ * 새 에이전트·터미널은 2026-12-15에 뺐다 (「… 메뉴에서 새 에이전트 터미널 안나오게」): 줄에 마우스를 올리면 뜨는 + 가 같은 일을 한다
  */
 function GroupMenu(
-  props: PanelProps & { name: string; list: Agent[]; root?: string; folder?: string; at: DOMRect; onClose: () => void },
+  props: PanelProps & { name: string; list: Agent[]; root?: string; at: DOMRect; onClose: () => void },
 ) {
-  const { name, list, root, folder, at, onClose } = props;
+  const { name, list, root, at, onClose } = props;
   const [asking, setAsking] = useState(false);
   const { notify, notifyMuted } = useSettings();
   const muted = notifyMuted.includes(name);
@@ -885,19 +891,6 @@ function GroupMenu(
         </div>
       ) : (
         <>
-          {folder && (
-            <button
-              type="button"
-              role="menuitem"
-              data-add-menu
-              onClick={() => {
-                onClose();
-                props.onNewIn(folder, at);
-              }}
-            >
-              <Plus size={14} /> 새 에이전트·터미널
-            </button>
-          )}
           {notify && list.length > 0 && (
             <button
               type="button"
@@ -912,14 +905,14 @@ function GroupMenu(
             </button>
           )}
           {/* 터미널만 있는 묶음(더한 프로젝트도, 에이전트도 없음)은 뺄 것이 없다: 터미널을 끄면 사라진다 */}
-          {(root || leads.length > 0) && <hr />}
+          {notify && list.length > 0 && (root || leads.length > 0) && <hr />}
           {!root && leads.length === 0 ? null : leads.length === 0 ? (
             <button type="button" role="menuitem" className="danger" onClick={remove("list")} title="목록에서만 빼요. 폴더는 그대로예요">
-              <Minus size={14} /> 프로젝트 빼기
+              <Trash size={14} /> 프로젝트 빼기
             </button>
           ) : (
             <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)} title="여기서 일하는 에이전트도 끝내야 빠져요">
-              <Minus size={14} /> 프로젝트 빼기…
+              <Trash size={14} /> 프로젝트 빼기…
             </button>
           )}
         </>
