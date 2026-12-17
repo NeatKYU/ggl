@@ -27,6 +27,7 @@ import { Splitter, useStoredSize } from "./split";
 import { alwaysMove, reducedMotion, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
 import { Slide } from "./slide";
+import { Chatter } from "./chatter";
 import type { AskTo } from "./Ledger";
 import {
   Bot,
@@ -348,7 +349,7 @@ export default function App() {
   }, [settings.fps, settings.motion]);
 
   // 에이전트의 활동은 허락 · 안 읽음인 에이전트만 읽는다: 맥 알림에 무엇을 허락해 달라는지 · 마지막 말
-  // (일하지 않으니 상태가 바뀔 때 한 번 읽는다). 사무실이 보일 때 모든 에이전트 것을 읽던 것은 사무실과 같이 뺐다
+  // (일하지 않으니 상태가 바뀔 때 한 번 읽는다). 말풍선(chatter.tsx)은 말할 때 그 에이전트 것만 따로 읽는다
   const viewingId = activeTab?.kind === "agent" ? activeTab.id : null;
   const activities = useActivities(
     agents.filter((a) => a.lead.status === "blocked" || a.lead.status === "done").map((a) => a.lead.id),
@@ -1401,6 +1402,7 @@ export default function App() {
       </footer>
 
       <Tips />
+      <Chatter agents={agents} activities={activities} on={settings.chatter} />
       {setup && <AgentSetup onDone={() => setSetup(false)} />}
       {sleepMenu && (
         <SleepMenu

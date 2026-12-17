@@ -417,7 +417,7 @@ export default function SettingsView(props: Props) {
         {
           key: "motion",
           title: "움직임",
-          desc: "로딩 글자, 상태 점 맥박. 끄면 CPU를 가장 덜 써요",
+          desc: "로딩 글자, 상태 점 맥박, 말풍선이 나타날 때. 끄면 CPU를 가장 덜 써요",
           words: "애니메이션 초당",
           node: <Choice label="움직임" value={motion} options={[["off", "끔"], ["light", "가볍게"], ["smooth", "부드럽게"]]} onChange={setMotion} />,
         },
@@ -429,6 +429,13 @@ export default function SettingsView(props: Props) {
           desc: "빈 화면 = 탭 없이 「왼쪽에서 에이전트를 골라요」",
           words: "시작",
           node: <Choice label="켤 때 열기" value={s.startTab === "git" ? "git" : "none"} options={[["none", "빈 화면"], ["git", "깃 그래프"]]} onChange={set("startTab")} />,
+        },
+        {
+          key: "chatter",
+          title: "에이전트 말풍선",
+          desc: "왼쪽 에이전트가 가끔 하는 일을 혼잣말로 해요. 너무 오래 일하면 투덜대요",
+          words: "말풍선 혼잣말 재미 심심",
+          node: <Toggle on={s.chatter} onChange={set("chatter")} label="에이전트 말풍선" />,
         },
       ],
     },

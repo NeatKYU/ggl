@@ -9,6 +9,7 @@ import { agentName } from "./agentKinds";
 import { KindMark } from "./agentNode";
 import { teamNames, useTeams } from "./teams";
 import { setSettings, useSettings } from "./settings";
+import { useSpeech } from "./chatter";
 import {
   Alarm,
   Bell,
@@ -751,6 +752,7 @@ export function AgentDots(props: PanelProps & { two?: boolean; size?: number }) 
 /** 접은 도크의 동그라미 하나. 허락 · 안 읽음은 바깥 모서리의 작은 점 (2026-12-16 「완료 닷이 너무 커서 아이콘을 가려」) */
 function Dot(props: { agent: Agent; size: number; group: string; on: boolean; onSelect: (id: string, pin: boolean) => void; onMenu: (at: DOMRect) => void }) {
   const d = props.agent.lead;
+  const say = useSpeech(d.id);
   const team = props.agent.helpers.length ? ` · 팀원 ${props.agent.helpers.length}` : "";
   return (
     <button
@@ -758,7 +760,7 @@ function Dot(props: { agent: Agent; size: number; group: string; on: boolean; on
       role="listitem"
       className={`ad-dot ${d.status}${props.on ? " on" : ""}`}
       data-chat-id={d.id}
-      title={`${d.title} · ${props.group}${team}`}
+      title={say ? `${d.title}: “${say}”` : `${d.title} · ${props.group}${team}`}
       aria-label={`${d.title} · ${props.group} · ${STATUS_TEXT[d.status]}${team}`}
       onClick={() => props.onSelect(d.id, false)}
       onDoubleClick={() => props.onSelect(d.id, true)}
@@ -768,7 +770,8 @@ function Dot(props: { agent: Agent; size: number; group: string; on: boolean; on
       }}
     >
       <KindMark kind={d.kind} size={Math.round(props.size / 2)} />
-      {(d.status === "blocked" || d.status === "done") && <i className={`ad-bd ${d.status}`} />}
+      {/* 말하는 동안은 상태 점 자리에 작은 말풍선이 잠깐 (2026-12-16 「말풍선이 점 위로 나와서 이상한데 점 대체해서 잠깐」) */}
+      {say ? <i className="ad-say" /> : (d.status === "blocked" || d.status === "done") && <i className={`ad-bd ${d.status}`} />}
     </button>
   );
 }
@@ -863,6 +866,7 @@ type RowsProps = PanelProps & {
 function AgentRows(props: RowsProps) {
   const { agent, selected, onSelect, errors, ending, onGrab, dragged } = props;
   const { lead, helpers } = agent;
+  const say = useSpeech(lead.id);
   const pane = lead.pane;
   const open = (id: string, pin: boolean) => !dragged?.current && onSelect(id, pin);
   return (
@@ -880,7 +884,13 @@ function AgentRows(props: RowsProps) {
           <StatusIcon status={lead.status} />
           <KindIcon kind={lead.kind} />
           <span className="row-main">
-            <span className="row-title">{lead.title}</span>
+            {say ? (
+              <span className="row-say" key={say}>
+                {say}
+              </span>
+            ) : (
+              <span className="row-title">{lead.title}</span>
+            )}
           </span>
           {pane && ending.includes(pane) && <span className="row-note">종료하는 중…</span>}
         </button>

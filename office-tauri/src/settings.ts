@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import type { CustomAgent } from "./types";
 
 export type Settings = {
-  /** 로딩 글자 · 상태 점 맥박을 움직인다 */
+  /** 로딩 글자 · 상태 점 맥박 · 말풍선이 나타날 때를 움직인다 */
   motion: boolean;
   /** 움직임을 초당 몇 번 옮길지 */
   fps: number;
@@ -45,6 +45,8 @@ export type Settings = {
   labChat: boolean;
   /** 실험실 › 일 장부 (2026-12-16 「일 장부도 실험기능으로 넣어두고 개발할게」): 도크 단추 · 배지 · 뒤에서 10분마다 다시 만들기 (`Ledger.tsx`, Rust `ledger_watch`) */
   labLedger: boolean;
+  /** 왼쪽 에이전트가 가끔 하는 일을 혼잣말 말풍선으로 (2026-12-16, `chatter.tsx`) */
+  chatter: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -69,6 +71,7 @@ export const DEFAULTS: Settings = {
   notifyMuted: [],
   labChat: false,
   labLedger: false,
+  chatter: true,
 };
 
 /** 고를 수 있는 알림 소리 (`/System/Library/Sounds`) */
@@ -126,6 +129,7 @@ function load(): Settings {
     if (typeof s.notifySound !== "string") s.notifySound = DEFAULTS.notifySound;
     if (typeof s.labChat !== "boolean") s.labChat = DEFAULTS.labChat;
     if (typeof s.labLedger !== "boolean") s.labLedger = DEFAULTS.labLedger;
+    if (typeof s.chatter !== "boolean") s.chatter = DEFAULTS.chatter;
     return s;
   } catch {
     return { ...DEFAULTS };
