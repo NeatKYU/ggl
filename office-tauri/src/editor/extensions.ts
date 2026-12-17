@@ -132,10 +132,38 @@ export function changedChunks(state: EditorState): number {
   return state.field(gitField, false)?.chunks.length ?? 0;
 }
 
+/**
+ * 바뀐 곳은 밑줄·옆줄 없이 바탕색만 (지운 쪽 빨강, 새 쪽 초록, 바뀐 글자는 진하게). GitHub·VS Code 비교 화면처럼.
+ * 깃 그래프 비교 칸(GitDiff.tsx)과 편집기 안 비교(아래 `diffExtension`)가 같이 쓴다: 편집기 안 비교는 CodeMirror 기본 색(8%)이라
+ * 바뀐 줄이 거의 안 보였다. 밝기는 편집기 테마의 dark 값(`&dark` · `&light`)을 따라서 테마를 바꿔도 맞는다.
+ */
+export const diffColors: Extension = (() => {
+  const del = { light: "#ffebe9", dark: "rgba(248, 81, 73, 0.16)" };
+  const delText = { light: "#ffc2bd", dark: "rgba(248, 81, 73, 0.42)" };
+  const add = { light: "#e6ffec", dark: "rgba(46, 160, 67, 0.16)" };
+  const addText = { light: "#acf2bd", dark: "rgba(46, 160, 67, 0.45)" };
+  const spec: Record<string, Record<string, string>> = {
+    ".cm-insertedLine, .cm-deletedLine, .cm-deletedLine del, ins, del": { textDecoration: "none !important" },
+  };
+  for (const m of ["light", "dark"] as const) {
+    spec[`&${m}.cm-merge-a .cm-changedLine, &${m} .cm-deletedChunk`] = { backgroundColor: `${del[m]} !important` };
+    spec[`&${m}.cm-merge-b .cm-changedLine, &${m} .cm-inlineChangedLine`] = { backgroundColor: `${add[m]} !important` };
+    spec[`&${m}.cm-merge-a .cm-changedText, &${m} .cm-deletedChunk .cm-deletedText`] = {
+      background: `${delText[m]} !important`,
+      borderRadius: "2px",
+    };
+    spec[`&${m}.cm-merge-b .cm-changedText, &${m} .cm-inlineChangedLine .cm-changedText`] = {
+      background: `${addText[m]} !important`,
+      borderRadius: "2px",
+    };
+  }
+  return EditorView.baseTheme(spec);
+})();
+
 /** 지운 줄까지 글 사이에 펼쳐 보여 준다 */
 export function diffExtension(head: Text | null, on: boolean): Extension {
   if (!on || !head) return [];
-  return unifiedMergeView({ original: head, mergeControls: false, gutter: false, highlightChanges: false });
+  return [unifiedMergeView({ original: head, mergeControls: false, gutter: false, highlightChanges: false }), diffColors];
 }
 
 // ── 자동완성: 언어 서버가 붙은 파일은 서버에게, 아니면 문서 안의 단어로 ──

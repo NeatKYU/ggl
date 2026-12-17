@@ -240,7 +240,7 @@ export function AgentSetup({ onDone }: { onDone: () => void }) {
       <div className="ag-dialog" role="dialog" aria-modal="true" aria-labelledby="ag-title" tabIndex={-1} ref={box} onKeyDown={(e) => e.key === "Escape" && finish()}>
         <h2 id="ag-title">어떤 에이전트를 쓰세요?</h2>
         <p className="ag-lead">
-          탭 줄의 + 로 띄울 에이전트를 골라요.
+          왼쪽 위 + 로 띄울 에이전트를 골라요.
           {c.agents.length > 0 && ` 이 맥에서 ${found}개를 찾아 켜 두었어요.`} 나중에 설정 → 에이전트에서 바꾸거나 목록에 없는 것을 직접 더할 수 있어요.
         </p>
         <div className="ag-scroll">

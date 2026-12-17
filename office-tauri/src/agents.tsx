@@ -527,7 +527,7 @@ export function AgentsPanel(props: PanelProps) {
           setGroupMenu(null);
         }}
       >
-        {groupNames.length === 0 && <p className="notice">에이전트가 없어요. 왼쪽 아이콘 줄의 + 로 프로젝트를 더하거나 탭 줄의 + 로 새 Claude·Codex를 띄워요</p>}
+        {groupNames.length === 0 && <p className="notice">에이전트가 없어요. 위의 + 로 새 에이전트를 띄우거나 프로젝트를 더해요</p>}
 
         {groupNames.map((name) => {
           const list = groups.get(name)!;

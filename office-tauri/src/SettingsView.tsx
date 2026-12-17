@@ -510,7 +510,7 @@ export default function SettingsView(props: Props) {
         {
           key: "list",
           title: "쓸 에이전트",
-          desc: "탭 줄의 + 메뉴에 보여요. 이 맥에 설치된 것(로그인 셸에서 찾은 명령)만 켤 수 있어요",
+          desc: "왼쪽 위 + 메뉴에 보여요. 이 맥에 설치된 것(로그인 셸에서 찾은 명령)만 켤 수 있어요",
           words: `copilot gemini cursor opencode amp droid grok qwen kimi kilo cline devin kiro antigravity hermes qoder letta pi omp mastracode maki muse 설치 목록 ${OPTION_WORDS}`,
           node: (
             <button type="button" className="set-btn" onClick={() => void loadCatalog(true, true)} disabled={catalog.loading}>
@@ -580,7 +580,7 @@ export default function SettingsView(props: Props) {
         {
           key: "p-add",
           title: "프로젝트 추가",
-          desc: "폴더 고르기 창에서 git 저장소나 노트 폴더(옵시디언 볼트)를 골라요 (⌘·⇧로 여러 개). GitHub에서는 내 저장소 목록이나 주소에서 받아서 더해요. 왼쪽 아이콘 줄 맨 위의 + 와 같아요",
+          desc: "폴더 고르기 창에서 git 저장소나 노트 폴더(옵시디언 볼트)를 골라요 (⌘·⇧로 여러 개). GitHub에서는 내 저장소 목록이나 주소에서 받아서 더해요. 왼쪽 위 + 메뉴의 「프로젝트 추가…」와 같아요",
           words: "더하기 연결 폴더 저장소 github 깃허브 클론 clone 받기 가져오기",
           node: (
             <>
@@ -835,7 +835,7 @@ export default function SettingsView(props: Props) {
           key: "lab-ledger",
           title: "일 장부",
           words: "일 장부 배포 잊은 일 커밋 올림 개발계 운영 실험",
-          desc: "에이전트로 한 일이 운영까지 나갔는지 봐요. 켜면 도크 아래에 장부 단추가 생기고, 10분마다 저장소를 다시 봐요",
+          desc: "에이전트로 한 일이 운영까지 나갔는지 봐요. 켜면 왼쪽 위 로고 줄에 장부 단추가 생기고, 10분마다 저장소를 다시 봐요",
           node: <Toggle on={s.labLedger} onChange={(labLedger) => setSettings({ labLedger })} label="일 장부" />,
         },
       ],
@@ -996,7 +996,7 @@ function LaunchExtra({ kind }: { kind: "claude" | "codex" }) {
           onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.currentTarget.blur(), save())}
         />
       </label>
-      <code className="set-cmd" title="탭 줄 + 로 새로 켤 때 실제로 치는 명령. 깨우기는 처음 켤 때의 옵션(모델도)을 그대로 써요">
+      <code className="set-cmd" title="+ 로 새로 켤 때 실제로 치는 명령. 깨우기는 처음 켤 때의 옵션(모델도)을 그대로 써요">
         $ {command}
       </code>
     </>

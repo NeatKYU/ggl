@@ -14,7 +14,7 @@ import { ArrowDown, ArrowUp, Close, Code, Columns, Diff, FileIcon, Picture, Spar
 import { hint, hit } from "../shortcuts";
 import { Splitter } from "../split";
 import type { Changed, Opened } from "../types";
-import { fontTheme } from "./extensions";
+import { diffColors, fontTheme } from "./extensions";
 import ImageDiff from "./ImageDiff";
 import { imageType, previewKind } from "./Preview";
 import { languageFor } from "./languages";
@@ -37,22 +37,6 @@ type Props = {
 };
 
 type Texts = { before: string | null; after: string | null };
-
-/** 바뀐 곳은 밑줄·옆줄 없이 바탕색만 (지운 쪽 빨강, 새 쪽 초록, 바뀐 글자는 진하게). GitHub·VS Code 비교 화면처럼. */
-function diffColors(dark: boolean): Extension {
-  const del = dark ? "rgba(248, 81, 73, 0.16)" : "#ffebe9";
-  const delText = dark ? "rgba(248, 81, 73, 0.42)" : "#ffc2bd";
-  const add = dark ? "rgba(46, 160, 67, 0.16)" : "#e6ffec";
-  const addText = dark ? "rgba(46, 160, 67, 0.45)" : "#acf2bd";
-  const plain = { textDecoration: "none !important" };
-  return EditorView.theme({
-    "&.cm-merge-a .cm-changedLine, .cm-deletedChunk": { backgroundColor: `${del} !important` },
-    "&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine": { backgroundColor: `${add} !important` },
-    "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: `${delText} !important`, borderRadius: "2px" },
-    "&.cm-merge-b .cm-changedText, .cm-inlineChangedLine .cm-changedText": { background: `${addText} !important`, borderRadius: "2px" },
-    ".cm-insertedLine, .cm-deletedLine, .cm-deletedLine del, ins, del": plain,
-  });
-}
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -143,7 +127,7 @@ export default function GitDiff(props: Props) {
         fontTheme(font),
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
-        diffColors(pal.dark),
+        diffColors,
       ];
       const before = texts.before ?? "";
       const after = texts.after ?? "";
