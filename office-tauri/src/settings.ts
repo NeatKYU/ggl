@@ -47,6 +47,8 @@ export type Settings = {
   labLedger: boolean;
   /** 왼쪽 에이전트가 가끔 하는 일을 혼잣말 말풍선으로 (2026-12-16, `chatter.tsx`) */
   chatter: boolean;
+  /** 아래 상태 줄에 이 맥에 남은 저장공간 (2026-12-17, `disk.tsx`). 보고 싶은 사람만 켠다: 끄면 묻지도 않는다 */
+  showDisk: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -72,6 +74,7 @@ export const DEFAULTS: Settings = {
   labChat: false,
   labLedger: false,
   chatter: true,
+  showDisk: false,
 };
 
 /** 고를 수 있는 알림 소리 (`/System/Library/Sounds`) */
@@ -130,6 +133,7 @@ function load(): Settings {
     if (typeof s.labChat !== "boolean") s.labChat = DEFAULTS.labChat;
     if (typeof s.labLedger !== "boolean") s.labLedger = DEFAULTS.labLedger;
     if (typeof s.chatter !== "boolean") s.chatter = DEFAULTS.chatter;
+    if (typeof s.showDisk !== "boolean") s.showDisk = DEFAULTS.showDisk;
     return s;
   } catch {
     return { ...DEFAULTS };

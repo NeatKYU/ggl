@@ -44,6 +44,7 @@ import {
   TextSearch,
   Leave,
 } from "./icons";
+import { DiskItem } from "./disk";
 import type { Activity, Agent, FileFlags, FileRef, LedgerItem, LedgerTalk, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
 /** 일 장부 (실험실, `labLedger`): 켜고 열 때만 불러온다 */
 const LedgerView = lazy(() => import("./Ledger").then((m) => ({ default: m.LedgerView })));
@@ -1370,7 +1371,7 @@ export default function App() {
       <footer className="statusbar">
         <span className="sb-editor" ref={setStatusSlot} />
         <span className="grow" />
-        {/* 나를 기다리는 것(허락·보고)은 아이콘 줄의 에이전트 배지 한 곳에만. 여기는 맥 사정만 */}
+        {/* 나를 기다리는 것(허락·보고)은 아이콘 줄의 에이전트 배지 한 곳에만. 여기는 맥 사정만 (메모리 · 저장공간) */}
         <span
           className={`sb-item${heavy ? " heavy" : ""}`}
           title={
@@ -1381,6 +1382,8 @@ export default function App() {
         >
           <Chip size={12} /> {mb(office.payroll_mb)}
         </span>
+        {/* 저장공간은 설정 › 모양에서 켠 사람만 (끄면 묻지도 않는다) */}
+        {settings.showDisk && <DiskItem />}
         {(office.sleepers.length > 0 || agents.some((a) => a.lead.can_sleep && a.lead.status === "idle" && a.lead.pane)) && (
           <button
             type="button"

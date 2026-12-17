@@ -11,6 +11,7 @@ mod git;
 mod github;
 mod graph;
 mod detect;
+mod disk;
 mod hold_proto;
 mod keep;
 mod ledger;
@@ -72,6 +73,13 @@ struct Outcome {
 #[tauri::command]
 fn office(current: tauri::State<Current>) -> office::Office {
     current.0.lock().unwrap().clone()
+}
+
+/// 아래 상태 줄의 저장공간: 이 맥 시동 디스크의 남은 양(Finder의 「사용 가능」)과 전체. 화면이 1분마다 묻는다.
+/// macOS가 지울 수 있는 캐시를 셀 때 잠깐 걸릴 수 있어서 화면 스레드 밖에서
+#[tauri::command]
+async fn disk_free() -> Result<Option<disk::Disk>, String> {
+    blocking(|| Ok(disk::disk())).await
 }
 
 /// 탭 줄의 + 단추: 키퍼(keep.rs)에 새 자리를 만들어 에이전트(Claude·Codex)나 셸(`agent`가 없을 때)을 띄우고 그 자리 id를 돌려준다.
@@ -991,6 +999,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             office,
+            disk_free,
             seen,
             notify,
             notify_sound,

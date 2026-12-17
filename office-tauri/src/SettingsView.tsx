@@ -437,6 +437,13 @@ export default function SettingsView(props: Props) {
           words: "말풍선 혼잣말 재미 심심",
           node: <Toggle on={s.chatter} onChange={set("chatter")} label="에이전트 말풍선" />,
         },
+        {
+          key: "disk",
+          title: "저장공간 보이기",
+          desc: "아래 상태 줄에 이 맥에 남은 저장공간 (Finder의 「사용 가능」과 같은 값). 20GB보다 적으면 주황으로 바뀌어요",
+          words: "디스크 용량 남은 공간 상태 줄",
+          node: <Toggle on={s.showDisk} onChange={set("showDisk")} label="저장공간 보이기" />,
+        },
       ],
     },
     {

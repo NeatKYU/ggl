@@ -194,6 +194,15 @@ export const ChevronDown = (p: Props) => (
   </Svg>
 );
 
+/** 저장공간 (디스크) */
+export const HardDrive = (p: Props) => (
+  <Svg {...p}>
+    <rect x="3" y="13" width="18" height="7" rx="2" />
+    <path d="M3 15.5 6.5 5.5A2 2 0 0 1 8.4 4h7.2a2 2 0 0 1 1.9 1.5L21 15.5" />
+    <path d="M7 16.5h.01M11 16.5h.01" />
+  </Svg>
+);
+
 /** 메모리 */
 export const Chip = (p: Props) => (
   <Svg {...p}>

@@ -801,6 +801,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     wake: null,
     sleep_agents: [],
     accounts: ACCOUNTS,
+    disk_free: { free: 56_180_933_824, total: 494_384_795_648 },
     account_usage: ACCOUNTS,
     account_use: "work@example.com 계정으로 바꿨어요",
     // 끌어 놓아 더하면 새 배열이어야 다시 그린다

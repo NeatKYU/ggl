@@ -86,6 +86,9 @@ export type Office = {
   ram_mb: number;
 };
 
+/** 이 맥 시동 디스크 (바이트): 남은 양은 Finder의 「사용 가능」과 같은 값 (지울 수 있는 캐시 포함) */
+export type Disk = { free: number; total: number };
+
 /** 화면에서 쓰는 모양: 에이전트 하나와 그 팀원 */
 export type Agent = { lead: Desk; helpers: Desk[]; doneHelpers: number };
 
