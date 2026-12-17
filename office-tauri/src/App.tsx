@@ -107,6 +107,15 @@ function savedRoot(): string | null {
   }
 }
 
+/** 마지막으로 연 깃 그래프 저장소 (파일 목록이 노트 폴더일 때 깃 그래프는 이 저장소로 연다) */
+function savedLastGit(): string | null {
+  try {
+    return localStorage.getItem("ggl.lastGit");
+  } catch {
+    return null;
+  }
+}
+
 const fileKey = (f: FileRef) => `${f.root}/${f.path}${f.rev ? `@${f.rev}` : ""}`;
 
 function tabTitle(t: Tab): string {
@@ -444,10 +453,24 @@ export default function App() {
     }
     setActive(key);
   };
+  const lastGit = useRef<string | null>(savedLastGit());
+  /** git 저장소가 아닌 곳(노트 폴더)을 보다가 깃 그래프를 열 때 대신 열 저장소:
+   * 열어 둔 깃 그래프 탭 → 마지막에 연 저장소 → 에이전트가 일하는 곳 · 더한 프로젝트 가운데 첫 저장소 */
+  const someGit = () => {
+    const open = tabsRef.current.flatMap((t) => (t.kind === "git" ? [t.root] : []));
+    if (open.length) return open[open.length - 1];
+    const git = allRoots.filter((r) => !noteRootsRef.current.has(r));
+    const last = lastGit.current;
+    return (last && git.includes(last) ? last : git[0]) ?? null;
+  };
   /** 깃 그래프 탭. 노트 폴더(git 저장소가 아닌 프로젝트)면 깃 그래프 대신 그 폴더의 파일 목록을 연다
    * (2026-12-17 「옵시디언 파일 추가했는데 .git이 없다면서 안 열리는데」: 깃 그래프의 저장소 고르기에서 볼트를 고르면 git 오류만 떴다) */
   const openGit = (r: string) => {
-    if (!noteRootsRef.current.has(r)) return addTab({ key: `git:${r}`, kind: "git", root: r });
+    if (!noteRootsRef.current.has(r)) {
+      lastGit.current = r;
+      if (!query.has("root") && !query.has("selftest")) remember("ggl.lastGit", r);
+      return addTab({ key: `git:${r}`, kind: "git", root: r });
+    }
     setRoot(r);
     setView("files");
     remember("ggl.view", "files");
@@ -506,12 +529,14 @@ export default function App() {
         : `${base(r)} 저장소를 받아서 ${fresh ? "프로젝트로 더했어요" : "열었어요"}`,
     );
   };
-  const toggleGit = () => {
+  const toggleGit = async () => {
     if (activeTab?.kind === "git") return closeTab(activeTab.key);
     // 에이전트 탭을 보고 있으면 그 에이전트의 저장소 (에이전트 머리의 깃 단추를 뺀 대신, 2026-12-16)
-    if (activeAgent) return void gitOf(activeAgent.lead.cwd);
-    if (root && noteRoots.has(root)) say("git 저장소가 아니에요");
-    else if (root) openGit(root);
+    const here = activeAgent ? await rootOf(activeAgent.lead.cwd) : root;
+    // 노트 폴더처럼 git 저장소가 아니면 있는 저장소로 연다 (2026-12-17 「깃 저장소가 아닌 파일에서 작업하면 깃 그래프가
+    // 안 열리는데 그냥 열리게」: 「git 저장소가 아니에요」만 떠서 파일 목록을 다른 저장소로 바꿔야 열렸다). 파일 목록은 그대로 둔다
+    const r = here && !noteRootsRef.current.has(here) ? here : someGit();
+    if (r) openGit(r);
     else addProject(openGit);
   };
   /** 탭을 뺀다. `remember`면 ⇧⌘T로 다시 열 수 있게 적어 둔다 (못 연 파일 · 종료한 에이전트처럼 다시 열 수 없는 것은 false) */
@@ -822,7 +847,7 @@ export default function App() {
     const run: Record<string, () => boolean | void> = {
       quickOpen: () => openQuick(),
       findFiles: () => openSearch(),
-      git: () => toggleGit(),
+      git: () => void toggleGit(),
       settings: () => openSettings(),
       agents: () => showView("agents"),
       files: () => showView("files"),
@@ -998,11 +1023,6 @@ export default function App() {
     } finally {
       setEnding((e) => e.filter((p) => p !== pane));
     }
-  };
-  const gitOf = async (cwd: string) => {
-    const r = await rootOf(cwd);
-    if (r && !noteRoots.has(r)) openGit(r);
-    else say("git 저장소가 아니에요");
   };
   /** 비교 칸의 AI 단추: 고른 줄을 그 에이전트 탭 입력칸에 `경로:줄` + 인용으로 붙인다 (보내기는 사람이 Enter) */
   const askAgent = (id: string, text: string) => {
