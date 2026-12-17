@@ -1329,3 +1329,74 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .row.t-shell .row-title { flex: 0 1 auto; color: var(--text-2); font-size: 12.5px; }
 .row.t-shell.on .row-title, .row.t-shell:hover .row-title { color: var(--text); }
 .t-shell-dir { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 일 장부 탭 (Ledger.tsx, 2026-12-15 캔버스 「Skein 일 장부 시안」의 B): 작업 › 커밋 › 올림 › 개발계 › 운영 노선 */
+.lg { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.lg-page { position: absolute; inset: 0; overflow: auto; }
+.lg-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--line); color: var(--text-2); }
+.lg-head > b { font-size: 13.5px; color: var(--text); }
+.lg-head > .muted { font-size: 12px; }
+.lg-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 16px; }
+.lg-scroll > .notice { margin: 10px 12px 2px; }
+.lg-cols { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) 200px; align-items: center; }
+.lg-th { height: 30px; padding: 0 16px; color: var(--muted); font-size: 11.5px; }
+.lg-th .lg-st { display: grid; grid-template-columns: repeat(5, 1fr); text-align: center; }
+.lg-sec { display: flex; align-items: center; gap: 6px; padding: 14px 16px 4px; font-size: 13.5px; font-weight: 700; }
+.lg-body { padding: 0 8px; }
+.lg-row { min-height: 44px; padding: 0 8px; border-radius: 10px; }
+.lg-row:hover { background: var(--hover); }
+.lg-name { display: flex; align-items: center; gap: 9px; min-width: 0; align-self: stretch; }
+.lg-name.in { margin-left: 14px; padding-left: 12px; border-left: 1px solid var(--line); }
+.lg-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.lg-dot.sm { width: 6px; height: 6px; }
+.lg-dots { display: flex; gap: 2px; flex: none; }
+.lg-grp { min-height: 34px; padding: 0 8px; }
+.lg-fold { min-width: 0; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lg-fold b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.lg-fold:hover b { color: var(--text); }
+.fold { flex: none; width: 12px; display: grid; place-items: center; color: var(--muted); }
+.lg-msg { padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.lg-msg.bad { color: var(--ask); }
+.lg-act { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.lg-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 12px; }
+/* 마우스를 올린 줄에만 보이는 단추 */
+.lg-row .pill.lg-hover { visibility: hidden; }
+.lg-row:hover .pill.lg-hover, .lg-row:focus-within .pill.lg-hover { visibility: visible; }
+.lg-rail { position: relative; height: 44px; }
+.lg-rail .tr { position: absolute; left: 10%; right: 10%; top: 21px; height: 2px; background: var(--line); }
+.lg-rail .pg { position: absolute; left: 10%; top: 21px; height: 2px; }
+.lg-rail .gap { position: absolute; top: 21px; height: 0; border-top: 2px dashed var(--st-ask); }
+.lg-rail .stn { position: absolute; top: 18px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--line-2); }
+.lg-rail .stn.skip { opacity: 0.35; }
+.lg-rail .nd { position: absolute; top: 16px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; border: 2px solid var(--surface); }
+.lg-rail .want { position: absolute; top: 16px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--surface); border: 2px solid var(--st-ask); }
+/* Claude에게 맡기기: 붙여 넣을 말 */
+.lg-ask { display: flex; flex-direction: column; gap: 8px; margin: 2px 8px 10px 34px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.lg-ask-head, .lg-ask-foot { display: flex; align-items: center; gap: 8px; }
+.lg-ask-head b { color: var(--text); }
+.lg-ask-foot .muted { font-size: 12px; }
+.lg-ask textarea {
+  resize: vertical; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.55;
+}
+.lg-ask textarea:focus { outline: none; border-color: var(--brand); }
+/* 처음 설정 (B-0 ① 저장소 고르기 → ② 찾은 규칙) */
+.lg-setup { width: min(560px, calc(100% - 48px)); margin: 72px auto 24px; display: flex; flex-direction: column; gap: 12px; }
+.lg-setup h2 { margin: 0; font-size: 19px; font-weight: 700; }
+.lg-setup .ag-lead, .lg-setup .ag-note, .lg-dialog .ag-lead, .lg-dialog .ag-note { word-break: keep-all; }
+.lg-pick { cursor: pointer; }
+.lg-pick input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
+.lg-pick b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.lg-pick .muted { font-size: 12px; }
+.lg-foot { gap: 8px; }
+.lg-dialog { width: min(640px, 100%); }
+.lg-found { width: 100%; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lg-found:hover { background: var(--hover); }
+.lg-found b { font-size: 13px; font-weight: 600; }
+.lg-rule { color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
+.lg-dialog .ag-opts { padding-left: 42px; gap: 8px; }
+.lg-dialog .ag-opts .set-seg { background: var(--surface); }
+.lg-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; }
+.lg-opt > span { flex: 0 0 110px; color: var(--text-2); }
+.set-seg.sm button { height: 24px; padding: 0 10px; font-size: 12px; }
+.set-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }

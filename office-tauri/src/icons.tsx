@@ -112,6 +112,14 @@ export const Power = (p: Props) => (
   </Svg>
 );
 
+/** 일 장부: 줄 쳐진 장부 */
+export const Ledger = (p: Props) => (
+  <Svg {...p}>
+    <rect x="5" y="3" width="14" height="18" rx="2" />
+    <path d="M9 8h6M9 12h6M9 16h3" />
+  </Svg>
+);
+
 export const Files = (p: Props) => (
   <Svg {...p}>
     <path d="M14 3H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z" />

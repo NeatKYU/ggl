@@ -678,6 +678,8 @@ function mockDiscard(args?: Record<string, unknown>) {
   return paths.length;
 }
 
+/** 미리보기에서 장부 처음 설정을 마쳤다 */
+let mockLedgerDone = false;
 /** 가짜 터미널 입력칸에 쓰던 글 (자리마다) */
 const mockTerm = new Map<string, string>();
 
@@ -697,6 +699,26 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
         shared: OFFICE.shared.filter((d) => d.id !== vanish),
       });
     }, 2500);
+  }
+  // 일 장부 (mockLedger.ts): ledger=setup|found면 처음 설정부터
+  if (cmd.startsWith("ledger_")) {
+    const { LEDGER, CANDIDATES, FOUND } = await import("./mockLedger");
+    const mode = new URLSearchParams(location.search).get("ledger");
+    if (cmd === "ledger_get") {
+      const done = mockLedgerDone || !(mode === "setup" || mode === "found");
+      return { ...LEDGER, done, need: done ? LEDGER.need : 0 } as T;
+    }
+    if (cmd === "ledger_candidates") return CANDIDATES as T;
+    if (cmd === "ledger_detect") {
+      await new Promise((r) => setTimeout(r, 400));
+      return FOUND as T;
+    }
+    if (cmd === "ledger_save") {
+      mockLedgerDone = true;
+      return null as T;
+    }
+    if (cmd === "ledger_resume") return "w2:p6" as T;
+    return null as T;
   }
   // 키퍼처럼 「봤다」면 안 읽음(끝남)을 쉬는 중으로
   if (cmd === "seen") {

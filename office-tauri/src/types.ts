@@ -323,4 +323,102 @@ export type Tab =
   /** 탭 줄의 +로 연 터미널: ggl 안에서 그 폴더의 셸 (탭을 닫으면 셸도 끝난다) */
   | { key: string; kind: "term"; pane: string; title: string; cwd: string }
   /** 설정 (하나만) */
-  | { key: string; kind: "settings" };
+  | { key: string; kind: "settings" }
+  /** 일 장부 (하나만, 2026-12-15): 에이전트로 한 일이 어디까지 나갔는지 */
+  | { key: string; kind: "ledger" };
+
+// ── 일 장부 (ledger.rs) ──
+
+/** 한 단계(개발계 · 운영)에 나갔다고 볼 곳 */
+export type LedgerTarget =
+  | { kind: "unknown" }
+  | { kind: "skip" }
+  | { kind: "branch"; name: string }
+  | { kind: "tag"; globs: string[] }
+  | { kind: "store"; bundle: string };
+
+export type LedgerRepoConfig = {
+  key: string;
+  root: string;
+  on: boolean;
+  dev: LedgerTarget;
+  prod: LedgerTarget;
+  android: LedgerTarget;
+  more_tags: string[];
+};
+
+export type LedgerConfig = { done: boolean; repos: LedgerRepoConfig[] };
+
+/** 처음 설정: 지난 30일 동안 에이전트가 일한 저장소 */
+export type LedgerCandidate = { key: string; root: string; talks: number; on: boolean };
+
+/** 찾은 배포 규칙에서 사람이 확인할 칸 (dev | prod | android | tags) */
+export type LedgerAsk = {
+  id: string;
+  label: string;
+  options: { label: string; target: LedgerTarget }[];
+  pick: number;
+  why: string;
+  unsure: boolean;
+};
+
+export type LedgerFound = { key: string; root: string; sure: boolean; asks: LedgerAsk[]; notes: string[] };
+
+export type LedgerTalk = {
+  id: string;
+  title: string;
+  cwd: string;
+  last: number;
+  prompt: string;
+  reply: string;
+  files: number;
+  /** 지금 떠 있는 에이전트 (목록 id) */
+  agent: string | null;
+  /** 퇴근한 에이전트 (자리) */
+  sleeper: string | null;
+};
+
+export type LedgerItem = {
+  id: string;
+  repo: string;
+  root: string;
+  branch: string;
+  kind: "wip" | "branch" | "merged" | "direct";
+  title: string;
+  subject: string;
+  /** 0 작업 중 · 1 커밋 · 2 올림 · 3 개발계 · 4 운영 */
+  stage: number;
+  dirty: number;
+  unpushed: number;
+  upstream: boolean;
+  commits: number;
+  missing_dev: number | null;
+  missing_prod: number | null;
+  last: number;
+  talks: LedgerTalk[];
+  need: "dirty" | "unpushed" | "waiting" | "stale" | null;
+  shipped: boolean;
+  since: number;
+};
+
+export type LedgerBundle = { id: string; title: string; items: string[]; why: string[]; split: boolean };
+
+export type LedgerRepoView = {
+  key: string;
+  name: string;
+  root: string;
+  dev: string | null;
+  prod: string | null;
+  dev_skip: boolean;
+  prod_at: number;
+};
+
+export type Ledger = {
+  done: boolean;
+  checked_at: number;
+  repos: LedgerRepoView[];
+  items: LedgerItem[];
+  bundles: LedgerBundle[];
+  need: number;
+  errors: string[];
+};

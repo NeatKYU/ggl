@@ -25,6 +25,7 @@ import { AgentSetup } from "./AgentSetup";
 import { Splitter, useStoredSize } from "./split";
 import { alwaysMove, reducedMotion, setFps, setMotion, stopMotion } from "./ticker";
 import { Tips } from "./tips";
+import type { AskTo } from "./Ledger";
 import {
   Bot,
   Branch,
@@ -33,13 +34,16 @@ import {
   Files,
   Gear,
   GitGraph as GitIcon,
+  Ledger as LedgerIcon,
   PanelLeft,
   Plus,
   Terminal,
   TextSearch,
   Leave,
 } from "./icons";
-import type { Activity, Agent, FileFlags, FileRef, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
+import type { Activity, Agent, FileFlags, FileRef, LedgerItem, LedgerTalk, Office, OpenRequest, Outcome, Project, Sleeper, Tab } from "./types";
+/** 일 장부 (실험실, `labLedger`): 켜고 열 때만 불러온다 */
+const LedgerView = lazy(() => import("./Ledger").then((m) => ({ default: m.LedgerView })));
 
 type Theme = "light" | "dark";
 type View = "agents" | "files" | "search";
@@ -98,6 +102,7 @@ function tabTitle(t: Tab): string {
   if (t.kind === "agent") return t.title;
   if (t.kind === "term") return t.title;
   if (t.kind === "settings") return "설정";
+  if (t.kind === "ledger") return "일 장부";
   return `깃 그래프 · ${base(t.root)}`;
 }
 
@@ -203,6 +208,12 @@ export default function App() {
   /** 프로젝트 추가 창 (아이콘 줄 + : 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
    * `then` = 더한 저장소를 열 곳 (파일 패널을 보고 있었으면 그 저장소로) */
   const [adding, setAdding] = useState<{ step: "choose" | "github"; then?: (r: string) => void; initial?: string } | null>(null);
+  /** 일 장부의 손댈 것 수 (아이콘 줄 배지, Rust가 10분마다 다시 센다) */
+  const [ledgerNeed, setLedgerNeed] = useState(0);
+  useEffect(() => {
+    const off = listenTo<number>("ledger-need", setLedgerNeed);
+    return () => void off.then((f) => f());
+  }, []);
   /** 깃 그래프 비교 칸의 AI 단추: 그 에이전트 대화창 입력칸에 붙일 글 */
   const [paste, setPaste] = useState<{ id: string; text: string; n: number } | null>(null);
   /** 에이전트 목록의 프로젝트 + 로 연 메뉴면 그 폴더에서 띄운다 (탭 줄 + 는 null = 보고 있는 곳) */
@@ -229,6 +240,8 @@ export default function App() {
   const roots_ = useRef(new Map<string, string | null>());
 
   const agents = office ? agentsOf(office) : [];
+  const agentsRef = useRef<Agent[]>([]);
+  agentsRef.current = agents;
   // 에이전트 탭 제목을 지금 이름으로 (+로 막 띄운 에이전트는 목록에 오기 전이라 자리 번호로 열린다)
   useEffect(() => {
     setTabs((ts) => {
@@ -258,6 +271,15 @@ export default function App() {
     };
   }, []);
   const settings = useSettings();
+  // 일 장부는 실험실 (2026-12-16 「일 장부도 실험기능으로 넣어두고 개발할게」): 끄면 단추 · 배지 · 탭을 빼고,
+  // Rust에 알려 뒤에서 10분마다 장부를 만드는 일(git fetch 포함)도 쉬게 한다 (`ledger_on`)
+  const labLedger = settings.labLedger;
+  useEffect(() => {
+    void call("ledger_on", { on: labLedger }).catch(() => {});
+    if (labLedger) return;
+    setLedgerNeed(0);
+    if (tabsRef.current.some((t) => t.key === "ledger")) closeTab("ledger");
+  }, [labLedger]);
   // 처음 켤 때 한 번: 쓸 에이전트 고르기 (미리보기는 주소에 setup=1일 때만, 자가 시험에서는 묻지 않는다)
   const [setup, setSetup] = useState(() => {
     const q = new URLSearchParams(location.search);
@@ -394,6 +416,7 @@ export default function App() {
     } else if (beforeOffice.current && tabs.some((t) => t.key === beforeOffice.current)) setActive(beforeOffice.current);
   };
   const openSettings = () => addTab({ key: "settings", kind: "settings" });
+  const openLedger = () => addTab({ key: "ledger", kind: "ledger" });
   const saveProjects = (ps: string[]) => {
     setProjects(ps);
     remember("ggl.projects", JSON.stringify(ps));
@@ -616,6 +639,11 @@ export default function App() {
       const st = q.get("settings");
       if (st && st !== "1") showSettingsSection(st as Parameters<typeof showSettingsSection>[0]);
       if (st) openSettings();
+      // 일 장부는 실험실: 미리보기 주소로 열면 이번 실행에만 켠다 (설정에 남기지 않는다)
+      if (q.get("ledger")) {
+        setSettings({ labLedger: true }, { save: false });
+        openLedger();
+      }
       if (q.get("pick")) select(q.get("pick")!, false);
       const qo = q.get("quick");
       if (qo) setQuick(qo === "1" ? "" : qo);
@@ -829,6 +857,64 @@ export default function App() {
     setPaste((p) => ({ id, text, n: (p?.n ?? 0) + 1 }));
   };
 
+  // ── 일 장부의 단추: 대화로 데려가기 ──
+  /** 막 띄우거나 깨운 에이전트가 목록에 뜨고 쉬게 될 때까지 (입력칸이 준비되기 전에 붙이면 글이 사라질 수 있다) */
+  const whenReady = async (id: string) => {
+    for (let t = 0; t < 60; t++) {
+      const a = agentsRef.current.find((x) => x.lead.id === id);
+      if (a && a.lead.status !== "working") return;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  };
+  /** 그 대화를 연다: 떠 있으면 그 탭, 퇴근했으면 깨워서, 닫혔으면 같은 대화로 다시 띄워서. 연 에이전트 id */
+  const openTalk = async (talk: LedgerTalk, root: string): Promise<string | null> => {
+    try {
+      if (talk.agent) {
+        openAgent(talk.agent, true);
+        focusTerm();
+        return talk.agent;
+      }
+      say(talk.sleeper ? `깨우는 중 · ${talk.title || "대화"}` : `대화를 이어서 띄우는 중 · ${talk.title || "대화"}`);
+      let id: string;
+      if (talk.sleeper) {
+        await call("wake", { pane: talk.sleeper });
+        id = talk.sleeper;
+      } else {
+        id = await call<string>("ledger_resume", { cwd: talk.cwd || root, session: talk.id, args: launchArgs("claude") });
+      }
+      await whenReady(id);
+      openAgent(id, true);
+      focusTerm();
+      return id;
+    } catch (e) {
+      say(`대화를 열지 못했어요: ${e}`);
+      return null;
+    }
+  };
+  const ledgerAsk = async (to: AskTo, text: string) => {
+    let id: string | null;
+    if ("talk" in to) id = await openTalk(to.talk, to.talk.cwd);
+    else {
+      say("Claude 켜는 중…");
+      try {
+        id = await call<string>("new_tab", { cwd: to.fresh, agent: "claude", args: launchArgs("claude"), command: null, name: null, rules: null });
+        await whenReady(id);
+      } catch (e) {
+        say(`열지 못했어요: ${e}`);
+        return;
+      }
+    }
+    if (id) askAgent(id, text);
+  };
+  const ledgerPush = async (item: LedgerItem) => {
+    try {
+      await call("git_run", { root: item.root, op: { kind: "push", remote: "origin", refspec: item.branch, upstream: !item.upstream } });
+      say(`올렸어요 · ${item.branch}`);
+    } catch (e) {
+      say(`올리지 못했어요: ${e}`);
+    }
+  };
+
   /** 「다음 나 필요」(⇧⌘U, 아이콘 줄 배지, 사무실 칩): 허락 → 안 읽음, 목록 차례로 지금 보는 것 다음 에이전트.
    *  `only`면 그 가운데 하나만 (사무실의 「나 필요」·「보고」 칩) */
   const goNeed = (only?: Need) => {
@@ -936,6 +1022,13 @@ export default function App() {
         <ActButton on={activeTab?.kind === "git"} label={`깃 그래프${hint("git")}`} onClick={toggleGit}>
           <GitIcon size={20} />
         </ActButton>
+        {/* 일 장부 (실험실에서 켰을 때만): 손댈 것 수 = 배지 */}
+        {labLedger && (
+          <ActButton on={activeTab?.kind === "ledger"} label={`일 장부${ledgerNeed ? ` · 손댈 것 ${ledgerNeed}` : ""}`} onClick={openLedger}>
+            <LedgerIcon size={20} />
+            {ledgerNeed > 0 && <i className="badge ask">{ledgerNeed}</i>}
+          </ActButton>
+        )}
         <span className="grow" />
         <ActButton on={activeTab?.kind === "settings"} label={`설정${hint("settings")}`} onClick={openSettings}>
           <Gear size={19} />
@@ -1034,6 +1127,8 @@ export default function App() {
                 <Terminal size={13} />
               ) : t.kind === "settings" ? (
                 <Gear size={13} />
+              ) : t.kind === "ledger" ? (
+                <LedgerIcon size={13} />
               ) : (
                 <GitIcon size={13} />
               );
@@ -1156,6 +1251,20 @@ export default function App() {
                 />
               </Suspense>
             </div>
+          )}
+          {activeTab?.kind === "ledger" && labLedger && (
+            <Suspense fallback={null}>
+              <LedgerView
+                roots={allRoots}
+                onAsk={(to, text) => void ledgerAsk(to, text)}
+                onOpenTalk={(talk, r) => void openTalk(talk, r)}
+                onOpenGit={openGit}
+                onPush={ledgerPush}
+                onNeed={setLedgerNeed}
+                onLater={() => closeTab("ledger")}
+                say={say}
+              />
+            </Suspense>
           )}
           {activeTab?.kind === "settings" && (
             <SettingsView

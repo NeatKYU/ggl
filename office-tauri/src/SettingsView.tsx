@@ -823,6 +823,13 @@ export default function SettingsView(props: Props) {
           desc: "Claude 에이전트를 채팅처럼 읽어요. 끄면 터미널. 허락·고르는 창은 터미널에서 답해요",
           node: <Toggle on={s.labChat} onChange={(labChat) => setSettings({ labChat })} label="채팅 보기" />,
         },
+        {
+          key: "lab-ledger",
+          title: "일 장부",
+          words: "일 장부 배포 잊은 일 커밋 올림 개발계 운영 실험",
+          desc: "에이전트로 한 일이 운영까지 나갔는지 봐요. 켜면 도크 아래에 장부 단추가 생기고, 10분마다 저장소를 다시 봐요",
+          node: <Toggle on={s.labLedger} onChange={(labLedger) => setSettings({ labLedger })} label="일 장부" />,
+        },
       ],
     },
     {
