@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import type { CustomAgent } from "./types";
 
 export type Settings = {
-  /** 사무실 직원 걷기·목록의 맥박을 움직인다 */
+  /** 로딩 글자 · 상태 점 맥박을 움직인다 */
   motion: boolean;
   /** 움직임을 초당 몇 번 옮길지 */
   fps: number;
@@ -27,9 +27,7 @@ export type Settings = {
   /** 새 Codex의 추론 강도 (`-c model_reasoning_effort=`). 빈 글이면 Codex 설정 그대로 */
   codexEffort: string;
   codexArgs: string;
-  /** 사무실에서 직원이 걷는 빠르기: 초당 걸음 수 (`WALK.min`~`WALK.max`, 설정의 밀대) */
-  walk: number;
-  /** 앱을 켤 때 열 탭 (none = 탭 없이 바탕의 사무실) */
+  /** 앱을 켤 때 열 탭 (none = 탭 없이 빈 안내) */
   startTab: "none" | "git";
   /** 탭 줄의 + 메뉴에 보일 에이전트 (agents.rs 목록의 id). null이면 아직 안 골랐다: 처음 켤 때 묻는다 */
   agents: string[] | null;
@@ -62,7 +60,6 @@ export const DEFAULTS: Settings = {
   codexModel: "",
   codexEffort: "",
   codexArgs: "",
-  walk: 30,
   startTab: "none",
   agents: null,
   customAgents: [],
@@ -81,7 +78,6 @@ export const NOTIFY_SOUNDS = ["Glass", "Ping", "Tink", "Pop", "Purr", "Hero", "S
  * 걷는 빠르기 (초당 걸음, 설정의 밀대).
  * far = 먼 길도 이 걸음 수 안에 닿는다 (길이 더 길면 한 걸음에 여러 칸)
  */
-export const WALK = { min: 5, max: 60, normal: 30, far: 24 };
 
 /** 고르기 전(예전 Skein에서 넘어온 사람)에는 Claude·Codex만 */
 export const FIRST_AGENTS = ["claude", "codex"];
@@ -125,8 +121,6 @@ function load(): Settings {
       keys && typeof keys === "object" && !Array.isArray(keys)
         ? Object.fromEntries(Object.entries(keys).filter(([, v]) => typeof v === "string"))
         : {};
-    const w: unknown = s.walk;
-    s.walk = typeof w === "number" && Number.isFinite(w) ? Math.min(WALK.max, Math.max(WALK.min, Math.round(w))) : WALK.normal;
     const muted: unknown = s.notifyMuted;
     s.notifyMuted = Array.isArray(muted) ? muted.filter((m): m is string => typeof m === "string") : [];
     if (typeof s.notifySound !== "string") s.notifySound = DEFAULTS.notifySound;

@@ -4,7 +4,6 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import AgentTab from "./AgentTab";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
-import OfficeFloor from "./OfficeFloor";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
 import { AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useShowBusy } from "./agents";
@@ -170,7 +169,7 @@ export default function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   /**
-   * 대화창에 포커스를 보내 달라는 부탁 수. 사람이 에이전트·터미널 탭을 열 때(옆 패널·탭 줄·사무실을 누르거나 + 로 새로 띄울 때)
+   * 대화창에 포커스를 보내 달라는 부탁 수. 사람이 에이전트·터미널 탭을 열 때(옆 패널·탭 줄을 누르거나 + 로 새로 띄울 때)
    * 하나 늘리면 그 대화창이 입력칸에 포커스를 준다 (2026-12-10 「탭 클릭하고 터미널 또 클릭해야함」, `AgentTerminal`의 `focusKey`)
    */
   const [termFocus, setTermFocus] = useState(0);
@@ -339,12 +338,11 @@ export default function App() {
     document.documentElement.classList.toggle("still", !settings.motion || reducedMotion());
   }, [settings.fps, settings.motion]);
 
-  // 에이전트의 활동(지금 쓰는 도구 → 갈 곳)은 사무실(고른 탭이 없을 때의 바탕)이 보이면 모든 에이전트 것을 읽는다
-  // (쉬거나 끝낸 에이전트도 뒤에 돌려 둔 일(하청)이 있을 수 있다). 탭을 보는 동안은 허락·안 읽음인 에이전트만:
-  // 맥 알림에 무엇을 허락해 달라는지 · 마지막 말을 적는다 (일하지 않으니 상태가 바뀔 때 한 번 읽는다)
+  // 에이전트의 활동은 허락 · 안 읽음인 에이전트만 읽는다: 맥 알림에 무엇을 허락해 달라는지 · 마지막 말
+  // (일하지 않으니 상태가 바뀔 때 한 번 읽는다). 사무실이 보일 때 모든 에이전트 것을 읽던 것은 사무실과 같이 뺐다
   const viewingId = activeTab?.kind === "agent" ? activeTab.id : null;
   const activities = useActivities(
-    agents.filter((a) => !activeTab || a.lead.status === "blocked" || a.lead.status === "done").map((a) => a.lead.id),
+    agents.filter((a) => a.lead.status === "blocked" || a.lead.status === "done").map((a) => a.lead.id),
     agents,
   );
   const activitiesNow = useRef(activities);
@@ -401,20 +399,11 @@ export default function App() {
     setActive(key);
   };
   const openGit = (r: string) => addTab({ key: `git:${r}`, kind: "git", root: r });
-  // 켤 때 열 탭 (설정). 사무실이면 탭 없이 바탕의 사무실. 미리보기 주소 값으로 연 때는 그 값을 따른다
+  // 켤 때 열 탭 (설정). 미리보기 주소 값으로 연 때는 그 값을 따른다
   useEffect(() => {
     if ([...query.keys()].length) return;
     if (getSettings().startTab === "git" && root) openGit(root);
   }, []);
-  /** 사무실을 보기 전에 보던 탭 (다시 누르면 돌아간다) */
-  const beforeOffice = useRef<string | null>(null);
-  /** ⌃⇧A, 에이전트 패널의 사무실 단추: 열린 탭은 그대로 두고 오른쪽에 큰 사무실 ↔ 보던 탭 */
-  const toggleOffice = () => {
-    if (activeTab) {
-      beforeOffice.current = activeTab.key;
-      setActive(null);
-    } else if (beforeOffice.current && tabs.some((t) => t.key === beforeOffice.current)) setActive(beforeOffice.current);
-  };
   const openSettings = () => addTab({ key: "settings", kind: "settings" });
   const openLedger = () => addTab({ key: "ledger", kind: "ledger" });
   const saveProjects = (ps: string[]) => {
@@ -634,7 +623,6 @@ export default function App() {
       const path = q.get("edit");
       if (r && path) openFile({ root: r, path, diff: q.get("diff") === "1" });
       if (r && q.get("git") === "1") openGit(r);
-      if (q.get("map") === "1") setActive(null);
       // 설정 탭 (settings=1, 묶음을 바로 보려면 settings=<묶음 id> 예: lab)
       const st = q.get("settings");
       if (st && st !== "1") showSettingsSection(st as Parameters<typeof showSettingsSection>[0]);
@@ -677,7 +665,6 @@ export default function App() {
       quickOpen: () => openQuick(),
       findFiles: () => openSearch(),
       git: () => toggleGit(),
-      office: () => toggleOffice(),
       settings: () => openSettings(),
       agents: () => showView("agents"),
       files: () => showView("files"),
@@ -915,8 +902,7 @@ export default function App() {
     }
   };
 
-  /** 「다음 나 필요」(⇧⌘U, 아이콘 줄 배지, 사무실 칩): 허락 → 안 읽음, 목록 차례로 지금 보는 것 다음 에이전트.
-   *  `only`면 그 가운데 하나만 (사무실의 「나 필요」·「보고」 칩) */
+  /** 「다음 나 필요」(⇧⌘U, 아이콘 줄 배지): 허락 → 안 읽음, 목록 차례로 지금 보는 것 다음 에이전트. `only`면 그 가운데 하나만 */
   const goNeed = (only?: Need) => {
     const q = needQueue(agents, only);
     if (!q.length) return say(only === "done" ? "안 읽은 보고가 없어요" : "나를 기다리는 에이전트가 없어요");
@@ -1057,8 +1043,6 @@ export default function App() {
               ending={ending}
               waking={waking}
               errors={errors}
-              officeOn={!activeTab}
-              onOffice={toggleOffice}
               shellOn={activeTab?.kind === "term" ? activeTab.pane : null}
               projects={projects}
               onRemoveProject={(r) => saveProjects(projects.filter((p) => p !== r))}
@@ -1163,7 +1147,7 @@ export default function App() {
               on && dropTab && <DropGhost key="drop-ghost" paths={dropTab} />,
             ];
           })}
-          {/* 고른 탭이 없으면(사무실) 새 탭은 맨 끝에 붙는다 */}
+          {/* 고른 탭이 없으면 새 탭은 맨 끝에 붙는다 */}
           {dropTab && !tabs.some((t) => t.key === active) && <DropGhost paths={dropTab} />}
           <button
             ref={addButton}
@@ -1305,18 +1289,15 @@ export default function App() {
                 </div>
               ),
           )}
-          {/* 고른 탭이 없으면(탭이 없거나 사무실 단추·⌃⇧A로 비웠으면) 바탕에 사무실 */}
+          {/* 고른 탭이 없으면 빈 안내 (사무실은 2026-12-16에 뺐다: 「사무실은 이제 필요없을 거 같아 삭제해줘」) */}
           {!activeTab && (
-            <OfficeFloor
-              agents={agents}
-              activities={activities}
-              onNeed={goNeed}
-              onOpen={(id, pin) => {
-                openAgent(id, pin);
-                focusTerm();
-              }}
-              selected={selected}
-            />
+            <div className="stage-empty idle-hint">
+              <b>{agents.length ? "왼쪽에서 에이전트를 골라요" : "에이전트가 없어요"}</b>
+              <span>
+                새 에이전트 · 터미널은 탭 줄의 + {hint("newTab").trim()}
+                {waiting.length + reports.length > 0 && ` · 나를 기다리는 에이전트로 ${hint("nextNeed").trim()}`}
+              </span>
+            </div>
           )}
           {toast && <div className="toast">{toast}</div>}
         </div>

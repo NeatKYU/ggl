@@ -7,7 +7,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onFrame, reducedMotion } from "./ticker";
 import { agentName } from "./agentKinds";
 import { KindMark } from "./agentNode";
-import { hint } from "./shortcuts";
 import { FolderIcon } from "./fileIcons";
 import { teamColor, teamNames, useTeams } from "./teams";
 import { setSettings, useSettings } from "./settings";
@@ -15,7 +14,6 @@ import {
   Alarm,
   Bell,
   BellOff,
-  Building,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -296,10 +294,6 @@ type PanelProps = {
   ending: string[];
   waking: string | null;
   errors: Record<string, string>;
-  /** 오른쪽에 큰 사무실을 보고 있다 (열린 탭은 그대로 두고 바탕을 보는 중) */
-  officeOn: boolean;
-  /** 사무실 보기 ↔ 보던 탭 (⌃⇧A) */
-  onOffice: () => void;
   /** 지금 탭이 이 터미널 자리다 (그 줄을 칠한다) */
   shellOn: string | null;
   /** 사용자가 더한 프로젝트 (저장소 맨 위 폴더, 아이콘 줄의 + 로 더한다). 에이전트가 없어도 목록에 폴더로 보인다 */
@@ -485,17 +479,6 @@ export function AgentsPanel(props: PanelProps) {
         <span className="pane-title">에이전트</span>
         <span className="count">{agents.length}</span>
         <span className="grow" />
-        {/* 사무실 단추는 아이콘만, 퇴근 단추 왼쪽에 (2026-12-10 「사무실 버튼 퇴근 아이콘 왼편에 아이콘만」) */}
-        <button
-          type="button"
-          className={`ib toggle${props.officeOn ? " on" : ""}`}
-          aria-pressed={props.officeOn}
-          aria-label="사무실 보기"
-          onClick={props.onOffice}
-          title={`${props.officeOn ? "보던 탭으로" : "오른쪽에 사무실 보기"}${hint("office")}`}
-        >
-          <Building size={15} />
-        </button>
         {/* 퇴근 창 (2026-12-15 1안): 모두 퇴근과 퇴근 명부(깨우기)를 한 창에. 퇴근 명부는 목록 아래에 늘 펼쳐 두던 것을 뺐다 */}
         <IconButton
           label={

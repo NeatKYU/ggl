@@ -1,19 +1,19 @@
 // 설정 탭 (⌘,): 왼쪽 목차(묶음마다 아이콘) + 오른쪽에 고른 묶음. 위쪽 찾기 칸에 치면 모든 묶음에서 맞는 줄만 모아 보여 준다.
 // 바꾸면 바로 적용되고 이 컴퓨터에 남는다. 시안: 캔버스 "ggl 설정 화면 시안"의 A.
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import logoUrl from "./assets/logo-128.png";
 import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
-import { Bell, Bot, Building, Files, Flask, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
+import { Bell, Bot, Files, Flask, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { GithubMark } from "./brandIcons";
 import { forgetRepos, GithubLogin, useGithubStatus } from "./github";
 import { call } from "./bridge";
 import { ago, PairQR, useMobile } from "./MobileSettings";
-import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, NOTIFY_SOUNDS, setSettings, useSettings, WALK, type Settings } from "./settings";
+import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, NOTIFY_SOUNDS, setSettings, useSettings, type Settings } from "./settings";
 import { resetSizes } from "./split";
 import {
   chordOf,
@@ -53,7 +53,6 @@ type Props = {
  *  GitHub = 프로젝트 추가 창의 GitHub 마크 */
 const ICONS = {
   look: Palette,
-  office: Building,
   notify: Bell,
   agents: Bot,
   editor: Files,
@@ -319,22 +318,6 @@ function Stepper({ value, min, max, unit, onChange }: { value: number; min: numb
   );
 }
 
-/** 밀대: 끌어서 잘게 맞춘다 (양 끝 글 · 지금 값). 칠한 부분 = 지금 값까지 */
-function Slider({ value, min, max, ends, unit, label, onChange }: { value: number; min: number; max: number; ends: [string, string]; unit?: string; label: string; onChange: (v: number) => void }) {
-  const fill = `${((value - min) / (max - min)) * 100}%`;
-  return (
-    <span className="set-slider">
-      <small>{ends[0]}</small>
-      <input type="range" min={min} max={max} step={1} value={value} aria-label={label} style={{ "--fill": fill } as CSSProperties} onChange={(e) => onChange(Number(e.currentTarget.value))} />
-      <small>{ends[1]}</small>
-      <b>
-        {value}
-        {unit}
-      </b>
-    </span>
-  );
-}
-
 /** 한 줄: 찾기에 쓸 글(title·desc·words)과 그리는 법 */
 type Item = { key: string; title: string; desc?: string; words?: string; node?: ReactNode; below?: ReactNode };
 type Section = { id: SectionId; name: string; note?: string; items: Item[] };
@@ -434,30 +417,18 @@ export default function SettingsView(props: Props) {
         {
           key: "motion",
           title: "움직임",
-          desc: "사무실 걷기, 로딩 글자, 상태 점 맥박. 끄면 CPU를 가장 덜 써요",
+          desc: "로딩 글자, 상태 점 맥박. 끄면 CPU를 가장 덜 써요",
           words: "애니메이션 초당",
           node: <Choice label="움직임" value={motion} options={[["off", "끔"], ["light", "가볍게"], ["smooth", "부드럽게"]]} onChange={setMotion} />,
         },
         { key: "font", title: "글자 크기", desc: "대화창과 편집기", words: "폰트", node: <Stepper value={s.termFontSize} min={10} max={20} unit="px" onChange={setFont} /> },
-      ],
-    },
-    {
-      id: "office",
-      name: "사무실",
-      items: [
         {
+          // 사무실 묶음에 있던 것 (사무실은 2026-12-16에 뺐다): 탭 없이 켜면 빈 안내
           key: "start",
           title: "켤 때 열기",
-          desc: "사무실 = 탭 없이 바탕의 사무실",
+          desc: "빈 화면 = 탭 없이 「왼쪽에서 에이전트를 골라요」",
           words: "시작",
-          node: <Choice label="켤 때 열기" value={s.startTab === "git" ? "git" : "none"} options={[["none", "사무실"], ["git", "깃 그래프"]]} onChange={set("startTab")} />,
-        },
-        {
-          key: "walk",
-          title: "걷는 속도",
-          desc: `초당 걸음 수, 보통 ${WALK.normal}. 먼 길도 ${(WALK.far / s.walk).toFixed(1)}초 안에 닿아요`,
-          words: "이동 빠르기 슬라이더",
-          node: <Slider label="걷는 속도" value={s.walk} min={WALK.min} max={WALK.max} ends={["느리게", "빠르게"]} unit="걸음" onChange={set("walk")} />,
+          node: <Choice label="켤 때 열기" value={s.startTab === "git" ? "git" : "none"} options={[["none", "빈 화면"], ["git", "깃 그래프"]]} onChange={set("startTab")} />,
         },
       ],
     },

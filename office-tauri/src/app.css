@@ -177,6 +177,10 @@ svg { flex: 0 0 auto; }
 /* ── 뼈대: 아이콘 줄 | 옆 패널 | 가운데, 아래 상태 줄 ── */
 .frame { display: grid; grid-template-columns: 56px 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 30px; height: 100vh; }
 .frame.no-side { grid-template-columns: 56px minmax(0, 1fr); }
+/* 탭이 없을 때 가운데 빈 안내 (사무실 대신) */
+.stage-empty.idle-hint { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.idle-hint b { color: var(--text-2); font-size: 15px; font-weight: 600; }
+.idle-hint span { color: var(--muted); font-size: 12.5px; }
 
 .actbar { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0 8px; }
 /* 왼쪽 위 로고 = 앱 아이콘과 같은 그림. 밝은 테마는 src/assets/logo.svg, 어두운 테마는 logo-dark.svg */
@@ -845,30 +849,6 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 
 .brand { flex: 0 0 auto; display: block; }
 
-/* 에이전트 패널 머리의 사무실 단추: 오른쪽에 큰 사무실 ↔ 보던 탭 */
-/* 사무실 (OfficeFloor.tsx, 그림은 officeArt.ts의 캔버스): 한눈에 들어오게 줄여 그리고, 너무 작아질 때만 스크롤 */
-.of { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }
-.of-legend { display: flex; align-items: center; gap: 14px; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.of-legend b { color: var(--text); font: 700 13px "SF Mono", ui-monospace, Menlo, monospace; }
-.of-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; border-radius: 12px; background: var(--bg); }
-.of-scroll canvas { display: block; margin: 0 auto; }
-.of-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); pointer-events: none; }
-/* 방 이름표를 두 번 눌러 팀 이름 바꾸기 (그 이름표 자리에 뜬다) */
-.of-rename {
-  position: absolute;
-  z-index: 2;
-  box-sizing: border-box;
-  padding: 0 4px;
-  border: 1px solid var(--brand);
-  border-radius: 5px;
-  outline: none;
-  background: var(--surface);
-  box-shadow: 0 0 0 3px var(--brand-soft);
-  color: var(--text);
-  font-family: "SF Mono", ui-monospace, Menlo, "Apple SD Gothic Neo", monospace;
-  font-weight: 700;
-}
-.of-rename::placeholder { color: var(--muted); font-weight: 400; }
 
 /* 바뀐 파일 줄 (깃 그래프) */
 .chg { list-style: none; margin: 0 -6px; padding: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -1100,19 +1080,6 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .set-step button:hover:not(:disabled) { background: var(--surface); }
 .set-step button:disabled { opacity: 0.35; cursor: default; }
 .set-step b { min-width: 42px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-/* 밀대 (걷는 속도). --fill = 지금 값까지 칠 */
-.set-slider { display: inline-flex; align-items: center; gap: 10px; }
-.set-slider small { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.set-slider b { min-width: 44px; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.set-slider input {
-  -webkit-appearance: none; appearance: none; width: 180px; height: 4px; margin: 0; border-radius: 999px; cursor: pointer;
-  background: linear-gradient(var(--brand), var(--brand)) 0 / var(--fill, 50%) 100% no-repeat, var(--line-2);
-}
-.set-slider input::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px var(--line-2), var(--shadow); transition: transform 0.1s;
-}
-.set-slider input:active::-webkit-slider-thumb { transform: scale(1.15); }
-.set-slider input:focus-visible { outline: 2px solid var(--brand); outline-offset: 6px; }
 .set-select { height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12.5px; }
 .set-btn {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border: 1px solid var(--line-2); border-radius: 8px;

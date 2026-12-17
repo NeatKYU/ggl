@@ -224,33 +224,6 @@ export async function run(kind: string, log: string, q?: URLSearchParams) {
     else localStorage.setItem("ggl.agentOrder", before);
     return;
   }
-  if (kind === "office") {
-    await sleep(2500);
-    // 열린 탭이 없으면 바탕에 사무실이 있다
-    await sleep(3000);
-    const { officeLive } = await import("./OfficeFloor");
-    const cv = document.querySelector<HTMLCanvasElement>(".of-scroll canvas");
-    if (!cv) return write("  사무실이 안 열렸어요");
-    // 10초 동안 그린 장면 수 (일하는 직원이 있으면 초당 6번쯤, 모두 쉬면 0)
-    const d0 = officeLive.draws;
-    await sleep(10_000);
-    const drawn = officeLive.draws - d0;
-    const r = cv.getBoundingClientRect();
-    const a = officeLive.actors[0];
-    let opened = "없음";
-    if (a) {
-      const at = { bubbles: true, clientX: r.left + a.x, clientY: r.top + a.y };
-      cv.dispatchEvent(new PointerEvent("pointermove", at));
-      cv.dispatchEvent(new MouseEvent("click", at));
-      await sleep(800);
-      opened = [...document.querySelectorAll(".tab")].map((t) => t.textContent?.trim()).join(" | ");
-    }
-    await write(
-      `  직원 ${officeLive.actors.length} · 걷는 중 ${officeLive.actors.filter((x) => x.walking).length} · 캔버스 ${Math.round(r.width)}×${Math.round(r.height)}` +
-        ` · 10초에 그린 장면 ${drawn} (움직임 ${officeLive.instant ? "끔" : officeLive.busy ? "도는 중" : "쉼"})\n  첫 직원 ${a?.id ?? "없음"}을 누른 뒤 탭: ${opened}`,
-    );
-    return;
-  }
   if (kind === "shiftenter") {
     // 글자 · Shift+Enter · 숫자를 차례로 넣고 (키를 친 것과 같은 길), 대화창이 그린 입력칸과 커서 줄을 적는다
     const until = performance.now() + 15_000;
