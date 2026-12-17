@@ -481,9 +481,14 @@ svg { flex: 0 0 auto; }
 /* 쉬는데 뒤에서 도는 일이 있다 (뒤로 돌린 명령 · Monitor · Codex background terminal, agents.tsx의 `inBackground`, 2026-12-17
    「background나 shell로 뒤에서 작업하고있으면 쉬고있는거랑은 구분지어줘」): 쉬는 중의 회색 링 대신 일하는 색 점선 링, 맥박은 없다 */
 .rm.idle.bg { box-shadow: none; border: 1.5px dashed var(--st-work); }
+.rm.sleeping { --ring: var(--line-2); box-shadow: none; border: 1.5px dashed var(--line-2); }
 .rm.idle svg, .rm.quiet svg, .rm.unknown svg { opacity: 0.55; }
+.rm.sleeping svg { opacity: 0.4; }
 .rm-bd { position: absolute; z-index: 1; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--st-ask); box-shadow: 0 0 0 2px var(--surface); }
 .rm-bd.done { background: var(--st-done); }
+/* 퇴근한 에이전트 줄 (agents.tsx의 SleeperRow, P3): 그 프로젝트 안에 흐리게, 깨우기 · 종료는 줄 끝 … 메뉴 (에이전트 줄과 같다) */
+.row.sleeping { cursor: default; }
+.row.sleeping .row-title { color: var(--muted); }
 /* 링의 맥박 (일하는 중 · 안 읽음 · 허락 기다림): 가운데(아이콘)는 비우고 링 자리부터 바깥으로 링 색 빛이 번진다 = 개기일식의 코로나.
    34px 그림 하나가 0.9 ↔ 1.08배로 숨 쉬어서 빛 끝이 줄(34px) 안팎에 머문다. will-change는 멈춰 있을 때도 레이어를 쥐어서 쓰지 않는다 */
 .rm .sd-ring {

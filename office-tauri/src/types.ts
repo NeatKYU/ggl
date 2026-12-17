@@ -62,6 +62,8 @@ export type Sleeper = {
   /** 퇴근한 시각 (유닉스 초) */
   slept_at: number;
   saved_mb: number;
+  /** 일하던 폴더 (그 프로젝트 묶음의 + 로 띄울 곳). 예전 명부에는 없다 */
+  cwd?: string;
 };
 
 /** 키퍼의 셸 자리 (탭 줄 + → 새 터미널, 에이전트가 끝나고 남은 셸). Skein을 꺼도 남는다 */

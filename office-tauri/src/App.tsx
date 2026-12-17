@@ -997,6 +997,16 @@ export default function App() {
       setWaking(null);
     }
   };
+  /** 퇴근 명부에서 빼기 (왼쪽 목록 퇴근한 줄의 … 메뉴 「에이전트 종료」): 다시 깨울 수 없게 될 뿐 대화 기록은 남는다 */
+  const endSleeper = async (s: Sleeper) => {
+    try {
+      await call("sleeper_end", { pane: s.pane, session: s.session });
+      say(`퇴근 명부에서 뺐어요 · ${s.title}`);
+      setErrors(({ [s.pane]: _, ...rest }) => rest);
+    } catch (e) {
+      setErrors((x) => ({ ...x, [s.pane]: String(e) }));
+    }
+  };
 
   /** 목록에서 에이전트(또는 팀원)를 눌렀다: 그 팀장의 탭을 오른쪽에 연다 */
   const select = async (id: string, pin: boolean) => {
@@ -1254,6 +1264,7 @@ export default function App() {
     onSleep: sleep,
     onEnd: end,
     onWake: wake,
+    onEndSleeper: endSleeper,
     onOpenShell: (s) => {
       openShell(s.pane, s.cwd);
       focusTerm();

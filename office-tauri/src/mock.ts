@@ -75,7 +75,10 @@ const OFFICE: Office = {
       kind: "claude",
       slept_at: now - 3600,
       saved_mb: 230,
+      cwd: `${HOME}/sleep-test`,
     },
+    // 떠 있는 에이전트가 있는 프로젝트 안에도 (2026-12-17 화면 점검 P3)
+    { pane: "k31", session: "5c0ffee1", title: "결제 화면 손보기", project: "Sun-Onboarding", kind: "claude", slept_at: now - 86400 * 2, saved_mb: 310, cwd: `${HOME}/dev/client/Sun-Onboarding` },
   ],
   shells: [
     { pane: "k20", cwd: `${HOME}/skein/office-tauri`, program: "npm", left_by: null, mem_mb: 180 },
@@ -846,6 +849,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     agent_type: cmd === "agent_type" && mockTerm.set(String(args?.pane ?? ""), String(args?.text ?? "")) ? null : null,
     focus: null,
     wake: null,
+    sleeper_end: null,
     sleep_agents: [],
     accounts: ACCOUNTS,
     disk_free: { free: 56_180_933_824, total: 494_384_795_648 },

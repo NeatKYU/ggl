@@ -841,6 +841,24 @@ async fn wake(app: AppHandle, pane: String) -> Result<(), String> {
     job.await.map_err(|e| e.to_string())?
 }
 
+/// 퇴근 명부에서 뺀다 (왼쪽 목록 퇴근한 줄의 … 메뉴 「에이전트 종료」, 2026-12-17): 다시 깨울 수 없게 될 뿐 대화 기록은 남는다
+#[tauri::command]
+async fn sleeper_end(app: AppHandle, pane: String, session: String) -> Result<(), String> {
+    let job = tauri::async_runtime::spawn_blocking(move || {
+        let file = app.state::<SleepersFile>().0.clone();
+        let mut list = sleep::load(&file);
+        let before = list.len();
+        list.retain(|s| !(s.pane == pane && s.session == session));
+        if list.len() == before {
+            return Err("퇴근 명부에 없어요".to_string());
+        }
+        sleep::save(&file, &list)?;
+        app.state::<Kick>().send();
+        Ok(())
+    });
+    job.await.map_err(|e| e.to_string())?
+}
+
 /// 일 장부를 켰는지 (설정 › 실험실 › 일 장부, 2026-12-16). 화면이 켤 때와 설정을 바꿀 때 `ledger_on`으로 알린다.
 /// 알리기 전(창이 아직 안 떴다)과 꺼져 있을 때는 장부를 만들지 않는다 (git fetch도 안 한다)
 static LEDGER_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1062,6 +1080,7 @@ fn main() {
             account_usage,
             account_use,
             wake,
+            sleeper_end,
             project,
             git_graph,
             git_discard,
