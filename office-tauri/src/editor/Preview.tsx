@@ -11,6 +11,7 @@ import { StyleModule } from "style-mod";
 import { call } from "../bridge";
 import { parserFor } from "./languages";
 import { highlightStyle, type Palette } from "./themes";
+import { noteFiles, resolveNote } from "./notes";
 
 export type PreviewHandle = {
   /** 편집기 맨 위에 보이는 줄 (0부터, 소수면 그 줄 안의 위치) */
@@ -139,12 +140,133 @@ function slugger() {
   };
 }
 
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ENTITY_OF[c]);
+const ENTITY_OF: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+/** 제목 글 → 그 제목의 id (`slugger`와 같은 규칙, 같은 이름 번호는 빼고) */
+const slugOf = (text: string) =>
+  text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+
+const PICTURE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
+
+/** `대상#제목|보일 글` → 나눈 것 */
+function wikiParts(inner: string) {
+  const bar = inner.indexOf("|");
+  const target = (bar < 0 ? inner : inner.slice(0, bar)).trim();
+  const alias = bar < 0 ? "" : inner.slice(bar + 1).trim();
+  const hash = target.indexOf("#");
+  return { file: hash < 0 ? target : target.slice(0, hash).trim(), head: hash < 0 ? "" : target.slice(hash + 1).trim(), alias };
+}
+
+/**
+ * 옵시디언 노트 문법 (2026-12-17 「옵시디언을 여기서 내가 편집」). 링크·그림은 이름만 `data-note`·`data-wiki`에 두고,
+ * 그린 뒤에 프로젝트 파일 목록에서 찾는다 (Preview의 effect, `notes.ts`의 `resolveNote`).
+ * `[[노트]]` `[[노트#제목|글]]` `[[#제목]]` · `![[그림.png|300]]` · `![[노트]]`(끼워 넣기 대신 링크) · `==칠한 글==`
+ */
+const obsidianSyntax = {
+  extensions: [
+    {
+      name: "wikiEmbed",
+      level: "inline" as const,
+      start: (src: string) => (src.indexOf("![[") < 0 ? undefined : src.indexOf("![[")),
+      tokenizer(src: string) {
+        const m = /^!\[\[([^\]\n]+?)\]\]/.exec(src);
+        if (m) return { type: "wikiEmbed", raw: m[0], inner: m[1] };
+      },
+      renderer(t: Tokens.Generic) {
+        const { file, head, alias } = wikiParts(t.inner);
+        if (PICTURE.test(file)) {
+          const size = /^(\d+)(?:x(\d+))?$/.exec(alias);
+          const dims = size ? ` width="${size[1]}"${size[2] ? ` height="${size[2]}"` : ""}` : "";
+          return `<img data-wiki="${esc(file)}" alt="${esc(size || !alias ? file : alias)}"${dims}>`;
+        }
+        const label = alias || (head ? `${file} › ${head}` : file);
+        return `<a class="md-wiki md-embed" href="#" data-note="${esc(file)}" data-head="${esc(head)}">${esc(label)}</a>`;
+      },
+    },
+    {
+      name: "wikiLink",
+      level: "inline" as const,
+      start: (src: string) => (src.indexOf("[[") < 0 ? undefined : src.indexOf("[[")),
+      tokenizer(src: string) {
+        const m = /^\[\[([^\]\n]+?)\]\]/.exec(src);
+        if (m) return { type: "wikiLink", raw: m[0], inner: m[1] };
+      },
+      renderer(t: Tokens.Generic) {
+        const { file, head, alias } = wikiParts(t.inner);
+        const label = alias || (file && head ? `${file} › ${head}` : file || head);
+        return `<a class="md-wiki" href="#" data-note="${esc(file)}" data-head="${esc(head)}">${esc(label)}</a>`;
+      },
+    },
+    {
+      name: "highlight",
+      level: "inline" as const,
+      start: (src: string) => (src.indexOf("==") < 0 ? undefined : src.indexOf("==")),
+      tokenizer(this: { lexer: { inlineTokens: (s: string) => Token[] } }, src: string) {
+        const m = /^==(?=\S)([^\n]*?\S)==/.exec(src);
+        if (m) return { type: "highlight", raw: m[0], text: m[1], tokens: this.lexer.inlineTokens(m[1]) };
+      },
+      renderer(this: { parser: { parseInline: (t: Token[]) => string } }, t: Tokens.Generic) {
+        return `<mark>${this.parser.parseInline(t.tokens ?? [])}</mark>`;
+      },
+    },
+  ],
+};
+
+/** 콜아웃 종류 → 색 묶음 (옵시디언 기본 종류와 별명) */
+const CALLOUT: Record<string, string> = {
+  note: "blue", info: "blue", todo: "blue", abstract: "cyan", summary: "cyan", tldr: "cyan",
+  tip: "cyan", hint: "cyan", important: "cyan", success: "green", check: "green", done: "green",
+  question: "yellow", help: "yellow", faq: "yellow", warning: "orange", caution: "orange", attention: "orange",
+  failure: "red", fail: "red", missing: "red", danger: "red", error: "red", bug: "red",
+  example: "purple", quote: "gray", cite: "gray",
+};
+
+/** `%%주석%%`을 뺀다 (줄 수는 그대로, 코드 블록 안은 둔다) */
+function dropComments(text: string): string {
+  if (!text.includes("%%")) return text;
+  const fence = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\S\n]*$/gm;
+  let out = "";
+  let at = 0;
+  const strip = (s: string) => s.replace(/%%[\s\S]*?%%/g, (c) => c.replace(/[^\n]/g, ""));
+  for (const m of text.matchAll(fence)) {
+    out += strip(text.slice(at, m.index)) + m[0];
+    at = m.index! + m[0].length;
+  }
+  return out + strip(text.slice(at));
+}
+
+/** 앞머리(--- … ---) → 속성 표 (옵시디언 「속성」처럼: 이름 | 값, 목록 값은 쉼표로) */
+function properties(yaml: string): string {
+  const rows: [string, string[]][] = [];
+  for (const line of yaml.split(/\r?\n/)) {
+    const kv = /^([^\s:#-][^:]*):[ \t]*(.*)$/.exec(line);
+    if (kv) {
+      const v = kv[2].trim();
+      const list = /^\[(.*)\]$/.exec(v);
+      rows.push([kv[1].trim(), list ? list[1].split(",").map((x) => x.trim()).filter(Boolean) : v ? [v] : []]);
+      continue;
+    }
+    const item = /^\s*-\s+(.*)$/.exec(line);
+    if (item && rows.length) rows[rows.length - 1][1].push(item[1].trim());
+  }
+  if (!rows.length) return "";
+  const unquote = (v: string) => v.replace(/^(["'])(.*)\1$/, "$2");
+  const body = rows
+    .map(([k, vs]) => `<div class="md-prop"><span>${esc(k)}</span><span>${esc(vs.map(unquote).join(", ")) || "—"}</span></div>`)
+    .join("");
+  return `<div class="md-props" data-line="0">${body}</div>\n`;
+}
+
 /** 맨 위 블록에 원본 줄 번호를 달아 HTML로 */
 function render(text: string): string {
-  // 앞머리(--- … ---)는 빈 줄로 바꿔서 줄 번호는 그대로 두고 화면에서는 뺀다
-  const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text);
+  // 앞머리(--- … ---)는 빈 줄로 바꿔서 줄 번호는 그대로 두고, 화면에는 속성 표로
+  const front = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+  const props = front ? properties(front[1]) : "";
   if (front) text = front[0].replace(/[^\n]/g, "") + text.slice(front[0].length);
+  text = dropComments(text);
   const md = new Marked({ gfm: true });
+  md.use(obsidianSyntax);
   const lineOf = new Map<Token, number>();
   const slug = slugger();
   const base = new Renderer();
@@ -165,7 +287,19 @@ function render(text: string): string {
         return mark(base.code.call(this, t), t);
       },
       blockquote(t: Tokens.Blockquote) {
-        return mark(base.blockquote.call(this, t), t);
+        const inner = this.parser.parse(t.tokens);
+        // 옵시디언 콜아웃: 첫 줄이 `> [!종류] 제목` (`-`는 접힘, `+`는 펼친 접기)
+        const m = /^<p>\[!([\w-]+)\]([+-]?)[ \t]*([^\n]*?)(\n|<\/p>\n?)/.exec(inner);
+        if (!m) return mark(`<blockquote>\n${inner}</blockquote>\n`, t);
+        const kind = m[1].toLowerCase();
+        const title = m[3] || esc(kind[0].toUpperCase() + kind.slice(1));
+        const rest = (m[4] === "\n" ? "<p>" : "") + inner.slice(m[0].length);
+        const color = CALLOUT[kind] ?? "blue";
+        const body = rest.trim() ? `<div class="md-callout-body">${rest}</div>` : "";
+        const html = m[2]
+          ? `<details class="md-callout c-${color}"${m[2] === "+" ? " open" : ""}><summary class="md-callout-title">${title}</summary>${body}</details>\n`
+          : `<div class="md-callout c-${color}"><div class="md-callout-title">${title}</div>${body}</div>\n`;
+        return mark(html, t);
       },
       list(t: Tokens.List) {
         return mark(base.list.call(this, t), t);
@@ -193,7 +327,7 @@ function render(text: string): string {
     for (let i = at; i < at + t.raw.length && i < src.length; i++) if (src.charCodeAt(i) === 10) line++;
     at += t.raw.length;
   }
-  return md.parser(tokens);
+  return props + md.parser(tokens);
 }
 
 /** 스크립트·이벤트 속성·javascript: 주소를 걷어 낸다. 저장소 안 그림은 src를 data-src로 옮겨 두고 나중에 읽는다. */
@@ -255,15 +389,39 @@ export default forwardRef<PreviewHandle, Props>(function Preview(props, ref) {
       box.textContent = `미리보기를 그리지 못했어요: ${e}`;
       return;
     }
+    const show = (img: HTMLImageElement, target: string) =>
+      picture(root, target).then((p) => {
+        if (!stale()) img.src = p.url;
+      });
     for (const img of box.querySelectorAll<HTMLImageElement>("img[data-src]")) {
-      const target = resolveIn(path, decode(img.dataset.src!.split(/[?#]/)[0]));
-      if (!target) continue;
-      picture(root, target)
-        .then((p) => {
-          if (!stale()) img.src = p.url;
-        })
-        .catch(() => img.classList.add("md-missing"));
+      const src = decode(img.dataset.src!.split(/[?#]/)[0]);
+      const target = resolveIn(path, src);
+      // 노트 옆에 없으면 옵시디언처럼 프로젝트 맨 위 · 같은 이름으로도 찾는다
+      const again = () =>
+        noteFiles(root)
+          .then((files) => {
+            const found = resolveNote(files, src, path);
+            if (!found || found === target) throw new Error();
+            return show(img, found);
+          })
+          .catch(() => img.classList.add("md-missing"));
+      if (target) show(img, target).catch(again);
+      else void again();
     }
+    // 옵시디언 링크·그림: 이름 → 파일 (없는 노트는 흐리게)
+    const wikis = box.querySelectorAll<HTMLElement>("img[data-wiki], a.md-wiki[data-note]:not([data-note=''])");
+    if (wikis.length)
+      void noteFiles(root).then((files) => {
+        if (stale()) return;
+        for (const el of wikis) {
+          const target = resolveNote(files, el.dataset.wiki ?? el.dataset.note ?? "", path);
+          if (el instanceof HTMLImageElement) {
+            if (target) show(el, target).catch(() => el.classList.add("md-missing"));
+            else el.classList.add("md-missing");
+          } else if (target) el.dataset.path = target;
+          else el.classList.add("md-unresolved");
+        }
+      });
     void paintCode(box, pal, stale);
   }, [kind, text, root, path, pal]);
 
@@ -295,6 +453,13 @@ export default forwardRef<PreviewHandle, Props>(function Preview(props, ref) {
     const a = (e.target as Element).closest("a");
     if (!a) return;
     e.preventDefault();
+    if (a.classList.contains("md-wiki")) {
+      const { note, head, path: target } = a.dataset;
+      if (target) propsRef.current.onOpen(target);
+      else if (!note && head) body.current?.querySelector(`[id="${CSS.escape(slugOf(head))}"]`)?.scrollIntoView({ block: "start" });
+      else if (note) propsRef.current.onError(`아직 없는 노트예요: ${note}`);
+      return;
+    }
     const href = a.getAttribute("href") ?? "";
     if (href.startsWith("#")) {
       const id = decode(href.slice(1));

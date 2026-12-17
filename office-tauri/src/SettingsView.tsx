@@ -573,7 +573,7 @@ export default function SettingsView(props: Props) {
         {
           key: "p-add",
           title: "프로젝트 추가",
-          desc: "폴더 고르기 창에서 git 저장소를 골라요 (⌘·⇧로 여러 개). GitHub에서는 내 저장소 목록이나 주소에서 받아서 더해요. 왼쪽 아이콘 줄 맨 위의 + 와 같아요",
+          desc: "폴더 고르기 창에서 git 저장소나 노트 폴더(옵시디언 볼트)를 골라요 (⌘·⇧로 여러 개). GitHub에서는 내 저장소 목록이나 주소에서 받아서 더해요. 왼쪽 아이콘 줄 맨 위의 + 와 같아요",
           words: "더하기 연결 폴더 저장소 github 깃허브 클론 clone 받기 가져오기",
           node: (
             <>

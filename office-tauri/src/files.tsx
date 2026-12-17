@@ -4,7 +4,7 @@ import { IconButton, Loading, revealIn, useMenuBox } from "./agents";
 import { dropFolder, onDrop } from "./drops";
 import { FileTypeIcon, FolderIcon } from "./fileIcons";
 import { fuzzy } from "./fuzzy";
-import { ChevronDown, ChevronRight, Folder, Refresh, Search, Trash } from "./icons";
+import { ChevronDown, ChevronRight, FileIcon, Folder, Plus, Refresh, Search, Trash } from "./icons";
 import { hint } from "./shortcuts";
 import type { Changed, Project } from "./types";
 
@@ -121,6 +121,10 @@ type TreeProps = {
   onClash: (choice: "replace" | "keep" | null) => void;
   /** 오른쪽 클릭 → 삭제 (휴지통으로 옮긴다, 저장소 기준 경로) */
   onTrash: (path: string, dir: boolean) => void;
+  /** 새 파일 · 새 폴더 (저장소 기준 경로) */
+  onCreate: (path: string, folder: boolean) => void;
+  /** git 저장소가 아닌 노트 폴더 (옵시디언 볼트): 확장자 없이 쓴 새 파일 이름에 .md를 붙인다 */
+  notes: boolean;
 };
 
 /** 펼친 폴더. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
@@ -208,8 +212,12 @@ export function FilesPanel(props: TreeProps) {
     return () => window.removeEventListener("keydown", key);
   }, [clash, onClash]);
   const where = (dir: string) => `${dir || base(root)}/`;
-  /** 오른쪽 클릭 메뉴를 연 줄과 자리 */
-  const [menu, setMenu] = useState<{ path: string; dir: boolean; at: DOMRect } | null>(null);
+  /** 오른쪽 클릭 메뉴를 연 줄과 자리. 머리의 + 로 열면 `start`(바로 이름 칸)이고 맨 위(path "")에 만든다 */
+  const [menu, setMenu] = useState<{ path: string; dir: boolean; at: DOMRect; start?: "file" } | null>(null);
+  const newFile = (e: React.MouseEvent) => {
+    const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu((m) => (m?.start ? null : { path: "", dir: true, at, start: "file" }));
+  };
   const onMenu = useMemo(() => (path: string, dir: boolean, at: DOMRect) => setMenu({ path, dir, at }), []);
 
   return (
@@ -230,6 +238,15 @@ export function FilesPanel(props: TreeProps) {
           </select>
         </label>
         <span className="grow" />
+        <button
+          type="button"
+          className={`ib files-new${menu?.start ? " open" : ""}`}
+          onClick={newFile}
+          title={props.notes ? "새 노트" : "새 파일"}
+          aria-label={props.notes ? "새 노트" : "새 파일"}
+        >
+          <Plus size={15} />
+        </button>
         <IconButton label={`파일 찾기${hint("quickOpen")}`} onClick={props.onQuick}>
           <Search size={15} />
         </IconButton>
@@ -296,6 +313,8 @@ export function FilesPanel(props: TreeProps) {
           {...menu}
           inside={menu.dir ? (files ?? []).filter((f) => f.startsWith(`${menu.path}/`)).length : 0}
           onTrash={() => props.onTrash(menu.path, menu.dir)}
+          onCreate={(name, folder) => props.onCreate(name, folder)}
+          notes={props.notes}
           onClose={() => setMenu(null)}
         />
       )}
@@ -315,15 +334,64 @@ export function FilesPanel(props: TreeProps) {
  * 파일 트리의 오른쪽 클릭 메뉴 (2026-12-11 「삭제하는 기능도 만들어줘야지 파일트리에서 마우스 오른쪽 클릭하면 나오게」).
  * 삭제 → 메뉴 안에서 한 번 더 묻는다 (VS Code처럼 바로 지우지 않고 휴지통으로, `files.rs`의 trash).
  * 처음엔 「휴지통으로 옮기기」였는데 「삭제라고 해줘」(2026-12-11)
+ * 새 파일 · 새 폴더 (2026-12-17 「옵시디언을 여기서 내가 편집」): 메뉴 안의 이름 칸, 폴더 줄이면 그 안에 · 파일 줄이면 그 옆에.
+ * 머리의 + 는 이름 칸부터 (`start`, 맨 위에). 노트 폴더면 확장자 없이 쓴 이름에 .md (`a/b`처럼 쓰면 사이 폴더도 만든다)
  */
-function FileMenu(props: { path: string; dir: boolean; at: DOMRect; inside: number; onTrash: () => void; onClose: () => void }) {
-  const { path, dir, at, inside, onTrash, onClose } = props;
+function FileMenu(props: {
+  path: string;
+  dir: boolean;
+  at: DOMRect;
+  inside: number;
+  start?: "file";
+  notes: boolean;
+  onTrash: () => void;
+  onCreate: (path: string, folder: boolean) => void;
+  onClose: () => void;
+}) {
+  const { path, dir, at, inside, notes, onTrash, onCreate, onClose } = props;
   const [asking, setAsking] = useState(false);
-  const { box, pos } = useMenuBox(at, ".tr.menu-on", onClose, [asking]);
+  const [naming, setNaming] = useState<"file" | "folder" | null>(props.start ?? null);
+  const [text, setText] = useState("");
+  const { box, pos } = useMenuBox(at, props.start ? ".files-new" : ".tr.menu-on", onClose, [asking, naming]);
   const name = base(path);
+  /** 새로 만들 곳 (맨 위면 "") */
+  const folder = dir ? path : path.split("/").slice(0, -1).join("/");
+  const make = () => {
+    let n = text.trim().replace(/^\/+|\/+$/g, "");
+    if (!n) return;
+    if (naming === "file" && notes && !/\.[^./]+$/.test(n)) n += ".md";
+    onClose();
+    onCreate(folder ? `${folder}/${n}` : n, naming === "folder");
+  };
+  const kind = naming === "folder" ? "폴더" : notes ? "노트" : "파일";
   return (
-    <div className="menu" role="menu" ref={box} style={pos} aria-label={`${name} 메뉴`}>
-      {asking ? (
+    <div className="menu" role="menu" ref={box} style={pos} aria-label={`${name || "새 파일"} 메뉴`}>
+      {naming ? (
+        <div className="menu-ask">
+          <span>
+            <b>{folder ? `${folder}/` : "맨 위"}</b>에 새 {kind}
+          </span>
+          <input
+            className="set-input menu-input"
+            autoFocus
+            value={text}
+            placeholder={naming === "folder" ? "폴더 이름" : notes ? "노트 이름" : "파일 이름.확장자"}
+            spellCheck={false}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) make();
+            }}
+          />
+          <span className="confirm-btns">
+            <button type="button" className="pill dark" disabled={!text.trim()} onClick={make}>
+              만들기
+            </button>
+            <button type="button" className="pill" onClick={onClose}>
+              그만두기
+            </button>
+          </span>
+        </div>
+      ) : asking ? (
         <div className="menu-ask">
           <b>{name}{dir ? "/" : ""}</b>
           <span>
@@ -346,9 +414,18 @@ function FileMenu(props: { path: string; dir: boolean; at: DOMRect; inside: numb
           </span>
         </div>
       ) : (
-        <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
-          <Trash size={14} /> 삭제
-        </button>
+        <>
+          <button type="button" role="menuitem" onClick={() => setNaming("file")}>
+            <FileIcon size={14} /> 새 {notes ? "노트" : "파일"}
+          </button>
+          <button type="button" role="menuitem" onClick={() => setNaming("folder")}>
+            <Folder size={14} /> 새 폴더
+          </button>
+          <hr />
+          <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
+            <Trash size={14} /> 삭제
+          </button>
+        </>
       )}
     </div>
   );

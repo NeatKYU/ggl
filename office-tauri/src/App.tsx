@@ -193,6 +193,21 @@ export default function App() {
   const [root, setRootState] = useState<string | null>(savedRoot);
   const [roots, setRoots] = useState<string[]>([]);
   const [projects, setProjects] = useState<string[]>(savedProjects);
+  /** git 저장소가 아닌 프로젝트 (노트 폴더, 2026-12-17): 깃 그래프 대신 파일 목록을 열고 새 파일은 .md로.
+   * 늦게 부르는 곳(프로젝트 추가 뒤 `openGit`)에서도 읽게 ref로도 쥔다 */
+  const [noteRoots, setNoteRoots] = useState<Set<string>>(() => new Set());
+  const noteRootsRef = useRef(noteRoots);
+  const markNote = (r: string, yes: boolean) => {
+    if (noteRootsRef.current.has(r) === yes) return;
+    const next = new Set(noteRootsRef.current);
+    if (yes) next.add(r);
+    else next.delete(r);
+    noteRootsRef.current = next;
+    setNoteRoots(next);
+  };
+  /** 늦게 부르는 곳(rootOf)에서 지금 프로젝트 목록을 읽게 */
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
   /** 고를 수 있는 저장소: 에이전트가 일하는 곳 + 더한 프로젝트 */
   const allRoots = [...new Set([...roots, ...projects])];
   const [files, setFiles] = useState<string[] | null>(null);
@@ -391,7 +406,7 @@ export default function App() {
   /** 에이전트가 일하는 폴더 → 저장소 맨 위 폴더 */
   const rootOf = async (cwd: string) => {
     if (roots_.current.has(cwd)) return roots_.current.get(cwd)!;
-    const found = (await call<string[]>("project_roots", { cwds: [cwd] }).catch(() => []))[0] ?? null;
+    const found = (await call<string[]>("project_roots", { cwds: [cwd], folders: projectsRef.current }).catch(() => []))[0] ?? null;
     roots_.current.set(cwd, found);
     return found;
   };
@@ -429,7 +444,15 @@ export default function App() {
     }
     setActive(key);
   };
-  const openGit = (r: string) => addTab({ key: `git:${r}`, kind: "git", root: r });
+  /** 깃 그래프 탭. 노트 폴더(git 저장소가 아닌 프로젝트)면 깃 그래프 대신 그 폴더의 파일 목록을 연다
+   * (2026-12-17 「옵시디언 파일 추가했는데 .git이 없다면서 안 열리는데」: 깃 그래프의 저장소 고르기에서 볼트를 고르면 git 오류만 떴다) */
+  const openGit = (r: string) => {
+    if (!noteRootsRef.current.has(r)) return addTab({ key: `git:${r}`, kind: "git", root: r });
+    setRoot(r);
+    setView("files");
+    remember("ggl.view", "files");
+    say(`${base(r)}는 노트 폴더라 파일 목록으로 열었어요`);
+  };
   // 켤 때 열 탭 (설정). 미리보기 주소 값으로 연 때는 그 값을 따른다
   useEffect(() => {
     if ([...query.keys()].length) return;
@@ -451,13 +474,18 @@ export default function App() {
       if (!picked.length && !skipped.length) return;
       const fresh = picked.filter((r) => !projects.includes(r));
       if (fresh.length) saveProjects([...projects, ...fresh]);
-      if (picked.length) then?.(picked[0]);
+      // 고른 첫 폴더가 노트 폴더인지 먼저 알아 둔다 (`then`이 깃 그래프여도 파일 목록으로 열게)
+      if (picked.length) {
+        const git = await call<string[]>("project_roots", { cwds: [picked[0]] }).catch(() => [picked[0]]);
+        markNote(picked[0], git.length === 0);
+        then?.(picked[0]);
+      }
       const names = (rs: string[]) => rs.map(base).join(", ");
       say(
         [
           fresh.length && `${names(fresh)} 프로젝트를 더했어요`,
           picked.length > fresh.length && `${names(picked.filter((r) => !fresh.includes(r)))}는 이미 있어요`,
-          skipped.length && `git 저장소가 아니라 못 더했어요: ${names(skipped)}`,
+          skipped.length && `너무 큰 폴더라 못 더했어요: ${names(skipped)}`,
         ]
           .filter(Boolean)
           .join(" · "),
@@ -482,7 +510,8 @@ export default function App() {
     if (activeTab?.kind === "git") return closeTab(activeTab.key);
     // 에이전트 탭을 보고 있으면 그 에이전트의 저장소 (에이전트 머리의 깃 단추를 뺀 대신, 2026-12-16)
     if (activeAgent) return void gitOf(activeAgent.lead.cwd);
-    if (root) openGit(root);
+    if (root && noteRoots.has(root)) say("git 저장소가 아니에요");
+    else if (root) openGit(root);
     else addProject(openGit);
   };
   /** 탭을 뺀다. `remember`면 ⇧⌘T로 다시 열 수 있게 적어 둔다 (못 연 파일 · 종료한 에이전트처럼 다시 열 수 없는 것은 false) */
@@ -686,17 +715,17 @@ export default function App() {
   useEffect(() => {
     if (!office) return;
     const cwds = cwdKey ? cwdKey.split("|") : [];
-    call<string[]>("project_roots", { cwds })
+    call<string[]>("project_roots", { cwds, folders: projects })
       .then((rs) => {
         setRoots(rs);
         if (!root && rs.length) setRoot(rs[0]);
       })
       .catch(() => {});
-  }, [cwdKey, office !== null, root === null]);
-  // 지난번에 고른 저장소가 지워졌거나 git 저장소가 아니면 버리고 에이전트가 일하는 곳으로
+  }, [cwdKey, office !== null, root === null, projects.join("|")]);
+  // 지난번에 고른 저장소가 지워졌거나 git 저장소가 아니면 버리고 에이전트가 일하는 곳으로 (더해 둔 노트 폴더는 git이 아니어도 둔다)
   useEffect(() => {
     if (!root) return;
-    call<string[]>("project_roots", { cwds: [root] })
+    call<string[]>("project_roots", { cwds: [root], folders: projects })
       .then((rs) => {
         if (rs.length === 0) setRootState(null);
       })
@@ -727,10 +756,18 @@ export default function App() {
   }, [root, needFiles, stamp]);
   useEffect(() => {
     if (!root) return;
-    reading(call<Project>("project", { cwd: root }))
-      .then(setProject)
-      .catch(() => setProject(null));
+    const at = root;
+    reading(call<Project>("project", { cwd: at }))
+      .then((p) => (setProject(p), markNote(at, false)))
+      .catch((e) => (setProject(null), /git 저장소가 아니/.test(String(e)) && markNote(at, true)));
   }, [root, stamp]);
+  // 더해 둔 프로젝트마다 git 저장소인지 (깃 그래프의 저장소 고르기에서 노트 폴더를 빼고, 골라도 파일 목록으로)
+  useEffect(() => {
+    for (const p of projects)
+      call<string[]>("project_roots", { cwds: [p] })
+        .then((git) => markNote(p, git.length === 0))
+        .catch(() => {});
+  }, [projects.join("|")]);
 
   // ── 화면 확인용: 주소 뒤 ?pick=&git=1&root=&edit=&diff=1&quick=1|<검색어>&add=1&github=1|<검색어> (앱은 GGL_OFFICE_OPEN) ──
   useEffect(() => {
@@ -880,6 +917,19 @@ export default function App() {
 
   // ── 파일 트리 오른쪽 클릭 → 휴지통으로 (2026-12-11 「삭제하는 기능도 만들어줘야지」, `files.rs`의 `trash`).
   // 그 파일(폴더면 안의 파일)을 보던 탭은 닫는다. 고치고 저장 안 한 탭은 글을 잃지 않게 남긴다 (저장하면 다시 생긴다)
+  /** 파일 트리의 새 파일 · 새 폴더 (2026-12-17 노트 폴더): 만들고 파일이면 바로 탭으로 연다 */
+  const createIn = async (path: string, folder: boolean) => {
+    const at = root;
+    if (!at) return;
+    try {
+      await call("create_file", { root: at, path, folder });
+    } catch (e) {
+      return say(String(e));
+    }
+    setStamp((n) => n + 1);
+    if (!folder) openFile({ root: at, path });
+    say(`만들었어요 · ${base(path)}${folder ? "/" : ""}`);
+  };
   const trashIn = async (path: string, dir: boolean) => {
     const at = root;
     if (!at) return;
@@ -951,7 +1001,7 @@ export default function App() {
   };
   const gitOf = async (cwd: string) => {
     const r = await rootOf(cwd);
-    if (r) openGit(r);
+    if (r && !noteRoots.has(r)) openGit(r);
     else say("git 저장소가 아니에요");
   };
   /** 비교 칸의 AI 단추: 고른 줄을 그 에이전트 탭 입력칸에 `경로:줄` + 인용으로 붙인다 (보내기는 사람이 Enter) */
@@ -1246,6 +1296,8 @@ export default function App() {
               clash={clash?.root === root ? clash : null}
               onClash={(choice) => (choice && clash ? void dropIn(clash.paths, clash.dir, choice) : setClash(null))}
               onTrash={(path, dir) => void trashIn(path, dir)}
+              onCreate={(path, folder) => void createIn(path, folder)}
+              notes={noteRoots.has(root)}
             />
           ) : (
             <p className="notice">에이전트가 일하는 저장소가 아직 없어요. 왼쪽 위 + 로 프로젝트를 더해요</p>
@@ -1478,7 +1530,7 @@ export default function App() {
                 <div key={t.key} className={`gg-wrap${t.key === activeTab?.key ? "" : " off"}`}>
                   <GitGraph
                     root={t.root}
-                    roots={allRoots}
+                    roots={allRoots.filter((r) => !noteRoots.has(r))}
                     active={t.key === activeTab?.key}
                     onRoot={(r) => {
                       closeTab(t.key);

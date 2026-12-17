@@ -43,6 +43,7 @@ import { call } from "../bridge";
 import type { LspItem } from "../types";
 import { which } from "../shortcuts";
 import { findWidget, openReplace } from "./find";
+import { linkNames, noteFiles } from "./notes";
 
 export type FileInfo = { root: string; path: string; abs: string };
 export const fileInfo = Facet.define<FileInfo, FileInfo | null>({ combine: (v) => v[0] ?? null });
@@ -187,6 +188,41 @@ async function serverCompletion(ctx: CompletionContext): Promise<CompletionResul
   return { from: word ? word.from : ctx.pos, options, validFor: /^[\w$]*$/ };
 }
 
+/** 마크다운에서 `[[`(그림은 `![[`)를 치면 프로젝트의 노트·그림 이름 (옵시디언처럼, 2026-12-17 「옵시디언을 여기서 내가 편집」).
+ * 고르면 `이름]]`까지 넣는다 (괄호 자동 닫기로 `]]`가 이미 있으면 그 뒤로) */
+async function wikiCompletion(ctx: CompletionContext): Promise<CompletionResult | null> {
+  const open = ctx.matchBefore(/\[\[[^\][\n|#]*$/);
+  const file = ctx.state.facet(fileInfo);
+  if (!open || !file) return null;
+  const files = await noteFiles(file.root);
+  if (ctx.aborted) return null;
+  const from = open.from + 2;
+  const closed = ctx.state.sliceDoc(ctx.pos, ctx.pos + 2) === "]]";
+  const options: Completion[] = linkNames(files)
+    .filter((n) => n.path !== file.path)
+    .map((n) => {
+      const dir = n.path.includes("/") ? n.path.slice(0, n.path.lastIndexOf("/")) : "";
+      return {
+        label: n.label,
+        detail: dir && !n.label.includes("/") ? dir : undefined,
+        type: "text",
+        apply: (view, _c, f, t) => {
+          const insert = closed ? n.label : `${n.label}]]`;
+          view.dispatch({
+            changes: { from: f, to: t, insert },
+            selection: { anchor: f + insert.length + (closed ? 2 : 0) },
+            userEvent: "input.complete",
+          });
+        },
+      };
+    });
+  return { from, options, validFor: /^[^\][\n|#]*$/ };
+}
+
+function markdownCompletion(ctx: CompletionContext) {
+  return ctx.matchBefore(/\[\[[^\][\n|#]*$/) ? wikiCompletion(ctx) : completeAnyWord(ctx);
+}
+
 // ── VS Code 키 (나머지는 CodeMirror 기본 키가 이미 같다: ⌘D, ⌥↑↓, ⇧⌥↑↓, ⌘/, ⌘⇧K, ⌘], ⌘[, ⌘Enter, ⌘G) ──
 // 저장·찾기·바꾸기는 설정 → 단축키에서 바꿀 수 있어서 shortcuts.ts의 표로 본다 (찾기 상자 안에서도).
 // ⌘P·⌘W 같은 앱 전체 키는 App.tsx가 창에서 먼저 잡는다
@@ -270,7 +306,10 @@ export function createState(o: StateOptions): EditorState {
         ? autocompletion({ override: [serverCompletion], maxRenderedOptions: 80 })
         : [
             autocompletion({ maxRenderedOptions: 80 }),
-            EditorState.languageData.of(() => [{ autocomplete: completeAnyWord }]),
+            // 마크다운은 `[[` 안이면 노트 이름만 (문서 안 낱말이 같은 이름으로 한 번 더 뜨지 않게)
+            EditorState.languageData.of(() => [
+              { autocomplete: /\.(md|markdown)$/i.test(o.file.path) ? markdownCompletion : completeAnyWord },
+            ]),
           ],
       rectangularSelection(),
       crosshairCursor(),

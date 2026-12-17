@@ -308,7 +308,35 @@ const FILES = [
   "office-tauri/src/app.css",
   "office-tauri/src-tauri/src/activity.rs",
   "office-tauri/src-tauri/src/office.rs",
+  "notes/옵시디언.md",
 ];
+
+/** 옵시디언 노트 문법 시험 (`?root=/r&edit=notes/옵시디언.md&md=split`): 속성, [[링크]], ![[그림]], 콜아웃, ==칠함==, %%주석%% */
+const NOTE = `---
+tags: [작업, skein]
+날짜: 2026-12-17
+별명:
+  - 노트 시험
+---
+# 옵시디언 노트
+
+[[README]] · [[README#설치하기|설치 보기]] · [[없는 노트]] · [[#할 일]] · ==칠한 글== %%안 보이는 주석%%
+
+![[screen.png|240]]
+
+> [!tip] 이렇게 쓰면
+> 콜아웃이 **색 상자**로 보여요.
+
+> [!warning]- 접힌 경고
+> 펼치면 보여요.
+
+> 그냥 인용은 그대로
+
+## 할 일
+
+- [ ] [[booking_page.dart]] 고치기
+`;
+
 
 /** 마크다운 미리보기 시험: 제목, 표, 할 일, 코드 블록, 저장소 안 그림, 링크, 걸러야 하는 HTML */
 const README = `---
@@ -689,6 +717,12 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
   if (slow && ["git_graph", "git_bar", "git_menu", "commit_detail", "list_files", "project", "read_file", "git_run"].includes(cmd)) {
     await new Promise((r) => setTimeout(r, slow));
   }
+  // 노트 폴더 (이름에 Obsidian이 든 폴더): git 저장소가 아니다
+  const notesAt = (p: unknown) => typeof p === "string" && p.includes("/Obsidian");
+  if (cmd === "project_roots" && ((args?.cwds as string[]) ?? []).some(notesAt))
+    return ((args?.cwds as string[]).filter((c) => !notesAt(c) || ((args?.folders as string[]) ?? []).includes(c)) as unknown) as T;
+  if ((cmd === "project" && notesAt(args?.cwd)) || (cmd === "git_graph" && notesAt(args?.root)))
+    throw "git 저장소가 아니에요";
   // 미리보기 주소 값 vanish=<에이전트 id>: 2.5초 뒤 그 에이전트가 끝난 것처럼 목록에서 뺀다 (끝난 뒤 터미널 보기 확인)
   const vanish = new URLSearchParams(location.search).get("vanish");
   if (cmd === "office" && vanish) {
@@ -808,6 +842,8 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     list_files: [...FILES],
     search_files: cmd === "search_files" ? mockSearch(args) : null,
     copy_in: cmd === "copy_in" ? mockCopyIn(args) : null,
+    // 새 파일 · 새 폴더: 가짜 목록에 더한다 (폴더는 안에 아무것도 없어 목록에 안 보인다)
+    create_file: cmd === "create_file" ? void (args?.folder ? null : FILES.push(String(args?.path))) : null,
     // 파일 트리에서 휴지통으로: 가짜 목록에서 뺀다 (폴더면 안까지)
     trash_files:
       cmd === "trash_files"
@@ -826,7 +862,7 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
         : null,
     git_tag_problem: !String(args?.name ?? "") ? "태그 이름을 넣어 주세요" : args?.name === "v0.3.0" ? "이미 있는 태그예요" : null,
     read_file: {
-      text: card ? CARD : path.endsWith(".md") ? README : /\.svg$/i.test(path) ? SVG : sample(path, true),
+      text: card ? CARD : path.endsWith("옵시디언.md") ? NOTE : path.endsWith(".md") ? README : /\.svg$/i.test(path) ? SVG : sample(path, true),
       mtime: 1,
       readonly: false,
     },

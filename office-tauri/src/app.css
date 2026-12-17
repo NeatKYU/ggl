@@ -430,6 +430,9 @@ svg { flex: 0 0 auto; }
 .menu-ask .confirm-btns { flex-wrap: wrap; }
 .menu-key { margin-left: auto; color: var(--muted); font-size: 11.5px; }
 .menu-ask code { font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; }
+/* 파일 트리의 새 파일 · 새 폴더 이름 칸 (메뉴 안) */
+.menu-ask .menu-input { flex: none; width: 100%; height: 30px; font-size: 12.5px; font-family: inherit; }
+.ib.files-new.open { background: var(--hover); color: var(--text); }
 .pill.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .row.helper .row-title { font-size: 12.5px; color: var(--text-2); }
 
@@ -687,6 +690,32 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .md-body img { max-width: 100%; }
 .md-body img.md-missing { min-width: 48px; min-height: 24px; outline: 1px dashed var(--ed-line); }
 .md-body summary { cursor: pointer; }
+/* 옵시디언 노트 문법 (2026-12-17, Preview.tsx의 obsidianSyntax): [[링크]] · 없는 노트 · ==칠한 글== · 콜아웃 · 속성 */
+.md-body a.md-wiki { color: var(--md-link); }
+.md-body a.md-wiki.md-unresolved { color: var(--md-muted); text-decoration: underline dotted; text-underline-offset: 3px; }
+.md-body a.md-embed { display: inline-block; padding: 1px 8px; border: 1px solid var(--ed-line); border-radius: 6px; background: var(--md-soft); }
+.md-body mark { padding: 0 2px; border-radius: 3px; background: color-mix(in srgb, #f5c518 38%, transparent); color: inherit; }
+.md-callout {
+  --c: #4a86e8; margin: 0 0 14px; padding: 10px 14px; border-radius: 8px;
+  background: color-mix(in srgb, var(--c) 9%, transparent); border-left: 3px solid var(--c);
+}
+.md-callout.c-cyan { --c: #1a9fb3; }
+.md-callout.c-green { --c: #33a05a; }
+.md-callout.c-yellow { --c: #c99712; }
+.md-callout.c-orange { --c: #e0761c; }
+.md-callout.c-red { --c: #e0463e; }
+.md-callout.c-purple { --c: #8a63d2; }
+.md-callout.c-gray { --c: #8a8f98; }
+.md-callout-title { color: var(--c); font-weight: 650; }
+details.md-callout > summary.md-callout-title { list-style-position: inside; }
+.md-callout-body { margin-top: 6px; }
+.md-callout-body > :last-child { margin-bottom: 0; }
+.md-props {
+  display: grid; grid-template-columns: max-content 1fr; gap: 2px 18px; margin: 0 0 20px; padding: 0 0 14px;
+  border-bottom: 1px solid var(--ed-line); font-size: 13px;
+}
+.md-prop { display: contents; }
+.md-prop > span:first-child { color: var(--md-muted); }
 .ed-view .cm-editor { height: 100%; }
 .ed-view .cm-editor.cm-focused { outline: none; }
 .ed-view .cm-gutters { padding-left: 6px; }

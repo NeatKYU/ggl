@@ -337,7 +337,11 @@ export default function GitGraph(props: Props) {
           </span>
         )}
         <span className="grow" />
-        {error && <span className="err">{error}</span>}
+        {error && (
+          <span className="err">
+            {/not a git repository/i.test(error) ? "git 저장소가 아니에요 (노트 폴더는 왼쪽 「파일」에서 열어요)" : error}
+          </span>
+        )}
         <span className="gg-sync">
           <IconButton
             label={bar?.fetch ? "리모트 새로고침 (git fetch): 리모트의 새 커밋과 브랜치를 가져와요. 내 브랜치와 파일은 그대로예요" : "이 저장소에는 리모트가 없어요"}

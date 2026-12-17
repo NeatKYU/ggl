@@ -31,8 +31,12 @@ fn mtime_ms(path: &Path) -> Result<u64, String> {
     Ok(modified.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0))
 }
 
-/// git이 아는 파일과 아직 git에 없지만 무시하지 않는 파일 (.gitignore에 걸린 것은 뺀다)
+/// git이 아는 파일과 아직 git에 없지만 무시하지 않는 파일 (.gitignore에 걸린 것은 뺀다).
+/// git 저장소가 아닌 프로젝트(노트 폴더, 옵시디언 볼트)는 폴더를 직접 훑는다 (`walk`).
 pub fn list(root: &str) -> Result<Vec<String>, String> {
+    if toplevel(root).is_none() {
+        return walk(root);
+    }
     let out = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -50,6 +54,63 @@ pub fn list(root: &str) -> Result<Vec<String>, String> {
     files.sort();
     files.dedup();
     Ok(files)
+}
+
+/// 노트 폴더를 훑을 때 이보다 많으면 멈춘다 (너무 큰 폴더를 골라도 앱이 멈추지 않게)
+const MAX_WALK: usize = 50_000;
+
+/// git 저장소가 아닌 폴더의 파일 목록 (2026-12-17 「옵시디언을 여기서 내가 편집」). 숨은 것(`.obsidian`·`.trash`·`.git`,
+/// iCloud가 아직 안 받은 `.이름.icloud`)과 `node_modules`는 뺀다. 폴더로 가는 링크는 따라가지 않는다 (돌고 돌 수 있어서).
+fn walk(root: &str) -> Result<Vec<String>, String> {
+    let top = Path::new(root);
+    if !top.is_dir() {
+        return Err(format!("폴더가 없어요: {root}"));
+    }
+    let mut files = Vec::new();
+    let mut dirs = vec![top.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || name == "node_modules" {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
+            if kind.is_dir() {
+                dirs.push(path);
+            } else if kind.is_file() || (kind.is_symlink() && path.is_file()) {
+                files.push(relative(root, &path));
+                if files.len() >= MAX_WALK {
+                    files.sort();
+                    return Ok(files);
+                }
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// 새 파일 · 새 폴더 (파일 트리 오른쪽 클릭 · 머리의 + , 2026-12-17). 이미 있으면 거절한다. 사이 폴더는 만든다
+pub fn create(root: &str, path: &str, folder: bool) -> Result<(), String> {
+    if path.split('/').any(|p| p.is_empty() || p == ".") || path.split('/').next() == Some(".git") {
+        return Err(format!("{path}은(는) 만들 수 없어요"));
+    }
+    let full = resolve(root, path)?;
+    if std::fs::symlink_metadata(&full).is_ok() {
+        return Err(format!("이미 있어요: {path}"));
+    }
+    if folder {
+        return std::fs::create_dir_all(&full).map_err(|e| format!("만들지 못했어요: {e}"));
+    }
+    if let Some(parent) = full.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("만들지 못했어요: {e}"))?;
+    }
+    // create_new: 고르는 사이에 누가 만들었어도 덮어쓰지 않는다
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&full).map_err(|e| format!("만들지 못했어요: {e}"))?;
+    Ok(())
 }
 
 pub fn read(root: &str, path: &str) -> Result<Opened, String> {
@@ -273,6 +334,40 @@ pub fn roots(cwds: &[String]) -> Vec<String> {
     roots
 }
 
+/// `roots`와 같은데, 저장소가 아닌 곳은 프로젝트로 더해 둔 노트 폴더(`folders`, 옵시디언 볼트처럼 git이 아닌 폴더) 안이면
+/// 그 폴더 (가장 깊은 것). 노트 폴더에서 일하는 에이전트도 그 프로젝트에 묶이고, 지난번에 고른 노트 폴더도 버리지 않는다.
+pub fn roots_in(cwds: &[String], folders: &[String]) -> Vec<String> {
+    let mut roots: Vec<String> = cwds
+        .iter()
+        .filter_map(|cwd| {
+            root_of(cwd).or_else(|| {
+                folders
+                    .iter()
+                    .filter(|f| Path::new(cwd).starts_with(f.as_str()) && Path::new(f.as_str()).is_dir())
+                    .max_by_key(|f| f.len())
+                    .cloned()
+            })
+        })
+        .collect();
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+/// 프로젝트 추가에서 고른 폴더 → 더할 프로젝트: 저장소면 그 맨 위, 아니면 그 폴더 그대로 (노트 폴더).
+/// 홈과 맨 위(`/`)는 너무 커서 노트 폴더로 받지 않는다.
+pub fn project_of(folder: &str) -> Option<String> {
+    if let Some(root) = root_of(folder) {
+        return Some(root);
+    }
+    let dir = std::fs::canonicalize(folder).ok().filter(|d| d.is_dir())?;
+    let home = std::env::var_os("HOME").map(PathBuf::from).and_then(|h| std::fs::canonicalize(h).ok());
+    if dir.parent().is_none() || Some(&dir) == home.as_ref() {
+        return None;
+    }
+    Some(dir.to_string_lossy().into_owned())
+}
+
 /// 폴더 → 저장소 맨 위 폴더. 브랜치 하나를 따로 꺼내 둔 작업 폴더(git worktree, Claude Code의 `.claude/worktrees/<브랜치>`)는
 /// 프로젝트가 아니라 그 저장소의 브랜치라서, 원래 저장소 폴더로 바꾼다.
 fn root_of(cwd: &str) -> Option<String> {
@@ -366,6 +461,13 @@ pub fn find_shown(dirs: &[String], shown: &str, home: &Path, roots: &[String]) -
     for root in [root_of(&dir), toplevel(&dir)].into_iter().flatten() {
         if let Ok(rel) = file.strip_prefix(&root) {
             return Some(Shown { root, path: rel.to_string_lossy().into_owned() });
+        }
+    }
+    // 저장소 밖이면 그 파일을 품은 노트 폴더 프로젝트 (가장 깊은 것): 옆 패널이 볼트를 따라온다
+    let note = roots.iter().filter(|r| file.starts_with(r.as_str())).max_by_key(|r| r.len());
+    if let Some(root) = note {
+        if let Ok(rel) = file.strip_prefix(root) {
+            return Some(Shown { root: root.clone(), path: rel.to_string_lossy().into_owned() });
         }
     }
     let name = file.file_name()?.to_string_lossy().into_owned();
@@ -610,6 +712,57 @@ mod tests {
         assert_eq!(worked, [s(&web.join("src")), s(&web), s(&app.join("lib/sub")), s(&app.join("lib")), s(&app), s(&home)]);
         assert_eq!(find_shown(&worked, "README.md", &home, &[]), hit(&web, "README.md"));
         assert_eq!(find_shown(&worked, "main.dart", &home, &[]), hit(&app, "lib/main.dart"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 진짜 노트 폴더 훑는 시간: `GGL_NOTES_ROOT=<볼트> cargo test --release lists_a_real_note_folder -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn lists_a_real_note_folder() {
+        let root = std::env::var("GGL_NOTES_ROOT").expect("GGL_NOTES_ROOT");
+        let at = std::time::Instant::now();
+        let files = list(&root).unwrap();
+        let md = files.iter().filter(|f| f.ends_with(".md")).count();
+        println!("파일 {}개 (노트 {md}개) {:?}", files.len(), at.elapsed());
+    }
+
+    /// git이 아닌 노트 폴더(옵시디언 볼트): 파일 목록은 폴더를 훑고, 새 파일·폴더를 만들고, 그 안의 에이전트·파일은 그 프로젝트로
+    #[test]
+    fn lists_and_creates_in_note_folders() {
+        let dir = std::env::temp_dir().join(format!("ggl-notes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let vault = dir.join("볼트");
+        for d in [".obsidian/plugins", ".trash", "에러밭/깊은 곳", "node_modules/x"] {
+            std::fs::create_dir_all(vault.join(d)).unwrap();
+        }
+        let vault = std::fs::canonicalize(&vault).unwrap();
+        for f in ["첫 노트.md", "에러밭/iOS 빌드.md", "에러밭/깊은 곳/그림.png", ".obsidian/app.json", ".trash/버린.md",
+            ".안받음.md.icloud", "node_modules/x/a.js"] {
+            std::fs::write(vault.join(f), "").unwrap();
+        }
+        let root = vault.to_string_lossy().into_owned();
+        assert_eq!(list(&root).unwrap(), ["에러밭/iOS 빌드.md", "에러밭/깊은 곳/그림.png", "첫 노트.md"]);
+
+        // 새 파일은 사이 폴더까지 만들고, 있는 것·저장소 밖·.git은 거절
+        create(&root, "새 폴더/새 노트.md", false).unwrap();
+        assert!(vault.join("새 폴더/새 노트.md").is_file());
+        create(&root, "빈 폴더", true).unwrap();
+        assert!(vault.join("빈 폴더").is_dir());
+        assert!(create(&root, "첫 노트.md", false).unwrap_err().contains("이미 있어요"));
+        assert!(create(&root, "../밖.md", false).is_err());
+        assert!(create(&root, ".git/x", false).is_err());
+        assert!(create(&root, "", false).is_err());
+
+        // 프로젝트로 더하기: 노트 폴더는 그대로, 홈은 안 받는다
+        assert_eq!(project_of(&root), Some(root.clone()));
+        assert_eq!(project_of(&std::env::var("HOME").unwrap()), None);
+        // 노트 폴더 안의 에이전트는 그 프로젝트로 (더해 둔 폴더일 때만)
+        let inside = vault.join("에러밭").to_string_lossy().into_owned();
+        assert_eq!(roots_in(&[inside.clone()], &[root.clone()]), [root.clone()]);
+        assert!(roots_in(&[inside], &[]).is_empty());
+        // 대화창에 보인 볼트 안 파일은 볼트 기준 경로로
+        let shown = find_shown(&[], &vault.join("에러밭/iOS 빌드.md").to_string_lossy(), &dir, &[root.clone()]);
+        assert_eq!(shown, Some(Shown { root, path: "에러밭/iOS 빌드.md".into() }));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

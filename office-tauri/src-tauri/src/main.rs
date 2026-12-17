@@ -123,7 +123,8 @@ async fn agent_catalog(app: AppHandle, extra: Option<Vec<String>>, refresh: Opti
 }
 
 /// 프로젝트 추가: 폴더 고르기 창(여러 개를 한 번에 고를 수 있다)을 띄우고 고른 폴더들의 저장소 맨 위 폴더를 돌려준다.
-/// `roots` = 더할 저장소 (같은 저장소는 한 번), `skipped` = git 저장소가 아니라 못 더한 폴더. 그만두면 둘 다 비어 있다.
+/// git 저장소가 아닌 폴더는 그 폴더 그대로 노트 폴더로 더한다 (2026-12-17, 옵시디언 볼트).
+/// `roots` = 더할 프로젝트 (같은 저장소는 한 번), `skipped` = 홈·맨 위처럼 너무 커서 못 더한 폴더. 그만두면 둘 다 비어 있다.
 #[tauri::command]
 async fn pick_projects(app: AppHandle, start: Option<String>) -> Result<serde_json::Value, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -135,7 +136,7 @@ async fn pick_projects(app: AppHandle, start: Option<String>) -> Result<serde_js
         let folders = rx.recv().map_err(|e| e.to_string())?;
         let (mut roots, mut skipped) = (Vec::<String>::new(), Vec::<String>::new());
         for folder in folders {
-            match files::roots(std::slice::from_ref(&folder)).into_iter().next() {
+            match files::project_of(&folder) {
                 Some(root) if !roots.contains(&root) => roots.push(root),
                 Some(_) => {}
                 None => skipped.push(folder),
@@ -617,6 +618,12 @@ async fn copy_in(root: String, dir: String, paths: Vec<String>, clash: String) -
     blocking(move || files::copy_in(&root, &dir, &paths, &clash)).await
 }
 
+/// 파일 트리의 새 파일 · 새 폴더 (`files::create`)
+#[tauri::command]
+async fn create_file(root: String, path: String, folder: bool) -> Result<(), String> {
+    blocking(move || files::create(&root, &path, folder)).await
+}
+
 /// 파일 트리 오른쪽 클릭 → 휴지통으로 옮기기 (`files::trash`)
 #[tauri::command]
 async fn trash_files(root: String, paths: Vec<String>) -> Result<(), String> {
@@ -628,9 +635,10 @@ async fn head_text(root: String, path: String) -> Result<Option<String>, String>
     blocking(move || files::head_text(&root, &path)).await
 }
 
+/// 폴더들 → 저장소 맨 위 폴더. 저장소가 아니면 `folders`(더해 둔 프로젝트) 가운데 그 폴더를 품은 노트 폴더, 그것도 아니면 뺀다
 #[tauri::command]
-async fn project_roots(cwds: Vec<String>) -> Result<Vec<String>, String> {
-    blocking(move || Ok(files::roots(&cwds))).await
+async fn project_roots(cwds: Vec<String>, folders: Option<Vec<String>>) -> Result<Vec<String>, String> {
+    blocking(move || Ok(files::roots_in(&cwds, &folders.unwrap_or_default()))).await
 }
 
 /// 대화창에 보인 파일 경로들 → 편집기로 열 곳 (없는 파일·폴더는 null, ⌘+클릭으로 Skein에서 열기).
@@ -1054,6 +1062,7 @@ fn main() {
             open_url,
             write_file,
             copy_in,
+            create_file,
             trash_files,
             head_text,
             project_roots,

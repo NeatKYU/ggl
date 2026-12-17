@@ -335,7 +335,7 @@ function ChooseSource(props: { gh: GhState; onFolder: () => void; onGithub: () =
               <Folder size={22} />
             </span>
             <b>이 맥에서 폴더 고르기</b>
-            <span>이미 받아 둔 git 저장소를 골라요. ⌘를 누른 채 여러 개를 골라도 돼요</span>
+            <span>이미 받아 둔 git 저장소나 노트 폴더(옵시디언 볼트)를 골라요. ⌘를 누른 채 여러 개를 골라도 돼요</span>
           </button>
           <button type="button" className="ap-choice" onClick={props.onGithub}>
             <span className="ap-icon">
