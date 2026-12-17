@@ -139,8 +139,9 @@ Claude Code · Codex 같은 에이전트를 프로젝트마다 띄우고, 누가
 
 ### 폰 앱
 
-같은 Wi-Fi의 폰(`office-tauri/mobile`, Flutter)에서 에이전트 목록과 화면을 보고, 글을 보내고, 허락 · 거절해요.
-처음 한 번 맥 화면의 QR을 찍어 등록해요. 중계 서버나 Tailscale 없이 폰이 맥에 바로 붙고, 주고받는 것은 모두 암호화해요.
+폰(`office-tauri/mobile`, Flutter)에서 에이전트 목록과 화면을 보고, 글을 보내고, 허락 · 거절해요.
+처음 한 번 맥 화면의 QR을 찍어 등록해요. 같은 Wi-Fi면 폰이 맥에 바로 붙고, LTE · 다른 Wi-Fi에서는 중계 서버를 거쳐요 (Tailscale은 필요 없어요).
+어느 길이든 맥과 폰 사이를 암호화해서 중계 서버도 내용을 못 읽어요.
 
 ## 설치
 
@@ -347,7 +348,10 @@ flutter build apk --release        # 안드로이드 설치 파일만 만들기 
 
 ### 폰으로 보기
 
-- `설정 → 폰 연결`에서 켜고 「QR 띄우기」를 누른 뒤 폰의 Skein 앱으로 찍어요. 맥과 폰이 같은 Wi-Fi에 있어야 하고, Skein이 켜져 있을 때만 붙어요.
+- `설정 → 폰 연결`에서 켜고 「QR 띄우기」를 누른 뒤 폰의 Skein 앱으로 찍어요. Skein이 켜져 있고 맥이 깨어 있을 때만 붙어요.
+- 같은 Wi-Fi가 아니어도 붙어요 (`밖에서도 연결`, 처음부터 켜짐): 폰을 등록했거나 QR을 띄운 동안 맥이 중계 서버에 붙어 있어요.
+  폰은 같은 Wi-Fi를 먼저 걸어 보고 안 되면 중계로 붙어요 (폰 앱 위에 「중계로 연결됨」). Skein만 쓰거나 폰을 등록하지 않았으면 중계 서버에 아무것도 가지 않아요.
+- 중계 서버는 `office-tauri/relay`(Cloudflare Workers)예요. 다른 곳에 직접 올려 쓰려면 같은 화면의 「서버 주소」를 바꿔요 (아래 개발).
 - 폰은 한 대만 등록돼요 (새 폰을 등록하면 전 폰은 지워져요). 등록한 폰은 같은 화면에서 지워요.
 - 폰이 에이전트 화면을 보는 동안은 그 자리 크기가 폰에 맞춰지고, 폰이 나가면 맥 화면 크기로 돌아와요.
 
@@ -384,6 +388,7 @@ flutter build apk --release        # 안드로이드 설치 파일만 만들기 
 flowchart LR
   app["Skein 앱<br/>편집기 · 대화창"] -- "keep.sock" --> keeper["키퍼<br/>skein keep"]
   phone["폰 앱"] -- "같은 Wi-Fi · Noise 암호화" --> bridge["브리지<br/>Skein 앱 안"] --> keeper
+  phone -. "밖에서 · 암호화된 채로" .-> relay["중계 서버<br/>Cloudflare"] -.-> bridge
   keeper --> h1["홀더 k1"] --> a1["Claude Code"]
   keeper --> h2["홀더 k2"] --> a2["Codex"]
   keeper --> h3["홀더 k3"] --> a3["셸 · 서버"]
@@ -409,7 +414,19 @@ cd office-tauri/mobile
 flutter run                                   # 연결된 폰에 띄우기 (아이폰은 Xcode에서 서명 팀을 골라야 해요)
 # 맥의 브리지와 진짜로 붙어 보는 시험 (먼저 src-tauri에서 cargo build)
 SKEIN_BIN=$PWD/../src-tauri/target/debug/skein flutter test
+# 중계 서버로만 붙어 보기도 (relay 폴더에서 npm run dev를 띄우고)
+SKEIN_BIN=$PWD/../src-tauri/target/debug/skein SKEIN_RELAY=ws://127.0.0.1:8787 flutter test
 sh scripts/make-icons.sh                      # 앱 아이콘 · 스플래시 그림 다시 만들기 (맥 아이콘과 같은 매듭)
+```
+
+중계 서버 (`office-tauri/relay`, Cloudflare Workers + Durable Objects, 무료 요금제로 돼요):
+
+```sh
+cd office-tauri/relay
+npm install
+npm run dev                                   # 이 맥에서 띄우기 (ws://127.0.0.1:8787)
+RELAY=ws://127.0.0.1:8787 npm test            # 맥 · 폰 흉내로 시험
+npx wrangler login && npx wrangler deploy     # 내 Cloudflare 계정에 올리기 → 나온 주소(wss://…)를 Skein 설정 › 폰 연결 › 서버 주소에
 ```
 
 고칠 곳, 미리보기 주소 값, 시험 방법은 [CLAUDE.md](CLAUDE.md)에 정리돼 있어요.
