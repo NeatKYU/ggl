@@ -503,7 +503,13 @@ struct Follow {
     /// 여기부터 읽었다 (줄 처음 바이트)
     start: u64,
     feed: Feed,
+    /// 최근 `KEEP_CHANGED` 동안 제자리에서 바뀐 줄 번호 (도구 결과가 붙음 · 답이 이어짐). 읽는 쪽이 여럿이면
+    /// (맥 채팅 보기 · 폰 채팅 · 폰 허락 카드, 2026-12-17) 새 줄을 먹인 쪽만 바뀐 줄을 알아서 다른 쪽은 놓쳤다
+    changed: Vec<(std::time::Instant, usize)>,
 }
+
+/// 바뀐 줄을 다른 읽는 쪽도 받게 남겨 두는 시간 (화면은 일하는 동안 1초마다, 멈추면 상태가 바뀔 때 묻는다)
+const KEEP_CHANGED: std::time::Duration = std::time::Duration::from_secs(15);
 
 fn followed() -> &'static Mutex<HashMap<PathBuf, Follow>> {
     static FOLLOWED: OnceLock<Mutex<HashMap<PathBuf, Follow>>> = OnceLock::new();
@@ -581,6 +587,7 @@ fn read_path(path: &Path, cwd: &str, have: usize, epoch: u64) -> Chat {
         *r = Follow { epoch: next_epoch(), ..Default::default() };
     }
     r.feed.touched = None;
+    let had = r.feed.base + r.feed.items.len();
     if r.offset == 0 {
         // 처음: 끝 2MB에서 말풍선이 모자라면 (그림을 읽은 결과가 몇 MB씩이라 끝 2MB에 몇 줄 없기도 하다) 4배씩 넓힌다
         let mut tail = FIRST_TAIL;
@@ -610,9 +617,16 @@ fn read_path(path: &Path, cwd: &str, have: usize, epoch: u64) -> Chat {
     r.feed.trim();
     let base = r.feed.base;
     let total = base + r.feed.items.len();
+    let now = std::time::Instant::now();
+    r.changed.retain(|(at, _)| now.duration_since(*at) < KEEP_CHANGED);
+    // 새로 붙은 줄은 가진 줄 수(`have`)로 누구나 받는다. 제자리에서 바뀐 줄만 남겨 둔다
+    if let Some(t) = r.feed.touched.filter(|t| *t < had) {
+        r.changed.push((now, t));
+    }
+    let touched = r.changed.iter().map(|(_, s)| *s).chain(r.feed.touched).min();
     let from = if epoch == r.epoch {
         // 화면이 가진 마지막 줄은 늘 다시 보낸다 (도구 결과가 붙거나 답이 이어졌을 수 있다)
-        have.saturating_sub(1).min(r.feed.touched.unwrap_or(total)).clamp(base, total)
+        have.saturating_sub(1).min(touched.unwrap_or(total)).clamp(base, total)
     } else {
         base
     };
@@ -734,6 +748,32 @@ mod tests {
         // 다른 epoch(화면이 처음 보는 것)이면 처음부터
         let again = read_path(&path, "/r", 5, 999_999);
         assert_eq!((again.from, again.items.len()), (0, 5));
+
+        // 읽는 쪽이 둘이면 (맥 채팅 보기 · 폰): 새 줄을 먹이지 않은 쪽도 제자리에서 바뀐 줄(뒤에 줄이 더 붙은 도구 묶음)부터 받는다
+        f.write_all(
+            [
+                line(serde_json::json!({"type":"assistant","timestamp":ts,"message":{"id":"m3","content":[
+                    {"type":"tool_use","id":"t3","name":"Bash","input":{"command":"sleep 1"}}]}})),
+                line(serde_json::json!({"type":"assistant","timestamp":ts,"message":{"id":"m4","content":[{"type":"text","text":"기다려요."}]}})),
+            ]
+            .concat()
+            .as_bytes(),
+        )
+        .unwrap();
+        // 둘 다 새 두 줄까지 받는다 (앞 t2 결과는 아직 남겨 둔 바뀐 줄이라 2번부터)
+        assert_eq!(read_path(&path, "/r", 5, c.epoch).from, 2);
+        assert_eq!(read_path(&path, "/r", 5, c.epoch).from, 2);
+        f.write_all(
+            line(serde_json::json!({"type":"user","timestamp":ts,"message":{"content":[{"type":"tool_result","tool_use_id":"t3","content":"ok"}]}}))
+                .as_bytes(),
+        )
+        .unwrap();
+        let a = read_path(&path, "/r", 7, c.epoch);
+        let b = read_path(&path, "/r", 7, c.epoch);
+        for r in [&a, &b] {
+            assert!(r.from <= 5, "바뀐 도구 묶음(5번)부터: {}", r.from);
+            assert!(matches!(&r.items[5 - r.from], Item::Tools { tools, .. } if tools[0].done));
+        }
 
         // 앞 대화: 끝까지 따로 읽고, 도구는 끝난 것으로
         let len = std::fs::metadata(&path).unwrap().len();

@@ -7,6 +7,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,7 +25,12 @@ void main() {
       final bridge = await Process.start(
         bin!,
         ['bridge-test', '${tmp.path}/mobile'],
-        environment: {'GGL_KEEP_DIR': '${tmp.path}/keep', 'GGL_KEEP_BIN': bin},
+        environment: {
+          'GGL_KEEP_DIR': '${tmp.path}/keep',
+          'GGL_KEEP_BIN': bin,
+          // 폰이 보낸 사진은 시험 폴더에 (사용자 캐시 폴더에 쓰지 않는다)
+          'SKEIN_PHONE_INBOX': '${tmp.path}/inbox',
+        },
       );
       bridge.stderr.transform(utf8.decoder).listen((e) => stderr.write('[다리] $e'));
       try {
@@ -62,6 +68,25 @@ void main() {
         await _until(() => seen.toString().contains('한글-ok\r\n') || RegExp(r'한글-ok\s*\r?\n').hasMatch(seen.toString()));
         link.resize(30, 70);
         link.detach();
+
+        // 2026-12-17 폰 점검: 붙지 않고 묻는 말 (맥이 악수 답 `can`으로 알린다)
+        expect(link.can, containsAll(['chat', 'choices', 'put']));
+        // 셸 자리라 대화 기록 · 허락 창이 없고, 에이전트에게 보내기는 거절한다
+        expect((await link.chat(shell.id, have: 0, epoch: 0)).found, isFalse);
+        expect((await link.older(shell.id, 100)).items, isEmpty);
+        final (choices, tool) = await link.choices(shell.id);
+        expect(choices, isEmpty);
+        expect(tool, isNull);
+        await expectLater(link.say(shell.id, 'hi'), throwsA(isA<LinkError>()));
+        await link.interrupt(shell.id);
+        // 사진: 메시지 하나(64KB)보다 크면 조각으로 보내고, 맥은 받은 사진 폴더에 같은 바이트로 모은다
+        final photo = Uint8List.fromList(List.generate(150000, (i) => i % 251));
+        final done = <double>[];
+        final path = await link.put('스크린샷 1.png', photo, progress: done.add);
+        expect(path, startsWith('${tmp.path}/inbox/'));
+        expect(path, endsWith('-_____1.png'));
+        expect(await File(path).readAsBytes(), photo);
+        expect(done.last, 1.0);
         link.dispose();
 
         // 등록한 폰은 코드 없이 다시 붙는다
@@ -167,6 +192,32 @@ void main() {
     expect(err, contains('기다리고 있지 않아요'));
     expect(err, isNot(contains('Wi-Fi')));
   }, skip: relayUrl == null ? 'SKEIN_RELAY(relay 폴더에서 npm run dev)를 주면 돈다' : null);
+
+  test('메시지 하나에 안 들어가 조각(2 … 3)으로 온 JSON을 이어 붙인다', () async {
+    final mac = MacInfo(name: '시험 맥', key: '00' * 32, addrs: [], port: 1, relay: '');
+    final link = Link(mac: mac, me: await X25519().newKeyPair(), phoneName: '시험 폰');
+    final json = utf8.encode(
+      jsonEncode({
+        't': 'panes',
+        'panes': [
+          {'id': 'k1', 'kind': 'claude', 'name': '가' * 40000, 'folder': 'skein', 'status': 'idle', 'agent': true},
+        ],
+      }),
+    );
+    final cut = json.length ~/ 3;
+    expect(link.listed, isFalse);
+    link.take(Uint8List.fromList([2, ...json.sublist(0, cut)]));
+    link.take(Uint8List.fromList([2, ...json.sublist(cut, cut * 2)]));
+    expect(link.panes, isEmpty, reason: '마지막 조각 전에는 아무것도');
+    link.take(Uint8List.fromList([3, ...json.sublist(cut * 2)]));
+    expect(link.listed, isTrue);
+    expect(link.pane('k1')!.name.length, 40000);
+    expect(link.pane('k1')!.chatty, isTrue);
+    // 그 뒤의 보통 메시지는 그대로
+    link.take(Uint8List.fromList(utf8.encode('{"t":"panes","panes":[]}')));
+    expect(link.panes, isEmpty);
+    link.dispose();
+  });
 
   test('중계 방 이름은 맥(relay.rs)과 같다', () async {
     expect(await relayRoom('00' * 32), 'a8f92123e48473f2d47d4ef3c361c000');

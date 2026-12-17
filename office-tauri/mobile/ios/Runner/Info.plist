@@ -10,6 +10,8 @@
 	<string>Skein</string>
 	<key>NSCameraUsageDescription</key>
 	<string>맥의 Skein이 띄운 QR을 찍어 맥을 등록해요</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>고른 사진이나 스크린숏을 맥의 에이전트에게 보내요</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>같은 Wi-Fi에 있는 맥의 Skein에 연결해요</string>
 	<key>CFBundleURLTypes</key>

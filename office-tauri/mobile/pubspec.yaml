@@ -12,6 +12,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
+  image_picker: ^1.2.4
   mobile_scanner: ^7.5.0
   nsd: ^5.0.1
   shared_preferences: ^2.5.6
@@ -24,6 +25,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # 회사 아이콘(Claude · Codex, 맥 Skein의 brandIcons.tsx를 96px로 찍은 것), 앱 아이콘(9-2 밤, 144px), 글자 로고(wordmark-dark.svg를 296px로)
+  assets:
+    - assets/brand/
   # 터미널 글꼴: 한글이 영문의 딱 두 배 폭이라 터미널 칸에 맞는다 (기본 글꼴은 한글이 좁아서 글자 사이가 벌어졌다).
   # D2Coding 1.4.0 보통 굵기만 (굵은 글씨는 Flutter가 두껍게 그린다), SIL OFL 1.1 (assets/fonts/D2Coding-OFL.txt)
   fonts:

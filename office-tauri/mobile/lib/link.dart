@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 
+import 'chat.dart';
 import 'noise.dart';
 
 /// 기본 중계 서버 (맥의 `mobile.rs` DEFAULT_RELAY와 같다). 맥이 QR · 악수 답으로 다른 주소를 알려 주면 그것을 쓴다
@@ -76,6 +77,18 @@ class Pane {
   final String id, kind, name, folder, status;
   final bool agent;
   final String? program;
+
+  /// 대화 기록을 말풍선으로 읽을 수 있는 에이전트 (맥 채팅 보기와 같다: Claude · Codex)
+  bool get chatty => agent && (kind == 'claude' || kind == 'codex');
+}
+
+/// 맥이 거절했거나 답하지 않았다 (화면에 그 말을 보인다)
+class LinkError implements Exception {
+  const LinkError(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 enum LinkState { off, connecting, online, failed }
@@ -101,6 +114,12 @@ class Link extends ChangeNotifier {
   /// 지금 중계 서버로 붙어 있다 (밖에서)
   bool relayed = false;
 
+  /// 이 맥의 브리지가 아는 것 (악수 답의 `can`: chat · choices · put, 2026-12-17). 예전 맥은 비어 있어서 예전 화면만 쓴다
+  Set<String> can = const {};
+
+  /// 맥에서 목록을 한 번이라도 받았다 (받기 전에는 「불러오는 중」, 받았는데 비면 「에이전트가 없어요」)
+  bool listed = false;
+
   /// 지금 붙은 자리 (끊겼다 다시 붙으면 이 자리에 다시 붙는다)
   String? attached;
   int _rows = 40, _cols = 50;
@@ -122,6 +141,13 @@ class Link extends ChangeNotifier {
   bool _want = false;
   int _tries = 0;
   DateTime _heard = DateTime.now();
+
+  /// 묻고 답을 기다리는 것 (`ask`, 맥이 답에 `q`를 그대로 넣는다)
+  int _q = 0;
+  final _asks = <int, Completer<Map<String, dynamic>>>{};
+
+  /// 메시지 하나에 안 들어가 조각으로 온 JSON (`PART` … `PART_END`)
+  final _parts = BytesBuilder(copy: false);
 
   /// 마지막으로 맥에 못 닿은 까닭 (`_dial`이 매긴다): 같은 Wi-Fi 쪽, 중계 쪽 (중계를 안 걸어 봤으면 null)
   _Miss _miss = _Miss.notFound;
@@ -286,6 +312,7 @@ class Link extends ChangeNotifier {
         _drop();
         return _fail(r['error'] as String? ?? '맥이 받아 주지 않았어요');
       }
+      can = (r['can'] as List? ?? const []).whereType<String>().toSet();
       // 맥이 쓰는 중계 서버를 기억한다 (null = 맥이 중계를 안 씀)
       if (r.containsKey('relay')) {
         final relay = r['relay'] as String? ?? '';
@@ -321,16 +348,16 @@ class Link extends ChangeNotifier {
   /// 맥에 못 닿은 까닭을 사람 말로. 맥까지는 닿은 쪽(같은 Wi-Fi에서 거절, 중계에 맥이 없음)을 먼저 말한다.
   String _why() {
     if (_miss == _Miss.refused) {
-      return '${mac.name}은(는) 찾았는데 Skein이 받지 않아요. 맥에서 Skein이 켜져 있는지, 설정 › 폰 연결이 켜져 있는지 봐 주세요';
+      return '맥(${mac.name})은 찾았는데 Skein이 받지 않아요. 맥에서 Skein이 켜져 있는지, 설정 › 폰 연결이 켜져 있는지 봐 주세요';
     }
     switch (_relayMiss) {
       case _RelayMiss.noMac:
-        return '${mac.name}이(가) 연결을 기다리고 있지 않아요. 맥에서 Skein이 켜져 있는지, 설정 › 폰 연결이 켜져 있는지, '
+        return '맥(${mac.name})이 연결을 기다리고 있지 않아요. 맥에서 Skein이 켜져 있는지, 설정 › 폰 연결이 켜져 있는지, '
             '맥이 잠자기 중은 아닌지 봐 주세요';
       case _RelayMiss.full:
         return '오늘 중계 서버로 넘길 수 있는 양을 다 썼어요. 맥과 같은 Wi-Fi에서는 그대로 붙어요';
       case _RelayMiss.offline when _miss != _Miss.blocked:
-        return '${mac.name}을(를) 찾지 못했어요. 폰이 인터넷에 연결돼 있는지 봐 주세요';
+        return '맥(${mac.name})을 찾지 못했어요. 폰이 인터넷에 연결돼 있는지 봐 주세요';
       default:
     }
     return switch (_miss) {
@@ -338,7 +365,7 @@ class Link extends ChangeNotifier {
         '아이폰이 로컬 네트워크를 막고 있어서 맥에 붙지 못했어요. 처음이면 뜬 창에서 「허용」을 눌러 주세요. '
             '전에 막았다면 설정 › 개인정보 보호 및 보안 › 로컬 네트워크에서 Skein을 켜 주세요',
       _ =>
-        '${mac.name}을(를) 찾지 못했어요. 같은 Wi-Fi인지, Skein에서 폰 연결이 켜져 있는지 봐 주세요. '
+        '맥(${mac.name})을 찾지 못했어요. 같은 Wi-Fi인지, Skein에서 폰 연결이 켜져 있는지 봐 주세요. '
             '공유 오피스·카페처럼 비밀번호 없는 Wi-Fi는 같은 Wi-Fi여도 기기끼리 못 붙게 막혀 있을 때가 많아요',
     };
   }
@@ -375,6 +402,12 @@ class Link extends ChangeNotifier {
     _send = _recv = null;
     _sending = Future.value();
     _reading = Future.value();
+    _parts.clear();
+    final asks = _asks.values.toList();
+    _asks.clear();
+    for (final a in asks) {
+      a.completeError(const LinkError('맥과 연결이 끊겼어요'));
+    }
     p?.close();
   }
 
@@ -388,15 +421,44 @@ class Link extends ChangeNotifier {
       return _lost(pipe);
     }
     _heard = DateTime.now();
+    take(plain);
+  }
+
+  /// 푼 메시지 하나: 첫 바이트 1 = 화면 출력, 2 · 3 = 큰 JSON 조각, `{` = JSON (시험은 여기에 바로 넣는다)
+  @visibleForTesting
+  void take(Uint8List plain) {
     if (plain.isEmpty) return;
     if (plain[0] == 1) {
       _output.add(Uint8List.sublistView(plain, 1));
       return;
     }
-    final m = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+    // 큰 JSON(채팅 줄)의 조각: 마지막 조각(3)까지 이어 붙인다
+    if (plain[0] == 2) {
+      _parts.add(Uint8List.sublistView(plain, 1));
+      return;
+    }
+    final Uint8List text;
+    if (plain[0] == 3) {
+      _parts.add(Uint8List.sublistView(plain, 1));
+      text = _parts.takeBytes();
+    } else {
+      text = plain;
+    }
+    final Map<String, dynamic> m;
+    try {
+      m = jsonDecode(utf8.decode(text)) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    final q = m['q'];
+    if (q is int) {
+      _asks.remove(q)?.complete(m);
+      return;
+    }
     switch (m['t']) {
       case 'panes':
         panes = (m['panes'] as List).map((p) => Pane.fromJson(p as Map<String, dynamic>)).toList();
+        listed = true;
         notifyListeners();
       case 'attached' || 'ended' || 'error':
         _events.add(m);
@@ -440,6 +502,98 @@ class Link extends ChangeNotifier {
 
   /// 허락(true) · 거절(false)
   void answer(bool yes) => _json({'op': 'answer', 'yes': yes});
+
+  // ── 붙지 않고 묻는 것 (2026-12-17 폰 점검, 맥이 `can`으로 알린 것만) ──
+
+  /// 맥에 묻고 답을 기다린다 (`q`로 짝짓는다). 끊겨 있거나 `wait` 안에 답이 없거나 맥이 거절하면 `LinkError`
+  Future<Map<String, dynamic>> ask(Map<String, dynamic> op, {Duration wait = const Duration(seconds: 15)}) async {
+    if (_send == null) throw const LinkError('맥과 연결돼 있지 않아요');
+    final q = ++_q;
+    final c = Completer<Map<String, dynamic>>();
+    _asks[q] = c;
+    _json({...op, 'q': q});
+    final r = await c.future.timeout(
+      wait,
+      onTimeout: () {
+        _asks.remove(q);
+        throw const LinkError('맥이 답하지 않아요');
+      },
+    );
+    final err = r['error'];
+    if (err is String && err.isNotEmpty) throw LinkError(err);
+    return r;
+  }
+
+  /// 대화 기록의 말풍선 줄: 가진 줄 수(`have`) 뒤 (맥 채팅 보기의 `agent_chat`과 같다)
+  Future<ChatPage> chat(String id, {required int have, required int epoch}) async {
+    final r = await ask({'op': 'chat', 'id': id, 'have': have, 'epoch': epoch});
+    return ChatPage.fromJson(r['chat'] as Map<String, dynamic>? ?? const {});
+  }
+
+  /// 앞 대화 더 보기: 기록의 `before` 바이트 앞
+  Future<ChatPage> older(String id, int before) async {
+    final r = await ask({'op': 'older', 'id': id, 'before': before});
+    return ChatPage.fromJson(r['older'] as Map<String, dynamic>? ?? const {});
+  }
+
+  /// 에이전트에게 보낸다 (붙지 않고, 사진 경로는 글보다 먼저 따로 붙여 넣는다)
+  Future<void> say(String id, String text, {List<String> files = const []}) =>
+      ask({'op': 'say', 'id': id, 'text': text, 'files': files});
+
+  /// 하던 일 멈추기 (Esc)
+  Future<void> interrupt(String id) => ask({'op': 'stop', 'id': id});
+
+  /// 허락 · 고르기 창의 보기와 기다리는 도구
+  Future<(List<Choice>, ChatTool?)> choices(String id) async {
+    final r = await ask({'op': 'choices', 'id': id});
+    final list = (r['choices'] as List? ?? const []).map((c) => Choice.fromJson(c as Map<String, dynamic>)).toList();
+    final tool = r['tool'] is Map<String, dynamic> ? ChatTool.fromJson(r['tool'] as Map<String, dynamic>) : null;
+    return (list, tool);
+  }
+
+  /// 보기 하나를 고른다 (화면이 바뀌었으면 맥이 거절한다)
+  Future<void> pick(String id, Choice c) => ask({'op': 'pick', 'id': id, 'n': c.n, 'text': c.text});
+
+  /// 거절 (Esc)
+  Future<void> refuse(String id) => ask({'op': 'refuse', 'id': id});
+
+  /// 사진 하나를 맥에 보낸다 (45KB 조각, 답을 기다리지 않고 넷까지 먼저 보낸다). 맥에 둔 파일 경로
+  Future<String> put(String name, Uint8List bytes, {void Function(double done)? progress}) async {
+    const size = 45000;
+    final n = bytes.isEmpty ? 1 : (bytes.length + size - 1) ~/ size;
+    final going = <Future<Map<String, dynamic>>>[];
+    String? path;
+    for (var i = 0; i < n; i++) {
+      final part = Uint8List.sublistView(
+        bytes,
+        i * size,
+        (i + 1) * size > bytes.length ? bytes.length : (i + 1) * size,
+      );
+      final answer = ask({
+        'op': 'put',
+        'seq': i,
+        'name': ?(i == 0 ? name : null),
+        'data': base64Encode(part),
+        'last': i == n - 1,
+      }, wait: const Duration(seconds: 30));
+      // 앞 조각을 기다리는 동안 끊기면 뒤 조각들도 오류로 끝난다: 「처리 안 한 오류」로 새지 않게 (기다릴 때는 그대로 받는다,
+      // 앞 조각에서 그만두면 남은 답은 버린다)
+      answer.ignore();
+      going.add(answer);
+      if (going.length >= 4) {
+        final r = await going.removeAt(0);
+        path = r['path'] as String? ?? path;
+        progress?.call((i - going.length + 1) / n);
+      }
+    }
+    while (going.isNotEmpty) {
+      final r = await going.removeAt(0);
+      path = r['path'] as String? ?? path;
+      progress?.call((n - going.length) / n);
+    }
+    if (path == null) throw const LinkError('맥이 사진을 받지 못했어요');
+    return path;
+  }
 
   @override
   void dispose() {

@@ -7,6 +7,15 @@ class C {
   static const surface = Color(0xff2c2d31);
   static const surface2 = Color(0xff33353b);
   static const line = Color(0xff3e4147);
+
+  /// 입력칸 초점 테두리 · 인용 줄 (맥 --line-2, 2026-12-17 폰 점검 MF3: 주황 테두리는 늘 켜져 있어서 회색으로)
+  static const line2 = Color(0xff4d5159);
+
+  /// 내 말풍선 (맥 --brand-soft)
+  static const soft = Color(0xff47342d);
+
+  /// 답 안의 코드 바탕
+  static const code = Color(0xff232427);
   static const text = Color(0xffedebe7);
   static const text2 = Color(0xffbdb8b0);
   static const muted = Color(0xff9c9890);
@@ -15,6 +24,9 @@ class C {
   static const ask = Color(0xfff38ba8);
   static const done = Color(0xff94e2d5);
   static const idle = Color(0xff7f849c);
+
+  /// 고친 줄 수 (+N)
+  static const add = Color(0xffa6e3a1);
 }
 
 Color statusColor(String s) => switch (s) {
@@ -24,6 +36,7 @@ Color statusColor(String s) => switch (s) {
   _ => C.idle,
 };
 
+/// 화면에는 쓰지 않는다 (상태는 링 색 · 점으로만, 2026-12-17 폰 점검 MF1). 읽어 주기(Semantics)에만
 String statusText(String s) => switch (s) {
   'working' || 'quiet' => '일하는 중',
   'blocked' => '허락을 기다려요',
@@ -62,7 +75,7 @@ ThemeData skeinTheme() {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: C.brand),
+        borderSide: const BorderSide(color: C.line2),
       ),
       hintStyle: const TextStyle(color: C.muted),
     ),
@@ -96,24 +109,79 @@ const termTheme = TerminalTheme(
   searchHitForeground: Color(0xff1e1e2e),
 );
 
-/// 상태 점: 쉼은 빈 동그라미 (Skein과 같다)
-class StatusDot extends StatelessWidget {
-  const StatusDot(this.status, {super.key, this.size = 10});
-  final String status;
+/// 에이전트 얼굴: 회사 아이콘 + 상태 링 (맥 Skein 목록 · 접은 도크와 같은 말, 2026-12-17 폰 점검 MD1 · MD3).
+/// 허락 기다림 · 끝남(안 읽음)은 링 바깥 모서리에 7px 점 (아이콘을 가리지 않는다), 쉬는 에이전트는 아이콘을 옅게.
+/// 폰에는 Claude · Codex 아이콘만 있다 (맥 brandIcons.tsx를 96px로 찍은 것). 다른 에이전트는 로봇 아이콘
+class Face extends StatelessWidget {
+  const Face({super.key, required this.kind, required this.status, this.size = 30});
+  final String kind, status;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final c = statusColor(status);
-    final hollow = status != 'working' && status != 'quiet' && status != 'blocked' && status != 'done';
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: hollow ? null : c,
-        border: hollow ? Border.all(color: c, width: 1.6) : null,
+    final quiet = status != 'working' && status != 'quiet' && status != 'blocked' && status != 'done';
+    final ring = statusColor(status);
+    final icon = size * .56;
+    final asset = switch (kind) {
+      'claude' => 'assets/brand/claude.png',
+      'codex' => 'assets/brand/codex.png',
+      _ => null,
+    };
+    return Semantics(
+      label: statusText(status),
+      child: SizedBox(
+        width: size + 4,
+        height: size + 4,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: size,
+              height: size,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: C.surface,
+                border: Border.all(color: ring, width: quiet ? 1.5 : 2),
+              ),
+              child: Opacity(
+                opacity: quiet ? .55 : 1,
+                child: asset != null
+                    ? Image.asset(asset, width: icon, height: icon)
+                    : Icon(Icons.smart_toy_outlined, size: icon, color: C.text2),
+              ),
+            ),
+            if (status == 'blocked' || status == 'done')
+              Positioned(
+                right: -2,
+                top: -2,
+                child: Container(
+                  width: 11,
+                  height: 11,
+                  decoration: BoxDecoration(
+                    color: ring,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: C.bg, width: 2),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// 터미널 자리 (에이전트 없이 셸만): 얼굴과 같은 크기의 아이콘
+class ShellMark extends StatelessWidget {
+  const ShellMark({super.key, this.size = 30});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: size + 4,
+    height: size + 4,
+    child: const Icon(Icons.terminal, size: 18, color: C.muted, semanticLabel: '터미널'),
+  );
 }

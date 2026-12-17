@@ -10,9 +10,16 @@
 //!   처음 등록은 QR에 든 한 번 쓰는 코드(5분)로. 같은 Wi-Fi의 다른 사람이 가로채도 못 읽고, 등록 안 된 폰은 못 붙는다.
 //!   2단계(중계 서버)도 이 암호화를 그대로 써서 서버는 내용을 못 읽는다.
 //! - 틀: [길이 2바이트(빅 엔디언)][Noise 메시지] (중계로는 WebSocket 메시지 하나가 Noise 메시지 하나).
-//!   풀린 내용은 첫 바이트가 `{`면 JSON, `OUT`이면 붙은 자리의 화면 출력.
+//!   풀린 내용은 첫 바이트가 `{`면 JSON, `OUT`이면 붙은 자리의 화면 출력, `PART` · `PART_END`면 메시지 하나에 안 들어가는
+//!   큰 JSON(채팅 줄)의 조각 (폰이 `PART_END`까지 이어 붙여 JSON 하나로 푼다).
 //!   폰 → 맥: attach {id, rows, cols, dark} · detach · input {data} · send {text}(글 + 잠깐 뒤 Enter) · resize {rows, cols}
 //!   · answer {yes}(허락 = Enter, 거절 = Esc) · ping. 맥 → 폰: panes {panes} · attached {id} · ended {id} · error {error} · pong.
+//!   2026-12-17 폰 점검(MD4 · MP1 · MP3)에서 더한 것 (악수 답의 `can`으로 알린다, 예전 맥은 없어서 폰이 예전 화면만 쓴다).
+//!   붙지 않고 쓴다. 폰이 준 `q`를 답에 그대로 넣어 폰이 묻고 답을 짝짓는다:
+//!   chat {id, have, epoch} → chat {chat} (`chat.rs`의 말풍선 줄, 맥 채팅 보기와 같다) · older {id, before} → older {older}
+//!   · say {id, text, files} → ok (`prompt::send`, 맥 채팅 보기의 보내기와 같다) · stop {id} → ok (Esc)
+//!   · choices {id} → choices {choices, tool} (허락 · 고르기 창의 보기와 기다리는 도구) · pick {id, n, text} · refuse {id} → ok
+//!   · put {seq, name, data(base64), last} → put {path} (사진 한 조각씩, 다 받으면 받은 파일. 보내기는 say의 files로)
 //! - 폰이 붙으면 그 자리를 폰 크기로 바꾼다. 폰이 떨어지면 `left`로 Skein 화면에 알려서 대화창이 제 크기를 다시 보낸다.
 //! - Skein 앱이 켜져 있을 때만 돈다 (키퍼처럼 따로 떠 있지 않는다).
 
@@ -41,6 +48,17 @@ const MAX_MSG: usize = 65535;
 const OUT_CHUNK: usize = 60_000;
 /// 화면 출력 메시지의 첫 바이트
 const OUT: u8 = 1;
+/// 큰 JSON 조각의 첫 바이트: 앞 조각들은 `PART`, 마지막은 `PART_END`
+const PART: u8 = 2;
+const PART_END: u8 = 3;
+/// 메시지 하나에 담는 글 (암호 꼬리표 16바이트를 뺀다). 넘는 JSON은 조각으로
+const MAX_PLAIN: usize = MAX_MSG - 16;
+/// 폰이 보내는 사진 하나의 상한 (폰은 2000px 안으로 줄여 보낸다)
+const MAX_PUT: usize = 20 * 1024 * 1024;
+/// 받은 사진을 두는 날 수 (새 사진을 받을 때 오래된 것을 지운다)
+const PUT_DAYS: u64 = 7;
+/// 이 맥의 브리지가 아는 것 (악수 답 `can`): 채팅 줄 · 보내기 · 멈추기, 허락 보기 고르기, 사진 받기
+const CAN: [&str; 3] = ["chat", "choices", "put"];
 /// 폰이 이만큼 아무 말이 없으면 끊는다 (폰은 15초마다 ping)
 const IDLE: Duration = Duration::from_secs(45);
 /// 폰으로 보낼 화면 출력 줄 (폰이 못 따라오면 붙기를 끊고 폰이 다시 붙는다: 다시 붙으면 지금 화면부터)
@@ -563,6 +581,7 @@ impl Bridge {
             attached: Mutex::new(None),
             gen: AtomicU64::new(0),
             tx,
+            put: Mutex::new(None),
         });
         {
             let mut st = self.state.lock_ok();
@@ -691,9 +710,230 @@ impl Bridge {
                 }
             }
             "ping" => conn.json(&json!({ "t": "pong" })),
+            // ── 2026-12-17 폰 점검: 붙지 않고 쓰는 것 (`can`). 답에 폰이 준 `q`를 넣는다 ──
+            "chat" => {
+                let id = v["id"].as_str().unwrap_or_default();
+                let have = v["have"].as_u64().unwrap_or(0) as usize;
+                let chat = slot(id).map(|p| read_chat(&p, have, v["epoch"].as_u64().unwrap_or(0))).unwrap_or_default();
+                conn.json(&json!({ "t": "chat", "q": v["q"], "id": id, "chat": chat }));
+            }
+            "older" => {
+                let id = v["id"].as_str().unwrap_or_default();
+                let before = v["before"].as_u64().unwrap_or(0);
+                let older = slot(id)
+                    .and_then(|p| {
+                        let s = p.session.as_deref()?;
+                        Some(if p.kind == "codex" {
+                            crate::chat::older_codex(s, &p.cwd, before)
+                        } else {
+                            crate::chat::older(s, &p.cwd, before)
+                        })
+                    })
+                    .unwrap_or_default();
+                conn.json(&json!({ "t": "older", "q": v["q"], "id": id, "older": older }));
+            }
+            "say" => {
+                let id = v["id"].as_str().unwrap_or_default();
+                let files: Vec<String> = v["files"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f.as_str())
+                    .filter(|f| received(f))
+                    .map(String::from)
+                    .collect();
+                let r = match slot(id) {
+                    Some(p) if keep::is_keep(id) && p.busy => {
+                        crate::prompt::send(id, p.kind == "codex", v["text"].as_str().unwrap_or_default(), &files)
+                    }
+                    _ => Err("그 에이전트가 없어요".to_string()),
+                };
+                conn.json(&json!({ "t": "ok", "q": v["q"], "error": r.err() }));
+            }
+            "stop" => {
+                let id = v["id"].as_str().unwrap_or_default();
+                let r = if keep::is_keep(id) { keep::write(id, "\x1b") } else { Err("그 자리가 없어요".into()) };
+                conn.json(&json!({ "t": "ok", "q": v["q"], "error": r.err() }));
+            }
+            "choices" => {
+                let id = v["id"].as_str().unwrap_or_default();
+                let choices = if keep::is_keep(id) { crate::prompt::choices_of(id).unwrap_or_default() } else { vec![] };
+                // 무엇을 허락하는지: 대화 기록에서 결과를 기다리는 도구 (맥 채팅 보기의 빨간 카드와 같다)
+                let tool = if choices.is_empty() { None } else { slot(id).and_then(|p| waiting_tool(&p)) };
+                conn.json(&json!({ "t": "choices", "q": v["q"], "id": id, "choices": choices, "tool": tool }));
+            }
+            "pick" | "refuse" => {
+                let id = v["id"].as_str().unwrap_or_default();
+                let r = if !keep::is_keep(id) {
+                    Err("그 자리가 없어요".to_string())
+                } else if v["op"] == "pick" {
+                    let n = v["n"].as_u64().unwrap_or(0) as usize;
+                    crate::prompt::pick(id, n, v["text"].as_str().unwrap_or_default())
+                } else {
+                    crate::prompt::refuse(id)
+                };
+                conn.json(&json!({ "t": "ok", "q": v["q"], "error": r.err() }));
+            }
+            "put" => {
+                let r = take_part(conn, v);
+                conn.json(&match r {
+                    Ok(path) => json!({ "t": "put", "q": v["q"], "path": path }),
+                    Err(e) => json!({ "t": "put", "q": v["q"], "error": e }),
+                });
+            }
             _ => {}
         }
     }
+}
+
+/// 키퍼의 자리 하나
+fn slot(id: &str) -> Option<keep::Info> {
+    keep::list().ok()?.into_iter().find(|p| p.id == id)
+}
+
+/// 에이전트의 대화 기록을 말풍선 줄로 (맥 채팅 보기의 `agent_chat`과 같다, 따라 읽기도 같이 쓴다)
+fn read_chat(p: &keep::Info, have: usize, epoch: u64) -> crate::chat::Chat {
+    match (p.session.as_deref(), p.kind.as_str()) {
+        (Some(s), "codex") => crate::chat::read_codex(s, &p.cwd, have, epoch),
+        (Some(s), "claude") => crate::chat::read(s, &p.cwd, have, epoch),
+        _ => crate::chat::Chat::default(),
+    }
+}
+
+/// 허락을 기다리는 도구: 마지막으로 시킨 일 뒤의 마지막 도구 묶음에서 결과가 아직 안 온 마지막 것
+fn waiting_tool(p: &keep::Info) -> Option<crate::chat::Tool> {
+    // 따라 읽기 번호 0은 없어서 쥐고 있는 줄을 다 받는다
+    let chat = read_chat(p, 0, 0);
+    for it in chat.items.iter().rev() {
+        match it {
+            crate::chat::Item::Tools { tools, .. } => return tools.iter().rev().find(|t| !t.done).cloned(),
+            crate::chat::Item::Me { .. } => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// 폰이 보낸 사진을 두는 곳 (`~/Library/Caches/com.neatkyu.skein/phone`: 빈칸 없는 경로라 붙여 넣기 쉽다).
+/// `SKEIN_PHONE_INBOX`가 있으면 거기 (시험이 사용자 캐시 폴더에 쓰지 않게)
+fn inbox() -> Option<PathBuf> {
+    let dir = match std::env::var_os("SKEIN_PHONE_INBOX") {
+        Some(d) => PathBuf::from(d),
+        None => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/com.neatkyu.skein/phone"),
+    };
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// 폰에서 받은 사진 파일이다 (say의 files는 이것만 붙여 넣는다)
+fn received(path: &str) -> bool {
+    let p = Path::new(path);
+    inbox().is_some_and(|d| p.parent() == Some(d.as_path())) && p.file_name().is_some_and(|n| !n.is_empty()) && p.is_file()
+}
+
+/// 사진 이름: 영문 · 숫자 · `.-_`만 남긴다 (경로로 붙여 넣는다)
+fn safe_name(name: &str) -> String {
+    let base = Path::new(name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let s: String = base
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let s = s.trim_start_matches('.');
+    // 길면 끝(확장자 쪽)을 남긴다
+    let s: String = s.chars().skip(s.chars().count().saturating_sub(60)).collect();
+    let s = if s.is_empty() { "photo".to_string() } else { s };
+    if s.contains('.') { s } else { format!("{s}.jpg") }
+}
+
+/// 사진 한 조각 (`put {seq, name, data, last}`): 0번이면 새 파일 (오래된 것은 지운다). 마지막 조각이면 다 받은 파일 경로
+fn take_part(conn: &Conn, v: &Value) -> Result<Option<String>, String> {
+    let seq = v["seq"].as_u64().unwrap_or(0);
+    let data = unbase64(v["data"].as_str().unwrap_or_default()).ok_or("사진 조각을 읽지 못했어요")?;
+    let mut put = conn.put.lock_ok();
+    if seq == 0 {
+        if let Some(old) = put.take() {
+            let _ = std::fs::remove_file(old.path);
+        }
+        let dir = inbox().ok_or("사진을 둘 폴더를 만들지 못했어요")?;
+        tidy(&dir);
+        let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let path = dir.join(format!("{ms}-{}", safe_name(v["name"].as_str().unwrap_or_default())));
+        let file = std::fs::File::create(&path).map_err(|e| format!("사진을 저장하지 못했어요 ({e})"))?;
+        *put = Some(Put { path, file, size: 0, next: 0 });
+    }
+    let wrote = match put.as_mut() {
+        None => return Err("사진을 처음부터 다시 보내 주세요".into()),
+        Some(p) if seq != p.next => Err("사진 조각 차례가 어긋났어요. 다시 보내 주세요".to_string()),
+        Some(p) if p.size + data.len() > MAX_PUT => Err(format!("사진이 너무 커요 ({}MB까지)", MAX_PUT >> 20)),
+        Some(p) => match p.file.write_all(&data) {
+            Ok(()) => {
+                p.size += data.len();
+                p.next += 1;
+                Ok(())
+            }
+            Err(e) => Err(format!("사진을 저장하지 못했어요 ({e})")),
+        },
+    };
+    // 실패하면 반쯤 받은 파일은 지운다 (폰은 처음부터 다시 보낸다)
+    if let Err(why) = wrote {
+        if let Some(p) = put.take() {
+            let _ = std::fs::remove_file(p.path);
+        }
+        return Err(why);
+    }
+    if v["last"].as_bool() != Some(true) {
+        return Ok(None);
+    }
+    let p = put.take().expect("받는 중인 사진");
+    Ok(Some(p.path.to_string_lossy().into_owned()))
+}
+
+/// 받은 지 `PUT_DAYS`일 넘은 사진을 지운다
+fn tidy(dir: &Path) {
+    let old = SystemTime::now() - Duration::from_secs(PUT_DAYS * 24 * 3600);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// base64 (표준 글자표, 끝의 `=` 있어도 없어도)
+fn unbase64(s: &str) -> Option<Vec<u8>> {
+    let val = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let b = s.trim_end_matches('=').as_bytes();
+    let mut out = Vec::with_capacity(b.len() * 3 / 4);
+    for chunk in b.chunks(4) {
+        let mut n = 0u32;
+        for (i, c) in chunk.iter().enumerate() {
+            n |= val(*c)? << (18 - 6 * i);
+        }
+        match chunk.len() {
+            4 => out.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8, n as u8]),
+            3 => out.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8]),
+            2 => out.push((n >> 16) as u8),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// 받는 중인 사진 하나
+struct Put {
+    path: PathBuf,
+    file: std::fs::File,
+    size: usize,
+    /// 다음에 올 조각 번호
+    next: u64,
 }
 
 struct Out {
@@ -807,6 +1047,8 @@ struct Conn {
     /// 붙기 번호: 예전 붙기에서 늦게 온 출력·끝남은 버린다
     gen: AtomicU64,
     tx: mpsc::SyncSender<(u64, Vec<u8>)>,
+    /// 폰이 보내는 중인 사진 (`put`)
+    put: Mutex<Option<Put>>,
 }
 
 impl Conn {
@@ -817,8 +1059,26 @@ impl Conn {
         self.wire.send(&buf[..n])
     }
 
+    /// 메시지 하나에 안 들어가는 글: `PART` 조각들 + `PART_END` 조각. 다 보낼 때까지 잠가서 다른 메시지가 끼지 않는다
+    fn send_parts(&self, plain: &[u8]) -> std::io::Result<()> {
+        let mut o = self.out.lock_ok();
+        let Out { noise, buf } = &mut *o;
+        let parts = plain.len().div_ceil(OUT_CHUNK);
+        let mut msg = Vec::with_capacity(OUT_CHUNK + 1);
+        for (i, part) in plain.chunks(OUT_CHUNK).enumerate() {
+            msg.clear();
+            msg.push(if i + 1 == parts { PART_END } else { PART });
+            msg.extend_from_slice(part);
+            let n = noise.write_message(&msg, buf).map_err(std::io::Error::other)?;
+            self.wire.send(&buf[..n])?;
+        }
+        Ok(())
+    }
+
     fn json(&self, v: &Value) {
-        if self.send(v.to_string().as_bytes()).is_err() {
+        let s = v.to_string();
+        let sent = if s.len() <= MAX_PLAIN { self.send(s.as_bytes()) } else { self.send_parts(s.as_bytes()) };
+        if sent.is_err() {
             self.close();
         }
     }
@@ -879,7 +1139,7 @@ fn handshake(
     let key = hs.get_remote_static().ok_or("폰 열쇠가 없어요")?.to_vec();
     let verdict = admit(&key, &hello);
     let reply = match &verdict {
-        Ok(p) => json!({ "ok": true, "mac": mac_name(), "phone": p.id, "relay": relay }),
+        Ok(p) => json!({ "ok": true, "mac": mac_name(), "phone": p.id, "relay": relay, "can": CAN }),
         Err(err) => json!({ "ok": false, "error": err }),
     };
     let mut out = vec![0u8; MAX_MSG];
@@ -1212,6 +1472,120 @@ mod tests {
         assert!(!st.relay.running);
         let st = b.set_relay(None).unwrap();
         assert!(!st.relay.custom);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 메시지 하나에 안 들어가는 JSON은 조각으로 나뉘고 폰처럼 이어 붙이면 그대로다. 폰이 보낸 사진 조각은 한 파일로 모인다
+    #[test]
+    fn splits_big_messages_and_takes_photos() {
+        struct Sink(Mutex<Vec<Vec<u8>>>);
+        impl Wire for Sink {
+            fn send(&self, msg: &[u8]) -> std::io::Result<()> {
+                self.0.lock_ok().push(msg.to_vec());
+                Ok(())
+            }
+            fn recv(&self, _: Duration) -> std::io::Result<Vec<u8>> {
+                Err(std::io::ErrorKind::TimedOut.into())
+            }
+            fn close(&self) {}
+            fn relayed(&self) -> bool {
+                false
+            }
+        }
+        let b = || snow::Builder::new(NOISE.parse().unwrap());
+        let (mac, phone) = (b().generate_keypair().unwrap(), b().generate_keypair().unwrap());
+        let mut i = b()
+            .local_private_key(&phone.private)
+            .unwrap()
+            .remote_public_key(&mac.public)
+            .unwrap()
+            .prologue(PROLOGUE)
+            .unwrap()
+            .build_initiator()
+            .unwrap();
+        let mut r = b().local_private_key(&mac.private).unwrap().prologue(PROLOGUE).unwrap().build_responder().unwrap();
+        let (mut m, mut p) = (vec![0u8; MAX_MSG], vec![0u8; MAX_MSG]);
+        let n = i.write_message(b"{}", &mut m).unwrap();
+        r.read_message(&m[..n], &mut p).unwrap();
+        let n = r.write_message(b"{}", &mut m).unwrap();
+        i.read_message(&m[..n], &mut p).unwrap();
+        let mut phone_side = i.into_transport_mode().unwrap();
+        let sink = Arc::new(Sink(Mutex::new(vec![])));
+        let (tx, _rx) = mpsc::sync_channel(1);
+        let conn = Conn {
+            phone: String::new(),
+            relayed: false,
+            wire: sink.clone(),
+            out: Mutex::new(Out { noise: r.into_transport_mode().unwrap(), buf: vec![0u8; MAX_MSG] }),
+            attached: Mutex::new(None),
+            gen: AtomicU64::new(0),
+            tx,
+            put: Mutex::new(None),
+        };
+        // 「가」 7만 자 = 21만 바이트 = 조각 넷
+        let big = json!({ "t": "chat", "text": "가".repeat(70_000) });
+        conn.json(&big);
+        conn.json(&json!({ "t": "pong" }));
+        let msgs = sink.0.lock_ok().clone();
+        assert_eq!(msgs.len(), 5);
+        let mut joined = Vec::new();
+        for (k, msg) in msgs.iter().enumerate() {
+            let n = phone_side.read_message(msg, &mut p).unwrap();
+            match k {
+                0..=2 => assert_eq!(p[0], PART),
+                3 => assert_eq!(p[0], PART_END),
+                _ => {
+                    assert_eq!(&p[..n], br#"{"t":"pong"}"#);
+                    continue;
+                }
+            }
+            joined.extend_from_slice(&p[1..n]);
+        }
+        assert_eq!(serde_json::from_slice::<Value>(&joined).unwrap(), big);
+
+        assert_eq!(unbase64("TWFu").unwrap(), b"Man");
+        assert_eq!(unbase64("TWE=").unwrap(), b"Ma");
+        assert_eq!(unbase64("TQ==").unwrap(), b"M");
+        assert_eq!(unbase64("").unwrap(), b"");
+        assert!(unbase64("TW?u").is_none());
+        assert_eq!(safe_name("스크린샷 1.png"), "_____1.png");
+        assert_eq!(safe_name("../../etc/passwd"), "passwd.jpg");
+        assert_eq!(safe_name(""), "photo.jpg");
+        assert_eq!(safe_name(".hidden"), "hidden.jpg");
+
+        let b64 = |b: &[u8]| -> String {
+            const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut s = String::new();
+            for c in b.chunks(3) {
+                let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+                for k in 0..4 {
+                    s.push(if k <= c.len() { T[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+                }
+            }
+            s
+        };
+        // 받은 사진은 시험 폴더에 (사용자 캐시 폴더에 쓰지 않는다)
+        let dir = std::env::temp_dir().join(format!("skein-inbox-{}", std::process::id()));
+        std::env::set_var("SKEIN_PHONE_INBOX", &dir);
+        let data: Vec<u8> = (0..100_000u32).map(|x| (x % 251) as u8).collect();
+        let parts: Vec<&[u8]> = data.chunks(45_000).collect();
+        let mut path = None;
+        for (k, part) in parts.iter().enumerate() {
+            let v = json!({ "seq": k, "name": "스크린샷 1.png", "data": b64(part), "last": k + 1 == parts.len() });
+            path = take_part(&conn, &v).unwrap();
+        }
+        let path = path.expect("다 받은 파일");
+        assert!(path.ends_with("-_____1.png"), "{path}");
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+        assert!(received(&path));
+        assert!(!received("/etc/passwd"));
+        std::fs::remove_file(&path).unwrap();
+        assert!(take_part(&conn, &json!({ "seq": 1, "data": "AAAA" })).is_err(), "첫 조각 없이");
+        let first = take_part(&conn, &json!({ "seq": 0, "name": "a.jpg", "data": "AAAA" })).unwrap();
+        assert!(first.is_none());
+        let left = conn.put.lock_ok().as_ref().unwrap().path.clone();
+        assert!(take_part(&conn, &json!({ "seq": 2, "data": "AAAA" })).is_err(), "차례가 어긋남");
+        assert!(!left.exists(), "어긋나면 반쯤 받은 파일은 지운다");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

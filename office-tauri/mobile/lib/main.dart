@@ -26,9 +26,9 @@ class AppModel extends ChangeNotifier {
   Link? link;
   bool loaded = false;
 
-  /// 등록하는 중, 등록하지 못한 이유 (등록 화면에 보인다)
+  /// 등록하는 중, 등록하지 못한 이유, 기다리는 동안의 안내 (등록 화면에 보인다. 안내는 오류가 아니라 회색 상자)
   bool pairing = false;
-  String? pairError;
+  String? pairError, pairHint;
   late final Future<void> _loading = load();
 
   /// QR 글이나 링크로 등록한다
@@ -42,10 +42,12 @@ class AppModel extends ChangeNotifier {
     }
     pairing = true;
     pairError = null;
+    pairHint = null;
     notifyListeners();
     final err = await pair(qr.$1, qr.$2);
     pairing = false;
     pairError = err;
+    pairHint = null;
     notifyListeners();
   }
 
@@ -69,7 +71,7 @@ class AppModel extends ChangeNotifier {
     final err = await l.start(
       code: code,
       waiting: (hint) {
-        pairError = hint;
+        pairHint = hint;
         notifyListeners();
       },
     );
@@ -143,7 +145,7 @@ class _SkeinAppState extends State<SkeinApp> with WidgetsBindingObserver {
           if (!model.loaded) return const Scaffold();
           final link = model.link;
           if (model.mac == null || link == null || model.pairing) {
-            return PairPage(busy: model.pairing, error: model.pairError, onText: model.pairText);
+            return PairPage(busy: model.pairing, error: model.pairError, hint: model.pairHint, onText: model.pairText);
           }
           return AgentsPage(link: link, onForget: model.forget);
         },
