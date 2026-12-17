@@ -38,11 +38,11 @@ export type Palette = {
 export const PALETTES: Palette[] = [
   {
     id: "ggl-light", name: "Skein 밝게", dark: false,
-    bg: "#fffdf9", chrome: "#f7f3ed", fg: "#2b2620", gutter: "#b9afa3", gutterActive: "#5c554d",
-    line: "#f7f1e8", selection: "rgba(217, 119, 87, 0.32)", cursor: "#d97757", match: "rgba(217, 160, 60, 0.22)",
-    keyword: "#b4533a", string: "#3d7a37", number: "#a15c00", comment: "#a0968a", fn: "#2f62c2", type: "#8a4fbf",
+    bg: "#f1f2f4", chrome: "#e9eaed", fg: "#25272c", gutter: "#a3a7af", gutterActive: "#4f535b",
+    line: "#e8e9ec", selection: "rgba(204, 106, 74, 0.28)", cursor: "#cc6a4a", match: "rgba(217, 160, 60, 0.22)",
+    keyword: "#b4533a", string: "#3d7a37", number: "#a15c00", comment: "#8a8f98", fn: "#2f62c2", type: "#8a4fbf",
     variable: "#2b2620", property: "#2a6a82", tag: "#b4533a", attribute: "#8a6a00", constant: "#a15c00",
-    operator: "#6d655c", meta: "#8a6a00", italicComments: true,
+    operator: "#5c6069", meta: "#8a6a00", italicComments: true,
   },
   {
     id: "ggl-dark", name: "Skein 어둡게", dark: true,

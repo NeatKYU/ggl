@@ -2,19 +2,24 @@
    움직이는 것은 에이전트 그래프의 점뿐이다 (화면 합성 단계에서 돌아서 가볍다). 나머지는 바뀔 때만 다시 그린다. */
 :root,
 :root[data-theme="light"] {
-  --bg: #eeebe5;
-  --surface: #ffffff;
-  --surface-2: #f7f5f1;
-  --hover: #f1ede6;
-  --line: #e8e3da;
-  --line-2: #d8d0c4;
-  --text: #24211d;
-  --text-2: #5c554d;
-  --muted: #968d82;
-  --brand: #d97757;
-  --brand-soft: #fbe8e0;
+  /* 바탕 계열은 2026-12-16 「밝게 테마 별로」 → 캔버스 「Skein 밝게 테마 시안」의 C로 바꿨다: 어둡게 테마의 밝은 짝.
+     베이지(#eeebe5)·흰 카드 대신 같은 회색 계열에 순백 없이 대비를 낮추고, 강조는 어둡게의 연어색을 밝은 바탕에 맞게 진하게.
+     마우스 올림(--hover · --tab-hover)은 어둡게처럼 흰빛으로 떠오른다: 카드가 순백이 아니라 남는 흰색을 올림에 쓴다
+     (목록 줄은 --tab-hover, 묶음 머리 · 파일 · 깃 줄은 --hover라 하나만 어두워지면 따로 놀았다). 고름은 --brand-soft.
+     상태·팀 색은 그대로. 대화창(AgentTerminal.tsx의 LIGHT)과 편집기 「Skein 밝게」(editor/themes.ts)도 같이 맞춘다 */
+  --bg: #e2e3e6;
+  --surface: #f1f2f4;
+  --surface-2: #e9eaed;
+  --hover: #fafbfc;
+  --line: #d5d7db;
+  --line-2: #c2c5cb;
+  --text: #25272c;
+  --text-2: #4f535b;
+  --muted: #7a7f88;
+  --brand: #cc6a4a;
+  --brand-soft: #f0dcd3;
   /* 바탕이 brand-soft여도 읽히는 진한 주황 (⌘P에서 맞은 글자) */
-  --brand-ink: #b5532f;
+  --brand-ink: #a5462a;
   --ask: #c26a00;
   --ask-soft: #fdf0da;
   --report: #2f6bd6;
@@ -52,18 +57,18 @@
   --del: #a3262b;
   --tag: #8a6a00;
   --tag-soft: #fbf1c8;
-  --shadow: 0 1px 2px rgba(60, 40, 20, 0.05), 0 6px 18px rgba(60, 40, 20, 0.06);
+  --shadow: 0 1px 2px rgba(20, 24, 32, 0.06), 0 6px 18px rgba(20, 24, 32, 0.07);
   /* 바탕(--bg) 위에 놓이는 탭 줄: 안 고른 탭도 칸이 보이게 옅은 바닥과 테두리, 마우스를 올리면 바닥이 더 진해진다
      (--hover는 바탕과 거의 같은 색이라 탭 줄에서는 안 보였다, 2026-12-09) */
-  --tab-idle: rgba(255, 255, 255, 0.42);
-  --tab-hover: rgba(255, 255, 255, 0.7);
-  --tab-edge: #ddd6cb;
-  --tab-edge-hover: #cfc6b8;
-  --tab-edge-on: #e2dcd2;
-  --tab-press: rgba(60, 40, 20, 0.07);
-  --shadow-lift: 0 2px 6px rgba(60, 40, 20, 0.08), 0 14px 34px rgba(60, 40, 20, 0.1);
+  --tab-idle: rgba(255, 255, 255, 0.32);
+  --tab-hover: rgba(255, 255, 255, 0.78);
+  --tab-edge: #cfd2d7;
+  --tab-edge-hover: #c0c4ca;
+  --tab-edge-on: #d5d7db;
+  --tab-press: rgba(20, 24, 32, 0.08);
+  --shadow-lift: 0 2px 6px rgba(20, 24, 32, 0.09), 0 14px 34px rgba(20, 24, 32, 0.11);
   /* 깃 그래프 레인 */
-  --l0: #d97757;
+  --l0: #cc6a4a;
   --l1: #2f6bd6;
   --l2: #1d8f4e;
   --l3: #b0428f;

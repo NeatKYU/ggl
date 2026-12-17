@@ -23,11 +23,11 @@ const SHOWN_FOR = 10_000;
 
 // catppuccin 색 (밝게: latte, 어둡게: mocha). 바탕은 앱 바탕과 맞춘다.
 const LIGHT: ITheme = {
-  background: "#ffffff",
-  foreground: "#4c4f69",
-  cursor: "#d97757",
-  cursorAccent: "#ffffff",
-  selectionBackground: "#d9764a40",
+  background: "#f1f2f4",
+  foreground: "#3a3d46",
+  cursor: "#cc6a4a",
+  cursorAccent: "#f1f2f4",
+  selectionBackground: "#cc6a4a40",
   black: "#5c5f77",
   red: "#d20f39",
   green: "#40a02b",
