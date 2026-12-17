@@ -1432,38 +1432,68 @@ button.sb-item.sb-refresh:disabled { cursor: default; background: transparent; }
 .lg-head > .muted { font-size: 12px; }
 .lg-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 16px; }
 .lg-scroll > .notice { margin: 10px 12px 2px; }
-.lg-cols { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) 200px; align-items: center; }
-.lg-th { height: 30px; padding: 0 16px; color: var(--muted); font-size: 11.5px; }
-.lg-th .lg-st { display: grid; grid-template-columns: repeat(5, 1fr); text-align: center; }
-.lg-sec { display: flex; align-items: center; gap: 6px; padding: 14px 16px 4px; font-size: 13.5px; font-weight: 700; }
-.lg-body { padding: 0 8px; }
-.lg-row { min-height: 44px; padding: 0 8px; border-radius: 10px; }
-.lg-row:hover { background: var(--hover); }
-.lg-name { display: flex; align-items: center; gap: 9px; min-width: 0; align-self: stretch; }
-.lg-name.in { margin-left: 14px; padding-left: 12px; border-left: 1px solid var(--line); }
 .lg-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .lg-dot.sm { width: 6px; height: 6px; }
-.lg-dots { display: flex; gap: 2px; flex: none; }
-.lg-grp { min-height: 34px; padding: 0 8px; }
-.lg-fold { min-width: 0; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.lg-fold b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--text-2); }
-.lg-fold:hover b { color: var(--text); }
 .fold { flex: none; width: 12px; display: grid; place-items: center; color: var(--muted); }
-.lg-msg { padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
-.lg-msg.bad { color: var(--ask); }
-.lg-act { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .lg-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 12px; }
-/* 마우스를 올린 줄에만 보이는 단추 */
-.lg-row .pill.lg-hover { visibility: hidden; }
-.lg-row:hover .pill.lg-hover, .lg-row:focus-within .pill.lg-hover { visibility: visible; }
-.lg-rail { position: relative; height: 44px; }
-.lg-rail .tr { position: absolute; left: 10%; right: 10%; top: 21px; height: 2px; background: var(--line); }
-.lg-rail .pg { position: absolute; left: 10%; top: 21px; height: 2px; }
-.lg-rail .gap { position: absolute; top: 21px; height: 0; border-top: 2px dashed var(--st-ask); }
-.lg-rail .stn { position: absolute; top: 18px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--line-2); }
-.lg-rail .stn.skip { opacity: 0.35; }
-.lg-rail .nd { position: absolute; top: 16px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; border: 2px solid var(--surface); }
-.lg-rail .want { position: absolute; top: 16px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--surface); border: 2px solid var(--st-ask); }
+/* 기능 고리 카드 (2026-12-17): 바깥 로컬 · 가운데 개발계 · 안 운영, 마디 = 조각. 누르면 그 줄 바로 아래에 상세 (grid-auto-flow: dense) */
+.rgb { padding: 4px 16px 20px; }
+.rgb-legend { padding: 10px 2px 0; font-size: 11.5px; }
+.rgb-h { display: flex; align-items: center; gap: 6px; margin: 14px 2px 8px; font-size: 13.5px; font-weight: 700; }
+.rgb-h.bad { color: var(--ask); }
+.rgb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-flow: row dense; gap: 8px; }
+.rgb-grid.big { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.rgc { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 12px; border: 0; border-radius: 12px; background: var(--surface-2); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rgc:hover { background: color-mix(in srgb, var(--surface-2) 70%, var(--hover)); }
+.rgc.bad { box-shadow: inset 0 0 0 1px var(--ask); }
+.rgc.on { background: var(--brand-soft); box-shadow: inset 0 0 0 1.5px var(--brand); }
+.rgc-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rgc-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
+.rgc-title svg { flex: none; color: var(--muted); }
+.rgc-pct { display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.rgc-pct > span { display: inline-flex; align-items: center; gap: 5px; }
+.rgc-parts { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--text-2); }
+.rgc-part { display: inline-flex; align-items: center; gap: 5px; }
+.rgc-part.bad { color: var(--ask); }
+.rgc-stuck { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
+.rgc-stuck.bad { color: var(--ask); }
+.pl-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.rg { flex: none; }
+.rg circle { fill: none; stroke-linecap: butt; }
+.rg-track { stroke: color-mix(in srgb, var(--line) 80%, transparent); }
+.rg-hold { stroke: var(--ask); opacity: 0.45; }
+.rg-num { fill: var(--text); font-size: 13px; font-weight: 800; }
+/* 펼친 카드: 그 줄 아래 한 줄 가득 */
+.rgd { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; padding: 10px 14px 12px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--brand); font-size: 12.5px; color: var(--text-2); }
+.rgd-head { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.rgd-head b { color: var(--text); font-size: 13.5px; }
+.rgd-prob { color: var(--ask); }
+.rgd-part, .rgd-feat { display: flex; align-items: center; gap: 14px; min-height: 36px; }
+.rgd-part .pill.lg-hover { visibility: hidden; }
+.rgd-part:hover .pill.lg-hover, .rgd-part:focus-within .pill.lg-hover { visibility: visible; }
+.rgd-repo { display: inline-flex; align-items: center; gap: 7px; flex: 0 0 104px; color: var(--text); font-weight: 600; white-space: nowrap; }
+.rgd-branch { flex: 0 1 240px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
+.rgd-steps { display: flex; align-items: center; flex: none; }
+.rgd-step { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; color: var(--muted); font-size: 11.5px; box-shadow: inset 0 0 0 1px var(--line); }
+.rgd-step.on { color: var(--text-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); }
+.rgd-step.here { background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--text); font-weight: 600; }
+.rgd-step.skip { opacity: 0.45; text-decoration: line-through; }
+.rgd-link { width: 16px; height: 2px; background: var(--line); }
+.rgd-link.on { background: var(--text-2); }
+.rgd-at { white-space: nowrap; }
+.rgd-at.bad { color: var(--ask); }
+.rgd-feat { width: 100%; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rgd-feat:hover { background: var(--hover); }
+.rgd-feat.on { background: var(--hover); }
+.rgd-feat .row-title { flex: 1; min-width: 0; color: var(--text); }
+.rgd-pct { flex: none; font-variant-numeric: tabular-nums; }
+.rgd-where { flex: 0 0 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; text-align: right; }
+.rgd-sub { margin: 0 0 6px 40px; padding-left: 12px; border-left: 1px solid var(--line); }
+.rgd-why, .rgd-foot { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+.rgd-why > .muted, .rgd-foot > .muted { flex: 0 0 104px; }
+.rgd-foot { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.rgd-talk { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rgd .lg-ask { margin: 6px 0 0; background: var(--surface); }
 /* Claude에게 맡기기: 붙여 넣을 말 */
 .lg-ask { display: flex; flex-direction: column; gap: 8px; margin: 2px 8px 10px 34px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
 .lg-ask-head, .lg-ask-foot { display: flex; align-items: center; gap: 8px; }

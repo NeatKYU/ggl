@@ -1,16 +1,16 @@
-// 일 장부 탭 (2026-12-15, 캔버스 「Skein 일 장부 시안」의 B): 에이전트로 한 일이 어디까지 나갔는지.
-// 줄마다 작업 › 커밋 › 올림 › 개발계 › 운영 노선 위의 점. 같이 나가야 하는 일(묶음)이 어긋나면 손댈 것 맨 위에.
+// 일 장부 탭 (2026-12-15, 2026-12-17에 기능 보기로): 에이전트로 한 일이 어디까지 나갔는지.
+// 기능(같이 나가야 하는 조각들)마다 고리 카드, 곳마다 그 곳까지 온 조각 %. 문제 있는 기능(한쪽만 운영 · 서버 먼저 · 로컬에 묵음 · 개발계에서 기다림)이 위에 크게.
 // 처음 열면 배포 규칙 찾기 (B-0 ① 저장소 고르기 → ② 찾은 규칙 확인). 계산은 Rust `ledger.rs`, AI는 쓰지 않는다.
 // 단추: Claude에게 맡기기 (그 대화 · 새 Claude 입력칸에 붙여 넣고 그 탭을 연다, 보내기는 사람이), 그 대화 이어서, 올리기, 대화 열기
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { call, listenTo } from "./bridge";
-import { ChevronDown, ChevronRight, Gear, Refresh } from "./icons";
+import { ChevronDown, ChevronRight, Gear, Message, Refresh } from "./icons";
 import { Loading } from "./agents";
 import { teamColor, teamNames, useTeams } from "./teams";
 import type {
   Ledger,
   LedgerAsk,
-  LedgerBundle,
+  LedgerFeature,
   LedgerCandidate,
   LedgerFound,
   LedgerItem,
@@ -20,8 +20,6 @@ import type {
 } from "./types";
 
 const STAGES = ["작업", "커밋", "올림", "개발계", "운영"];
-/** 묶음 줄의 말: 그 단계에 있다 */
-const PLACE = ["커밋 전", "이 맥에만 있어요", "올렸어요", "개발계에 있어요", "운영에 나갔어요"];
 const DAY = 86_400_000;
 
 /** 붙여 넣을 곳: 그 대화(떠 있으면 그 에이전트, 퇴근했으면 깨워서, 닫혔으면 이어서 띄워서) · 새 Claude */
@@ -105,111 +103,27 @@ export function LedgerView(p: LedgerProps) {
   return <LedgerBoard {...p} ledger={ledger} busy={busy} error={error} onReload={() => void load(true)} onRules={() => setSetup({ found: null, busy: false })} />;
 }
 
-// ───────────── 장부 (B) ─────────────
+// ───────────── 장부: 기능마다 고리 카드 (2026-12-17 캔버스 시안 「% 2 고리」) ─────────────
+// 기능 = 같이 나가야 하는 조각들(저장소마다 일). 고리 셋(바깥 로컬 · 가운데 개발계 · 안 운영)에 조각마다 한 마디,
+// 그 곳까지 온 조각은 저장소 색으로 찬다 (개발계 % = 개발계까지 온 조각 / 조각 수). 카드를 누르면 그 줄 바로 아래에 상세가 펼쳐진다.
 
-type Row = { bundle: LedgerBundle; items: LedgerItem[] } | { item: LedgerItem };
+/** 곳: 0 로컬 (작업 · 커밋 · 올림) · 1 개발계 · 2 운영 */
+const PLACES = ["로컬", "개발계", "운영"];
+const PLACE_COLOR = ["var(--muted)", "var(--report)", "var(--work)"];
+const placeOf = (i: LedgerItem) => (i.stage >= 4 ? 2 : i.stage === 3 ? 1 : 0);
+type ProbKind = NonNullable<LedgerFeature["problem"]>;
+const RANK: Record<ProbKind, number> = { split: 0, order: 1, local: 2, wait: 3 };
 
-function LedgerBoard(
-  p: LedgerProps & { ledger: Ledger; busy: boolean; error: string; onReload: () => void; onRules: () => void },
-) {
-  const l = p.ledger;
-  const now = l.checked_at;
-  const [only, setOnly] = useState(false);
-  // 미리보기 주소 값 ask=<줄 id>: 그 줄의 「Claude에게 맡기기」를 펴 둔다
-  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.search).get("ask"));
-  const [folded, setFolded] = useState<Set<string>>(new Set());
-  const folders = useMemo(() => l.repos.map((r) => base(r.root)), [l.repos]);
-  const teams = useTeams(folders);
-  const names = teamNames(folders, teams);
-  const repo = (key: string) => l.repos.find((r) => r.key === key);
-  const color = (key: string) => {
-    const r = repo(key);
-    return (r && teamColor(teams[base(r.root)])) ?? "var(--muted)";
-  };
-  const short = (key: string) => {
-    const r = repo(key);
-    return r ? (names.get(base(r.root)) ?? r.name).replace(/팀$/, "") : key;
-  };
+/** 카드 하나: 기능 하나, 또는 긴 대화에서 한 기능들 */
+type Card = { id: string; title: string; parts: LedgerItem[]; feats: { f: LedgerFeature; parts: LedgerItem[] }[]; problem: ProbKind | null; last: number; topic: boolean; why: string[] };
 
-  const sections = useMemo(() => {
-    const byId = new Map(l.items.map((i) => [i.id, i]));
-    const inBundle = new Set(l.bundles.flatMap((b) => b.items));
-    const need: Row[] = [];
-    const going: Row[] = [];
-    const shipped: Row[] = [];
-    for (const b of l.bundles) {
-      const items = b.items.map((id) => byId.get(id)!).filter(Boolean);
-      const row = { bundle: b, items };
-      if (b.split || items.some((i) => i.need)) need.push(row);
-      else if (items.every((i) => i.stage === 4)) shipped.push(row);
-      else going.push(row);
-    }
-    for (const i of l.items) {
-      if (inBundle.has(i.id)) continue;
-      (i.need ? need : i.stage === 4 ? shipped : going).push({ item: i });
-    }
-    return { need, going, shipped };
-  }, [l]);
+const stay = (ms: number, now: number) => {
+  const d = Math.floor((now - ms) / DAY);
+  return d < 1 ? "오늘" : `${d}일째`;
+};
+const names = (list: LedgerItem[], short: (k: string) => string) => [...new Set(list.map((i) => short(i.repo)))].join(" · ");
 
-  const fold = (id: string) =>
-    setFolded((f) => {
-      const n = new Set(f);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  const split = l.bundles.find((b) => b.split);
-  const rowProps = { now, color, short, repo, open, setOpen, p };
-
-  return (
-    <div className="lg">
-      <div className="lg-head">
-        <b>일 장부</b>
-        <span className="muted">
-          저장소 {l.repos.length} · {hm(now)}에 확인
-        </span>
-        <span className="grow" />
-        <div className="set-seg sm" role="group" aria-label="보기">
-          <button type="button" className={only ? "on" : ""} onClick={() => setOnly(true)}>
-            손댈 것
-          </button>
-          <button type="button" className={only ? "" : "on"} onClick={() => setOnly(false)}>
-            전체
-          </button>
-        </div>
-        <button type="button" className={`ib${p.busy ? " busy" : ""}`} title="다시 확인 (리모트까지)" aria-label="다시 확인" disabled={p.busy} onClick={p.onReload}>
-          <Refresh size={16} />
-        </button>
-        <button type="button" className="ib" title="배포 규칙" aria-label="배포 규칙" onClick={p.onRules}>
-          <Gear size={16} />
-        </button>
-      </div>
-      <div className="lg-scroll">
-        {split && <div className="notice bad">{splitText(split, l, short)}</div>}
-        {[...l.errors, ...(p.error ? [p.error] : [])].map((e) => (
-          <div key={e} className="notice">
-            {e}
-          </div>
-        ))}
-        <div className="lg-cols lg-th">
-          <span />
-          <div className="lg-st">
-            {STAGES.map((s) => (
-              <span key={s}>{s}</span>
-            ))}
-          </div>
-          <span />
-        </div>
-        <Section title="손댈 것" rows={sections.need} folded={folded} fold={fold} {...rowProps} />
-        {!only && <Section title="진행 중" rows={sections.going} folded={folded} fold={fold} {...rowProps} />}
-        {!only && <Section title="오늘 운영에 나감" rows={sections.shipped} folded={folded} fold={fold} {...rowProps} />}
-        {!l.items.length && <div className="stage-empty">지난 14일 동안 한 일이 없어요</div>}
-      </div>
-    </div>
-  );
-}
-
-type RowProps = {
+export type RowProps = {
   now: number;
   color: (key: string) => string;
   short: (key: string) => string;
@@ -219,128 +133,375 @@ type RowProps = {
   p: LedgerProps;
 };
 
-function Section(props: RowProps & { title: string; rows: Row[]; folded: Set<string>; fold: (id: string) => void }) {
-  if (!props.rows.length) return null;
-  return (
-    <>
-      <div className="lg-sec">
-        {props.title} <span className="count">{props.rows.length}</span>
-      </div>
-      <div className="lg-body">
-        {props.rows.map((r) =>
-          "bundle" in r ? (
-            <Fragment key={r.bundle.id}>
-              <BundleRow {...props} bundle={r.bundle} items={r.items} folded={props.folded.has(r.bundle.id)} onFold={() => props.fold(r.bundle.id)} />
-              {!props.folded.has(r.bundle.id) && (
-                <>
-                  {props.open === r.bundle.id && <AskBox {...props} id={r.bundle.id} items={r.items} bundle={r.bundle} />}
-                  {r.items.map((i) => (
-                    <ItemRow key={i.id} {...props} item={i} inner want={r.bundle.split ? Math.max(...r.items.map((x) => x.stage)) : undefined} />
-                  ))}
-                </>
-              )}
-            </Fragment>
-          ) : (
-            <ItemRow key={r.item.id} {...props} item={r.item} />
-          ),
-        )}
-      </div>
-    </>
+function LedgerBoard(
+  p: LedgerProps & { ledger: Ledger; busy: boolean; error: string; onReload: () => void; onRules: () => void },
+) {
+  const l = p.ledger;
+  const now = l.checked_at;
+  const q = new URLSearchParams(location.search);
+  // 미리보기 주소 값: lopen=<카드 id> 펼침, ask=<카드 id> 맡기기 칸까지
+  const [shown, setShown] = useState<string | null>(() => q.get("lopen") ?? q.get("ask"));
+  const [open, setOpen] = useState<string | null>(() => q.get("ask"));
+  const folders = useMemo(() => l.repos.map((r) => base(r.root)), [l.repos]);
+  const teams = useTeams(folders);
+  const teamName = teamNames(folders, teams);
+  const repo = (key: string) => l.repos.find((r) => r.key === key);
+  const color = (key: string) => {
+    const r = repo(key);
+    return (r && teamColor(teams[base(r.root)])) ?? "var(--muted)";
+  };
+  const short = (key: string) => {
+    const r = repo(key);
+    return r ? (teamName.get(base(r.root)) ?? r.name).replace(/팀$/, "") : key;
+  };
+  // 개발계까지 왔는지: 개발계가 없는 저장소(앱)는 올렸으면 개발계로 친다
+  const reach = (i: LedgerItem) => {
+    const pl = placeOf(i);
+    return pl === 0 && repo(i.repo)?.dev_skip && i.stage >= 2 ? 1 : pl;
+  };
+
+  const { bad, rest } = useMemo(() => {
+    const byId = new Map(l.items.map((i) => [i.id, i]));
+    const feats = l.features.map((f) => ({ f, parts: f.parts.map((id) => byId.get(id)!).filter(Boolean) })).filter((x) => x.parts.length);
+    const last = (parts: LedgerItem[]) => Math.max(...parts.map((i) => i.last));
+    const cards: Card[] = feats
+      .filter((x) => x.f.problem || !x.f.topic)
+      .map((x) => ({ id: x.f.id, title: x.f.title, parts: x.parts, feats: [x], problem: x.f.problem, last: last(x.parts), topic: false, why: x.f.why }));
+    for (const t of l.topics) {
+      const fs = feats.filter((x) => !x.f.problem && x.f.topic === t.id);
+      if (fs.length) cards.push({ id: t.id, title: t.title, parts: fs.flatMap((x) => x.parts), feats: fs, problem: null, last: Math.max(...fs.map((x) => last(x.parts))), topic: true, why: [] });
+    }
+    cards.sort((a, b) => b.last - a.last);
+    return {
+      bad: cards.filter((c) => c.problem).sort((a, b) => RANK[a.problem!] - RANK[b.problem!] || b.last - a.last),
+      rest: cards.filter((c) => !c.problem),
+    };
+  }, [l]);
+
+  const rowProps: RowProps = { now, color, short, repo, open, setOpen, p };
+  const grid = (cards: Card[], big: boolean) => (
+    <div className={`rgb-grid${big ? " big" : ""}`}>
+      {cards.map((c) => (
+        <Fragment key={c.id}>
+          <RingCard {...rowProps} c={c} big={big} reach={reach} on={shown === c.id} onClick={() => setShown(shown === c.id ? null : c.id)} />
+          {shown === c.id && <CardDetail {...rowProps} c={c} reach={reach} onClose={() => setShown(null)} />}
+        </Fragment>
+      ))}
+    </div>
   );
-}
 
-/** 「등급별 프리즈 시간」 앱은 운영에 나갔는데, 서버는 아직 개발계에 있어요. */
-function splitText(b: LedgerBundle, l: Ledger, short: (k: string) => string) {
-  const items = b.items.map((id) => l.items.find((i) => i.id === id)!).filter(Boolean);
-  const hi = Math.max(...items.map((i) => i.stage));
-  const ahead = [...new Set(items.filter((i) => i.stage === hi).map((i) => short(i.repo)))];
-  const behind = items.filter((i) => i.stage < hi);
-  const lo = Math.min(...behind.map((i) => i.stage));
-  const late = [...new Set(behind.map((i) => short(i.repo)))];
-  return `「${b.title}」 ${eun(ahead.join(" · "))} ${STAGES[hi]}에 나갔는데, ${eun(late.join(" · "))} 아직 ${STAGES[lo]}에 있어요.`;
-}
-
-function BundleRow(props: RowProps & { bundle: LedgerBundle; items: LedgerItem[]; folded: boolean; onFold: () => void }) {
-  const { bundle: b, items } = props;
-  const hi = Math.max(...items.map((i) => i.stage));
-  const need = b.split || items.some((i) => i.need);
-  const names = (list: LedgerItem[]) => [...new Set(list.map((i) => props.short(i.repo)))].join(" · ");
-  const same = items.every((i) => i.stage === items[0].stage);
-  const msg = b.split
-    ? `${names(items.filter((i) => i.stage === hi))}만 ${STAGES[hi]}에 있어요`
-    : same
-      ? `${items.length === 2 ? "둘 다" : "모두"} ${PLACE[items[0].stage]}`
-      : [...new Set(items.map((i) => i.stage))]
-          .sort((a, b) => a - b)
-          .map((st) => `${names(items.filter((i) => i.stage === st))} ${STAGES[st]}`)
-          .join(" · ");
-  // 다 안 올렸으면 한 번에 올린다
-  const allUnpushed = items.every((i) => i.stage === 1 && i.unpushed > 0 && i.kind !== "wip");
-  const [pushing, setPushing] = useState<"ask" | "busy" | null>(null);
-  const repos = [...new Set(items.map((i) => i.repo))];
   return (
-    <div className="lg-cols lg-grp" title={b.why.join("\n")}>
-      <button type="button" className="lg-name lg-fold" onClick={props.onFold} aria-expanded={!props.folded}>
-        <span className="fold">{props.folded ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</span>
-        <span className="lg-dots">
-          {repos.slice(0, 4).map((r) => (
-            <span key={r} className="lg-dot sm" style={{ background: props.color(r) }} />
-          ))}
+    <div className="lg">
+      <div className="lg-head">
+        <b>일 장부</b>
+        <span className="muted">
+          기능 {l.features.length} · 저장소 {l.repos.length} · {hm(now)}에 확인
         </span>
-        <b>{b.title}</b>
-        <span className="count">{items.length}</span>
-      </button>
-      <span className={`lg-msg${need ? " bad" : ""}`}>{msg}</span>
-      <div className="lg-act">
-        {pushing === "ask" ? (
+        <span className="grow" />
+        <button type="button" className={`ib${p.busy ? " busy" : ""}`} title="다시 확인 (리모트까지)" aria-label="다시 확인" disabled={p.busy} onClick={p.onReload}>
+          <Refresh size={16} />
+        </button>
+        <button type="button" className="ib" title="배포 규칙" aria-label="배포 규칙" onClick={p.onRules}>
+          <Gear size={16} />
+        </button>
+      </div>
+      <div className="lg-scroll rgb">
+        {[...l.errors, ...(p.error ? [p.error] : [])].map((e) => (
+          <div key={e} className="notice">
+            {e}
+          </div>
+        ))}
+        <div className="rgb-legend muted">바깥 고리 로컬 · 가운데 개발계 · 안쪽 운영 · 마디 하나 = 조각 하나 (저장소 색으로 차면 그 곳까지 옴)</div>
+        {bad.length > 0 && (
           <>
-            <button type="button" className="pill" onClick={() => setPushing(null)}>
-              그만두기
-            </button>
-            <button
-              type="button"
-              className="pill dark"
-              onClick={async () => {
-                setPushing("busy");
-                for (const i of items) await props.p.onPush(i);
-                setPushing(null);
-              }}
-            >
-              {items.length}곳 올리기
-            </button>
+            <h3 className="rgb-h bad">
+              덜 찬 것부터 <span className="count">{bad.length}</span>
+            </h3>
+            {grid(bad, true)}
           </>
-        ) : pushing === "busy" ? (
-          <span className="lg-q">올리는 중…</span>
-        ) : allUnpushed ? (
-          <button type="button" className="pill" onClick={() => setPushing("ask")} title={items.map((i) => `${props.short(i.repo)} ${i.branch} · 커밋 ${i.unpushed}`).join("\n")}>
-            {items.length === 2 ? "두 곳 다 올리기" : "모두 올리기"}
-          </button>
-        ) : (
-          need && (
-            <button type="button" className="pill dark" onClick={() => props.setOpen(props.open === b.id ? null : b.id)}>
-              Claude에게 맡기기
-            </button>
-          )
         )}
+        {rest.length > 0 && (
+          <>
+            <h3 className="rgb-h">
+              나머지 <span className="count">{rest.length}</span>
+            </h3>
+            {grid(rest, false)}
+          </>
+        )}
+        {!l.items.length && <div className="stage-empty">지난 14일 동안 한 일이 없어요</div>}
       </div>
     </div>
   );
 }
 
-function ItemRow(props: RowProps & { item: LedgerItem; inner?: boolean; want?: number }) {
-  const { item: i, now } = props;
-  const r = props.repo(i.repo);
-  const talk = i.talks[0];
-  const [pushing, setPushing] = useState<"ask" | "busy" | null>(null);
-  const sub = [props.short(i.repo), detail(i, r, talk, now)].filter(Boolean).join(" · ");
-  const want = props.want !== undefined && props.want > i.stage ? props.want : undefined;
-  const act = (() => {
-    if (pushing === "ask")
+/** 조각을 많이 간 것부터: 고리 셋에서 같은 자리가 같은 조각이라 덜 찬 곳이 한눈에 */
+const ordered = (parts: LedgerItem[], reach: (i: LedgerItem) => number) => [...parts].sort((a, b) => reach(b) - reach(a) || a.repo.localeCompare(b.repo));
+const pctOf = (parts: LedgerItem[], pl: number, reach: (i: LedgerItem) => number) => (parts.length ? Math.round((parts.filter((i) => reach(i) >= pl).length / parts.length) * 100) : 0);
+/** 멈춘 조각: 다른 조각보다 덜 갔거나 손댈 까닭이 있는 것 */
+const stuckSet = (parts: LedgerItem[], reach: (i: LedgerItem) => number) => {
+  const hi = Math.max(...parts.map(reach));
+  return new Set(parts.filter((i) => reach(i) < hi || i.need).map((i) => i.id));
+};
+
+/** 문제 한 줄 (ledger.rs `problem`의 종류를 말로) */
+function problemText(c: Card, props: RowProps) {
+  const { now, short } = props;
+  const late = c.parts.filter((i) => i.stage < 4 && i.kind !== "wip");
+  switch (c.problem) {
+    case "split": {
+      // 앱이 먼저 운영에 나갔는데 서버 · 웹 조각은 아직
+      const ahead = c.parts.filter((i) => i.stage === 4 && props.repo(i.repo)?.app);
+      const behind = late.filter((i) => !props.repo(i.repo)?.app);
+      return `${eun(names(ahead, short))} 운영에 나갔는데 ${eun(names(behind, short))} 아직 ${PLACES[Math.min(...behind.map(placeOf))]}에 있어요`;
+    }
+    case "order": {
+      const srv = late.filter((i) => !props.repo(i.repo)?.app);
+      return `앱을 내기 전에 ${names(srv, short)}부터 운영에 올려야 해요`;
+    }
+    case "local":
+    case "wait": {
+      const i = c.parts.find((x) => x.need)!;
+      const d = days(i.since || i.last, now);
+      if (i.need === "dirty") return `커밋 안 한 파일 ${i.dirty} · ${d}일째`;
+      if (i.need === "unpushed") return `안 올린 커밋 ${i.unpushed} · ${d}일째`;
+      if (i.need === "waiting") return `올린 지 ${d}일 · 개발계엔 아직`;
+      return `개발계에만 ${d}일째 · 운영 배포 후보`;
+    }
+    default:
+      return "";
+  }
+}
+
+/** 멈춘 곳 한 줄: 덜 간 조각(「웹서버 로컬에 멈춤 · 9일째」), 다 같으면 「모두 개발계 · 2일째」 */
+function stuckText(parts: LedgerItem[], reach: (i: LedgerItem) => number, short: (k: string) => string, now: number) {
+  const hi = Math.max(...parts.map(reach));
+  const lag = parts.filter((i) => reach(i) < hi);
+  if (!lag.length) {
+    const since = Math.min(...parts.map((i) => i.since || i.last));
+    return `${parts.length > 1 ? "모두 " : ""}${PLACES[hi]} · ${hi === 2 ? when(since, now) : stay(since, now)}`;
+  }
+  const lo = Math.min(...lag.map(reach));
+  const who = lag.filter((i) => reach(i) === lo);
+  return `${names(who, short)} ${PLACES[lo]}에 멈춤 · ${stay(Math.min(...who.map((i) => i.since || i.last)), now)}`;
+}
+
+/** 고리 셋: 바깥 로컬 · 가운데 개발계 · 안 운영. 조각이 12개를 넘으면 마디 대신 % 만큼 곳 색으로 */
+function Rings(props: { parts: LedgerItem[]; reach: (i: LedgerItem) => number; color: (k: string) => string; stuck: Set<string>; size: number }) {
+  const S = props.size;
+  const c = S / 2;
+  const n = props.parts.length;
+  const w = S >= 80 ? 7 : S >= 50 ? 5 : 3;
+  const ring = (pl: number) => {
+    const r = c - w / 2 - 1 - pl * (w + (S >= 50 ? 3 : 2));
+    const C = 2 * Math.PI * r;
+    if (n > 12) {
+      const pct = pctOf(props.parts, pl, props.reach) / 100;
       return (
-        <>
-          <span className="lg-q">
-            {i.branch}의 커밋 {i.unpushed}개를 올릴까요?
+        <g key={pl}>
+          <circle cx={c} cy={c} r={r} className="rg-track" strokeWidth={w} />
+          {pct > 0 && <circle cx={c} cy={c} r={r} className="rg-arc" strokeWidth={w} stroke={PLACE_COLOR[pl]} strokeDasharray={`${C * pct} ${C}`} />}
+        </g>
+      );
+    }
+    const gap = n > 1 ? (S >= 50 ? 3 : 2) : 0;
+    const seg = C / n;
+    return (
+      <g key={pl}>
+        {props.parts.map((i, j) => {
+          const on = props.reach(i) >= pl;
+          const hold = !on && props.stuck.has(i.id) && props.reach(i) === pl - 1;
+          return (
+            <circle
+              key={i.id}
+              cx={c}
+              cy={c}
+              r={r}
+              className={on ? "rg-arc" : hold ? "rg-hold" : "rg-track"}
+              strokeWidth={w}
+              stroke={on ? props.color(i.repo) : undefined}
+              strokeDasharray={`${Math.max(0.5, seg - gap)} ${C}`}
+              strokeDashoffset={-j * seg}
+            />
+          );
+        })}
+      </g>
+    );
+  };
+  return (
+    <svg className="rg" width={S} height={S} viewBox={`0 0 ${S} ${S}`} aria-hidden="true">
+      <g transform={`rotate(-90 ${c} ${c})`}>{[0, 1, 2].map(ring)}</g>
+      {S >= 80 && (
+        <text x={c} y={c + 4} textAnchor="middle" className="rg-num">
+          {pctOf(props.parts, 2, props.reach)}%
+        </text>
+      )}
+    </svg>
+  );
+}
+
+function RingCard(props: RowProps & { c: Card; big: boolean; reach: (i: LedgerItem) => number; on: boolean; onClick: () => void }) {
+  const { c, reach, now } = props;
+  const parts = ordered(c.parts, reach);
+  const stuck = stuckSet(c.parts, reach);
+  return (
+    <button type="button" className={`rgc${c.problem ? " bad" : ""}${props.big ? " big" : ""}${props.on ? " on" : ""}`} onClick={props.onClick} aria-expanded={props.on}>
+      <Rings parts={parts} reach={reach} color={props.color} stuck={stuck} size={props.big ? 96 : 64} />
+      <span className="rgc-body">
+        <span className="rgc-title">
+          {c.topic && <Message size={13} />}
+          <span className="row-title">{c.title}</span>
+        </span>
+        <span className="rgc-pct">
+          <span>
+            <span className="pl-dot" style={{ background: PLACE_COLOR[1] }} />
+            {pctOf(parts, 1, reach)}%
           </span>
+          <span>
+            <span className="pl-dot" style={{ background: PLACE_COLOR[2] }} />
+            {pctOf(parts, 2, reach)}%
+          </span>
+          <span className="muted">{c.topic ? `기능 ${c.feats.length}` : `조각 ${parts.length}`}</span>
+        </span>
+        {props.big && (
+          <span className="rgc-parts">
+            {parts.map((i) => (
+              <span key={i.id} className={`rgc-part${stuck.has(i.id) ? " bad" : ""}`}>
+                <span className="lg-dot sm" style={{ background: props.color(i.repo) }} />
+                {props.short(i.repo)} <span className="muted">{PLACES[reach(i)]}</span>
+              </span>
+            ))}
+          </span>
+        )}
+        <span className={`rgc-stuck${c.problem ? " bad" : ""}`}>{c.problem ? problemText(c, props) : stuckText(parts, reach, props.short, now)}</span>
+      </span>
+    </button>
+  );
+}
+
+/** 펼친 카드: 그 줄 바로 아래 한 줄 가득 (grid-auto-flow: dense라 같은 줄의 나머지 카드는 위에 남는다) */
+function CardDetail(props: RowProps & { c: Card; reach: (i: LedgerItem) => number; onClose: () => void }) {
+  const { c, now } = props;
+  const [inner, setInner] = useState<string | null>(null);
+  const talk = c.parts.flatMap((i) => i.talks)[0];
+  return (
+    <div className={`rgd${c.problem ? " bad" : ""}`}>
+      <div className="rgd-head">
+        <b>{c.title}</b>
+        {c.problem && <span className="rgd-prob">{problemText(c, props)}</span>}
+        <span className="grow" />
+        <button type="button" className="ib" title="접기" aria-label="접기" onClick={props.onClose}>
+          <ChevronDown size={14} />
+        </button>
+      </div>
+      {c.topic ? (
+        c.feats.map((x) => (
+          <Fragment key={x.f.id}>
+            <button type="button" className={`rgd-feat${inner === x.f.id ? " on" : ""}`} onClick={() => setInner(inner === x.f.id ? null : x.f.id)} aria-expanded={inner === x.f.id}>
+              <Rings parts={ordered(x.parts, props.reach)} reach={props.reach} color={props.color} stuck={stuckSet(x.parts, props.reach)} size={26} />
+              <span className="row-title">{x.f.title}</span>
+              <span className="rgd-pct">
+                개발계 {pctOf(x.parts, 1, props.reach)}% · 운영 {pctOf(x.parts, 2, props.reach)}%
+              </span>
+              <span className="rgd-where">{stuckText(x.parts, props.reach, props.short, now)}</span>
+            </button>
+            {inner === x.f.id && (
+              <div className="rgd-sub">
+                <Parts {...props} parts={x.parts} />
+                {x.f.why.length > 0 && <Why why={x.f.why} />}
+              </div>
+            )}
+          </Fragment>
+        ))
+      ) : (
+        <>
+          <Parts {...props} parts={c.parts} />
+          {c.why.length > 0 && <Why why={c.why} />}
+        </>
+      )}
+      <div className="rgd-foot">
+        <span className="muted">대화</span>
+        <span className="rgd-talk">{talk ? `「${talk.title || talk.prompt}」 ${talk.agent ? "· 에이전트가 열려 있어요" : `· ${when(talk.last, now)}에 끝남`}` : "이어진 대화가 없어요"}</span>
+        <span className="grow" />
+        {talk && (
+          <button type="button" className="pill" onClick={() => props.p.onOpenTalk(talk, c.parts.find((i) => i.talks.includes(talk))?.root ?? c.parts[0].root)}>
+            {talk.agent ? "그 대화 보기" : "대화 이어서"}
+          </button>
+        )}
+        <button type="button" className="pill dark" onClick={() => props.setOpen(props.open === c.id ? null : c.id)}>
+          Claude에게 맡기기
+        </button>
+      </div>
+      {props.open === c.id && <AskBox {...props} id={c.id} items={c.parts} group={c.parts.length > 1 ? { title: c.title, split: c.problem === "split" } : undefined} />}
+    </div>
+  );
+}
+
+function Why(props: { why: string[] }) {
+  return (
+    <div className="rgd-why">
+      <span className="muted">이은 까닭</span>
+      <span>{props.why.join(" · ")}</span>
+    </div>
+  );
+}
+
+/** 조각마다: 저장소 · 브랜치 · 로컬─개발계─운영 어디 · 단추 */
+function Parts(props: RowProps & { parts: LedgerItem[]; reach: (i: LedgerItem) => number }) {
+  const stuck = stuckSet(props.parts, props.reach);
+  return (
+    <>
+      {ordered(props.parts, props.reach).map((i) => (
+        <PartRow key={i.id} {...props} i={i} bad={stuck.has(i.id)} />
+      ))}
+    </>
+  );
+}
+
+function PartRow(pp: RowProps & { i: LedgerItem; bad: boolean; reach: (i: LedgerItem) => number }) {
+  const { i, now } = pp;
+  const r = pp.repo(i.repo);
+  const at = pp.reach(i);
+  const [pushing, setPushing] = useState<"ask" | "busy" | null>(null);
+  const dev = r?.dev ?? "개발계";
+  const prod = r?.prod ?? "운영";
+  const where =
+    i.stage === 0
+      ? `커밋 안 한 파일 ${i.dirty}${i.talks[0]?.agent ? " · 에이전트가 열려 있어요" : ""}`
+      : i.stage === 1
+        ? `안 올린 커밋 ${i.unpushed}`
+        : i.stage === 2
+          ? `올림 · ${r?.dev_skip ? prod : dev}엔 아직`
+          : i.stage === 3
+            ? `${dev}에 ${when(i.since || i.last, now)}부터 · ${prod}엔 아직`
+            : `${prod} · ${when(i.since || i.last, now)}에 나감`;
+  return (
+    <div className="rgd-part">
+      <span className="rgd-repo">
+        <span className="lg-dot" style={{ background: pp.color(i.repo) }} />
+        {pp.short(i.repo)}
+      </span>
+      <span className="rgd-branch mono" title={i.subject}>
+        {i.branch}
+      </span>
+      <span className="rgd-steps" aria-label={PLACES[at]}>
+        {[0, 1, 2].map((pl) => (
+          <Fragment key={pl}>
+            {pl > 0 && <span className={`rgd-link${at >= pl ? " on" : ""}`} />}
+            <span
+              className={`rgd-step${at >= pl ? " on" : ""}${at === pl ? " here" : ""}${pl === 1 && r?.dev_skip ? " skip" : ""}`}
+              style={{ ["--c" as string]: PLACE_COLOR[pl] }}
+              title={pl === 1 && r?.dev_skip ? "이 저장소는 개발계가 없어요 (올리면 개발계로 쳐요)" : undefined}
+            >
+              {PLACES[pl]}
+            </span>
+          </Fragment>
+        ))}
+      </span>
+      <span className={`rgd-at${pp.bad ? " bad" : ""}`}>{where}</span>
+      <span className="grow" />
+      {pushing === "ask" ? (
+        <>
+          <span className="lg-q">커밋 {i.unpushed}개를 올릴까요?</span>
           <button type="button" className="pill" onClick={() => setPushing(null)}>
             그만두기
           </button>
@@ -350,7 +511,7 @@ function ItemRow(props: RowProps & { item: LedgerItem; inner?: boolean; want?: n
             onClick={async () => {
               setPushing("busy");
               try {
-                await props.p.onPush(i);
+                await pp.p.onPush(i);
               } finally {
                 setPushing(null);
               }
@@ -359,109 +520,40 @@ function ItemRow(props: RowProps & { item: LedgerItem; inner?: boolean; want?: n
             올리기
           </button>
         </>
-      );
-    if (pushing === "busy") return <span className="lg-q">올리는 중…</span>;
-    if (i.need === "unpushed" || (i.stage === 1 && i.unpushed > 0))
-      return (
-        <button type="button" className={`pill${i.need ? "" : " lg-hover"}`} onClick={() => setPushing("ask")}>
-          올리기
-        </button>
-      );
-    if (i.need)
-      return (
+      ) : pushing === "busy" ? (
+        <span className="lg-q">올리는 중…</span>
+      ) : (
         <>
-          {i.need === "dirty" && talk && (
-            <button type="button" className="pill lg-hover" onClick={() => props.p.onOpenTalk(talk, i.root)}>
-              그 대화 이어서
+          {i.stage === 1 && i.unpushed > 0 && i.kind !== "wip" && (
+            <button type="button" className="pill" onClick={() => setPushing("ask")}>
+              올리기
             </button>
           )}
-          <button type="button" className="pill" onClick={() => props.setOpen(props.open === i.id ? null : i.id)}>
-            Claude에게 맡기기
+          {i.talks[0] && (
+            <button type="button" className="pill lg-hover" onClick={() => pp.p.onOpenTalk(i.talks[0], i.root)}>
+              대화
+            </button>
+          )}
+          <button type="button" className="pill lg-hover" onClick={() => pp.p.onOpenGit(i.root)}>
+            깃 그래프
           </button>
-        </>
-      );
-    return (
-      <>
-        {talk && (
-          <button type="button" className="pill lg-hover" onClick={() => props.p.onOpenTalk(talk, i.root)}>
-            대화 열기
-          </button>
-        )}
-        <button type="button" className="pill lg-hover" onClick={() => props.p.onOpenGit(i.root)}>
-          깃 그래프
-        </button>
-      </>
-    );
-  })();
-  return (
-    <>
-      <div className="lg-cols lg-row" title={[i.subject, talk?.title && `대화: ${talk.title}`].filter(Boolean).join("\n")}>
-        <div className={`lg-name${props.inner ? " in" : ""}`}>
-          <span className="lg-dot" style={{ background: props.color(i.repo) }} />
-          <div className="row-main">
-            <span className="row-title">{i.title}</span>
-            <span className="row-sub">{sub}</span>
-          </div>
-        </div>
-        <Rail at={i.stage} want={want} color={props.color(i.repo)} skipDev={!!r?.dev_skip} />
-        <div className="lg-act">{act}</div>
-      </div>
-      {props.open === i.id && <AskBox {...props} id={i.id} items={[i]} />}
-    </>
-  );
-}
-
-/** 줄 아래 한 줄: 어디에 무엇이 남았는지 */
-function detail(i: LedgerItem, r: Ledger["repos"][number] | undefined, talk: LedgerTalk | undefined, now: number) {
-  const dev = r?.dev ?? "개발계";
-  const prod = r?.prod ?? "운영";
-  const since = i.since || i.last;
-  switch (i.stage) {
-    case 0: {
-      const t = talk?.agent ? "에이전트가 열려 있어요" : talk ? `대화는 ${when(talk.last, now)}에 끝남` : "";
-      return [i.branch, `커밋 안 한 파일 ${i.dirty}`, t].filter(Boolean).join(" · ");
-    }
-    case 1:
-      return `${i.branch} · 안 올린 커밋 ${i.unpushed}`;
-    case 2:
-      return r?.dev && !r.dev_skip ? `${i.branch} · ${dev} 전 · ${days(since, now)}일째` : `${i.branch} · 커밋 ${i.commits}`;
-    case 3:
-      return i.missing_prod != null
-        ? `${dev}에 커밋 ${i.commits} · ${prod}에 없음 · ${days(since, now)}일째`
-        : `${dev}에 있음 · ${when(i.last, now)}`;
-    default:
-      return `${prod}${i.since ? ` · ${when(i.since, now)}` : ""}`;
-  }
-}
-
-function Rail(props: { at: number; want?: number; color: string; skipDev: boolean }) {
-  const x = (i: number) => `${10 + i * 20}%`;
-  return (
-    <div className="lg-rail" aria-label={`${STAGES[props.at]}${props.want !== undefined ? ` (${STAGES[props.want]}까지 가야 해요)` : ""}`}>
-      <div className="tr" />
-      {STAGES.map((s, i) => (
-        <span key={s} className={`stn${props.skipDev && i === 3 ? " skip" : ""}`} style={{ left: x(i) }} />
-      ))}
-      {props.at > 0 && <div className="pg" style={{ width: `${props.at * 20}%`, background: props.color }} />}
-      {props.want !== undefined && (
-        <>
-          <div className="gap" style={{ left: x(props.at), width: `${(props.want - props.at) * 20}%` }} />
-          <span className="want" style={{ left: x(props.want) }} />
         </>
       )}
-      <span className="nd" style={{ left: x(props.at), background: props.color }} />
     </div>
   );
 }
 
 /** Claude에게 맡기기: 붙여 넣을 말을 고치고, 그 대화 · 새 Claude를 골라 그 탭 입력칸에 붙인다 */
-function AskBox(props: RowProps & { id: string; items: LedgerItem[]; bundle?: LedgerBundle }) {
+/** 같이 나가야 하는 조각이 여럿인 기능: 이름과 한쪽만 운영에 나갔는지 */
+type AskGroup = { title: string; split: boolean };
+
+function AskBox(props: RowProps & { id: string; items: LedgerItem[]; group?: AskGroup }) {
   const talks = props.items.flatMap((i) => i.talks);
   // 뒤처진 일의 대화가 먼저 (그 일을 마저 해야 한다)
   const lo = [...props.items].sort((a, b) => a.stage - b.stage)[0];
   const talk = lo.talks[0] ?? talks[0];
   const [to, setTo] = useState<"talk" | "new">(talk ? "talk" : "new");
-  const [text, setText] = useState(() => askText(props.items, props.bundle, props.repo, props.short, props.now));
+  const [text, setText] = useState(() => askText(props.items, props.group, props.repo, props.short, props.now));
   const where = props.short(lo.repo);
   return (
     <div className="lg-ask">
@@ -505,7 +597,7 @@ function AskBox(props: RowProps & { id: string; items: LedgerItem[]; bundle?: Le
 /** 붙여 넣을 말 (사람이 고쳐서 보낸다). 머지 · 배포는 하지 말라고 늘 붙인다 */
 function askText(
   items: LedgerItem[],
-  bundle: LedgerBundle | undefined,
+  bundle: AskGroup | undefined,
   repo: RowProps["repo"],
   short: (k: string) => string,
   now: number,

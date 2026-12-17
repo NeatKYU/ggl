@@ -404,7 +404,22 @@ export type LedgerItem = {
   since: number;
 };
 
-export type LedgerBundle = { id: string; title: string; items: string[]; why: string[]; split: boolean };
+/** 기능 (2026-12-17): 저장소를 넘어 같이 나가야 하는 일. 같은 브랜치 이름 · 같은 작업 번호 · 그 일 하나만 다룬 대화로만 잇는다 */
+export type LedgerFeature = {
+  id: string;
+  title: string;
+  /** 조각 (LedgerItem id) */
+  parts: string[];
+  /** 이은 까닭 */
+  why: string[];
+  /** 같이 접어 둘 긴 대화 (LedgerTopic id). 같이 나가야 한다는 뜻은 아니다 */
+  topic: string | null;
+  /** split 앱이 먼저 운영에 나갔는데 다른 저장소는 아직 · order 앱보다 다른 저장소가 먼저 운영에 · local 로컬에 묵음 · wait 개발계에서 오래 기다림 */
+  problem: "split" | "order" | "local" | "wait" | null;
+};
+
+/** 여러 기능을 오간 긴 대화 */
+export type LedgerTopic = { id: string; title: string };
 
 export type LedgerRepoView = {
   key: string;
@@ -413,6 +428,8 @@ export type LedgerRepoView = {
   dev: string | null;
   prod: string | null;
   dev_skip: boolean;
+  /** 앱: 개발계가 없고 운영이 태그 · 앱스토어 */
+  app: boolean;
   prod_at: number;
 };
 
@@ -421,7 +438,8 @@ export type Ledger = {
   checked_at: number;
   repos: LedgerRepoView[];
   items: LedgerItem[];
-  bundles: LedgerBundle[];
+  features: LedgerFeature[];
+  topics: LedgerTopic[];
   need: number;
   errors: string[];
 };

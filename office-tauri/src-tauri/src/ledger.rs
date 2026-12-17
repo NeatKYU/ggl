@@ -1054,8 +1054,11 @@ pub struct Ledger {
     pub checked_at: i64,
     pub repos: Vec<RepoView>,
     pub items: Vec<Item>,
-    pub bundles: Vec<Bundle>,
-    /// 손댈 것 수 (아이콘 배지)
+    /// 기능: 저장소를 넘어 같이 나가야 하는 일 (조각 = items)
+    pub features: Vec<Feature>,
+    /// 여러 기능을 오간 긴 대화 (화면이 그 기능들을 접어 둔다)
+    pub topics: Vec<Topic>,
+    /// 손댈 것 수 (아이콘 배지) = 문제가 있는 기능 수
     pub need: u32,
     pub errors: Vec<String>,
 }
@@ -1070,6 +1073,8 @@ pub struct RepoView {
     pub prod: Option<String>,
     /// 개발계 단계를 안 쓴다
     pub dev_skip: bool,
+    /// 앱: 개발계가 없고 운영이 태그 · 앱스토어 (같은 기능의 다른 저장소가 먼저 운영에 있어야 내보낸다)
+    pub app: bool,
     /// 운영이 마지막으로 움직인 때 (밀리초, 모르면 0)
     pub prod_at: i64,
 }
@@ -1127,18 +1132,33 @@ pub struct Item {
     /// 바로 한 커밋들의 (시각, 제목): 대화로 나눠 붙일 때
     #[serde(skip)]
     commits_at: Vec<(i64, String)>,
+    /// 같은 제목의 커밋이 운영 줄에 들어온 때 (밀리초, 모르면 0): 처음 본 운영 일의 `since`
+    #[serde(skip)]
+    out_at: i64,
 }
 
+/// 기능 (2026-12-17 「연계되는 기능들이 맞는지도 부정확」): 같은 브랜치 이름 · 같은 작업 번호 · 그 일 하나만 다룬 대화로만 잇는다.
+/// 여러 브랜치를 오간 긴 대화는 잇지 않고 `topic`으로 접어 둘 곳만 알린다
 #[derive(Serialize, Clone, Debug)]
-pub struct Bundle {
+pub struct Feature {
     pub id: String,
-    /// 묶음 이름 (가장 많이 이어진 대화 제목, 없으면 같은 브랜치 이름)
+    /// 이름 (조각 이름 가운데 가장 짧은 것, 커밋 안 한 변경보다 커밋 제목)
     pub title: String,
-    pub items: Vec<String>,
-    /// 묶은 까닭 (「같은 대화가 둘 다 고침」, 「같은 브랜치 feat/x」)
+    /// 조각 (Item id)
+    pub parts: Vec<String>,
+    /// 이은 까닭 (「같은 브랜치 feat/x」 · 「같은 작업 번호 TASK-1」 · 「「제목」 대화가 이 일만 고쳤어요」)
     pub why: Vec<String>,
-    /// 한쪽만 운영에 나갔다
-    pub split: bool,
+    /// 같이 접어 둘 긴 대화 (Topic id)
+    pub topic: Option<String>,
+    /// 문제: split(앱이 먼저 운영에 나갔는데 다른 저장소는 아직) · order(앱보다 다른 저장소가 먼저 운영에 있어야) · local(로컬에 묵음) · wait(개발계에서 오래 기다림)
+    pub problem: Option<String>,
+}
+
+/// 여러 기능을 오간 긴 대화. 같이 나가야 한다는 뜻은 아니다
+#[derive(Serialize, Clone, Debug)]
+pub struct Topic {
+    pub id: String,
+    pub title: String,
 }
 
 fn last() -> &'static Mutex<Option<(Instant, Ledger)>> {
@@ -1222,8 +1242,8 @@ struct Repo {
     /// 운영이 마지막으로 움직인 때 (밀리초, 모르면 0)
     prod_at: i64,
     /// 개발계 · 운영의 최근 커밋 제목 (내용이 달라진 promote 커밋 맞추기)
-    dev_subjects: HashSet<String>,
-    prod_subjects: HashSet<String>,
+    dev_subjects: HashMap<String, i64>,
+    prod_subjects: HashMap<String, i64>,
 }
 
 fn fetch_due(root: &str) -> bool {
@@ -1345,17 +1365,26 @@ fn open_repo(cfg: &RepoConfig, errors: &mut Vec<String>) -> Option<Repo> {
     })
 }
 
-fn subjects(root: &str, rev: Option<&str>) -> HashSet<String> {
-    let Some(rev) = rev else { return HashSet::new() };
+fn subjects(root: &str, rev: Option<&str>) -> HashMap<String, i64> {
+    let Some(rev) = rev else { return HashMap::new() };
     let since = format!("--since={}.days", WINDOW_DAYS + 30);
-    // 짧은 제목(「fix」, 「wip」)은 맞추지 않는다
-    git(root, &["log", "--no-merges", &since, "--format=%s", rev]).unwrap_or_default().lines().filter(|s| s.chars().count() >= 12).map(String::from).collect()
+    // 짧은 제목(「fix」, 「wip」)은 맞추지 않는다. 같은 제목이 여럿이면 처음 들어온 때 (promote 커밋은 그 줄에 들어온 때가 커밋 시각)
+    let mut out = HashMap::new();
+    for l in git(root, &["log", "--no-merges", &since, "--format=%ct%x09%s", rev]).unwrap_or_default().lines() {
+        let Some((t, subj)) = l.split_once('\t') else { continue };
+        if subj.chars().count() < 12 {
+            continue;
+        }
+        let t = t.parse::<i64>().unwrap_or(0) * 1000;
+        out.entry(subj.to_string()).and_modify(|v: &mut i64| *v = (*v).min(t)).or_insert(t);
+    }
+    out
 }
 
 /// `upstream`에 없는 `fork..tip` 커밋 수. 내용이 같은 커밋(체리픽 · promote)은 있는 것으로 친다.
 /// 스쿼시로 합쳐서 하나하나는 없어도, 그 일이 고친 파일이 upstream과 똑같으면 있는 것으로
 /// promote하며 충돌을 고쳐 내용이 달라진 커밋은 제목이 같으면 있는 것으로 (`subjects` = upstream의 최근 커밋 제목)
-fn missing(root: &str, upstream: &str, tip: &str, fork: &str, subjects: &HashSet<String>) -> u32 {
+fn missing(root: &str, upstream: &str, tip: &str, fork: &str, subjects: &HashMap<String, i64>) -> u32 {
     let cherry = git(root, &["cherry", upstream, tip, fork]).unwrap_or_default();
     let plus: Vec<&str> = cherry.lines().filter_map(|l| l.strip_prefix("+ ")).collect();
     if plus.is_empty() {
@@ -1363,7 +1392,7 @@ fn missing(root: &str, upstream: &str, tip: &str, fork: &str, subjects: &HashSet
     }
     let mut args = vec!["log", "--no-walk=unsorted", "--format=%s"];
     args.extend(plus.iter().copied());
-    let n = git(root, &args).unwrap_or_default().lines().filter(|s| !subjects.contains(*s)).count() as u32;
+    let n = git(root, &args).unwrap_or_default().lines().filter(|s| !subjects.contains_key(*s)).count() as u32;
     if n == 0 {
         return 0;
     }
@@ -1462,6 +1491,7 @@ fn repo_items(r: &Repo) -> Vec<Item> {
         files: vec![],
         sess: vec![],
         commits_at: vec![],
+        out_at: 0,
     };
 
     // 1) 커밋 안 한 변경: 작업 폴더마다
@@ -1623,7 +1653,7 @@ fn repo_items(r: &Repo) -> Vec<Item> {
                     .lines()
                     .filter_map(|l| l.strip_prefix("+\t"))
                     .filter_map(|l| l.split_once('\t'))
-                    .filter(|(_, s)| !r.prod_subjects.contains(*s))
+                    .filter(|(_, s)| !r.prod_subjects.contains_key(*s))
                     .map(|(h, _)| h.to_string())
                     .collect(),
             )
@@ -1719,6 +1749,13 @@ pub fn scan(alive: &Alive) -> Ledger {
         repos.extend(r);
     }
 
+    // 앱: 개발계가 없고 운영이 태그 · 앱스토어인 저장소
+    let apps: HashSet<String> = cfg
+        .repos
+        .iter()
+        .filter(|c| c.dev == Target::Skip && matches!(c.prod, Target::Tag { .. } | Target::Store { .. }))
+        .map(|c| c.key.clone())
+        .collect();
     let mut items: Vec<Item> = Vec::new();
     let mut views = Vec::new();
     for (r, skip, list) in &mut repos {
@@ -1740,11 +1777,18 @@ pub fn scan(alive: &Alive) -> Ledger {
                     .iter()
                     .filter(|s| s.branches.contains(&it.branch) && *t >= s.first - 600_000 && *t <= s.last + 600_000)
                     .max_by_key(|s| s.last);
-                groups.entry(s.map(|s| s.id.clone()).unwrap_or_default()).or_default().push((*t, subj.clone()));
+                // 대화가 안 붙은 커밋은 작업 번호끼리 (번호가 다른 커밋을 한 조각에 몰면 다른 기능끼리 이어진다)
+                let key = match s {
+                    Some(s) => s.id.clone(),
+                    None => task_ids(subj).first().map(|t| format!("~{t}")).unwrap_or_default(),
+                };
+                groups.entry(key).or_default().push((*t, subj.clone()));
             }
-            for (sid, cs) in groups {
+            for (key, cs) in groups {
+                let task = key.strip_prefix('~');
+                let sid = if task.is_some() { String::new() } else { key.clone() };
                 let mut g = it.clone();
-                g.id = format!("{}:{}", it.id, if sid.is_empty() { "etc" } else { &sid });
+                g.id = format!("{}:{}", it.id, task.unwrap_or(if sid.is_empty() { "etc" } else { &sid }));
                 g.commits = cs.len() as u32;
                 if g.missing_prod.is_some_and(|n| n > 0) {
                     g.missing_prod = Some(g.commits);
@@ -1783,8 +1827,15 @@ pub fn scan(alive: &Alive) -> Ledger {
             let talk_title = linked.iter().find(|s| !s.title.is_empty()).map(|s| s.title.clone());
             it.title = match short_subject(&it.subject) {
                 Some(t) => t,
+                None if it.kind == "wip" && talk_title.is_none() => {
+                    format!("커밋 안 한 변경 · {}", if it.branch.is_empty() { base_name(&it.root) } else { it.branch.clone() })
+                }
                 None => talk_title.unwrap_or_else(|| humanize(&it.branch)),
             };
+            // 운영에 있는 일이 운영 줄에 들어온 때 (같은 제목 커밋)
+            if let Some(t) = r.prod_subjects.get(&it.subject).copied().or_else(|| it.commits_at.iter().filter_map(|(_, s)| r.prod_subjects.get(s)).max().copied()) {
+                it.out_at = t;
+            }
             if it.kind == "wip" {
                 it.last = it.last.max(linked.first().map(|s| s.last).unwrap_or(0));
             }
@@ -1796,6 +1847,7 @@ pub fn scan(alive: &Alive) -> Ledger {
             dev: r.dev_name.clone(),
             prod: r.prod_label.clone(),
             dev_skip: *skip,
+            app: apps.contains(&r.key),
             prod_at: r.prod_at,
         });
         items.extend(list);
@@ -1804,16 +1856,19 @@ pub fn scan(alive: &Alive) -> Ledger {
     remember(&mut items, now);
     let today = today_start(now);
     for it in &mut items {
+        // 처음 본 운영 일: 같은 제목 커밋이 운영 줄에 들어온 때, 모르면 마지막 커밋
+        if it.stage == 4 && it.since == 0 {
+            it.since = if it.out_at > 0 { it.out_at } else { it.last };
+        }
         it.shipped = it.stage == 4 && it.since >= today;
     }
-    // 운영에 전에 나간 일은 뺀다
-    items.retain(|i| i.stage < 4 || i.shipped);
+    // 운영에 나간 일도 지난 14일 것은 남긴다 (「이 기능이 지금 어디 있는지」, 2026-12-17)
+    items.retain(|i| i.stage < 4 || i.since >= now - WINDOW_DAYS * DAY_MS || i.last >= now - WINDOW_DAYS * DAY_MS);
     judge(&mut items, now);
-    let bundles = bundle(&items, &sess);
+    let (features, topics) = features(&items, &sess, &apps);
     items.sort_by_key(|i| std::cmp::Reverse(i.last));
-    let mut l = Ledger { done: true, checked_at: now, repos: views, items, bundles, need: 0, errors };
-    l.need = need_count(&l);
-    l
+    let need = features.iter().filter(|f| f.problem.is_some()).count() as u32;
+    Ledger { done: true, checked_at: now, repos: views, items, features, topics, need, errors }
 }
 
 /// 일마다 단계가 바뀐 때를 남긴다 (`ledger-state.json`): 「오늘 운영에 나감」, 개발계에서 며칠째인지
@@ -1880,8 +1935,63 @@ fn judge(items: &mut [Item], now: i64) {
     }
 }
 
-/// 묶음: 다른 저장소의 일끼리, 같은 대화가 고쳤거나 브랜치 이름이 같으면
-fn bundle(items: &[Item], sess: &[Sess]) -> Vec<Bundle> {
+/// 작업 번호 (`TASK-1788`, `CQ3-F2`는 아님): 대문자 둘 이상 + `-` + 숫자
+fn task_ids(text: &str) -> Vec<String> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_uppercase() && (i == 0 || !b[i - 1].is_ascii_alphanumeric()) {
+            let s = i;
+            while i < b.len() && b[i].is_ascii_uppercase() {
+                i += 1;
+            }
+            if i - s >= 2 && i + 1 < b.len() && b[i] == b'-' && b[i + 1].is_ascii_digit() {
+                let mut e = i + 1;
+                while e < b.len() && b[e].is_ascii_digit() {
+                    e += 1;
+                }
+                if e == b.len() || !b[e].is_ascii_alphanumeric() {
+                    out.push(text[s..e].to_string());
+                }
+                i = e;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn base_name(p: &str) -> String {
+    Path::new(p).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+/// 합치는 줄(브랜치 이름이 같다고 같은 일이 아닌 것): main · develop · test … 와 promote 브랜치
+fn shared_branch(b: &str) -> bool {
+    MAINLINE.contains(&b) || b.starts_with("promote/") || b.is_empty()
+}
+
+/// promote 브랜치의 줄기: `promote/monthly-attendance-release` → `monthly-attendance` (저장소마다 `-main` · `-release`로 끝이 다르다, 날짜 꼬리도 뗀다)
+fn promote_stem(b: &str) -> Option<String> {
+    let mut t = b.strip_prefix("promote/")?.to_string();
+    loop {
+        let before = t.clone();
+        if let Some((head, tail)) = t.rsplit_once('-') {
+            if tail.chars().all(|c| c.is_ascii_digit()) || MAINLINE.contains(&tail) || tail == "rel" {
+                t = head.to_string();
+            }
+        }
+        if t == before {
+            break;
+        }
+    }
+    (t.chars().count() >= 3).then_some(t)
+}
+
+/// 기능으로 묶기: 같은 브랜치 이름(합치는 줄 빼고) · 같은 작업 번호 · 브랜치를 하나만 다룬 대화.
+/// 브랜치를 여럿 오간 대화는 잇지 않는다 (긴 대화 하나가 20개를 한 묶음으로 만들었다). 그 대화가 기능 셋 이상을 거쳤으면 `Topic`
+fn features(items: &[Item], sess: &[Sess], apps: &HashSet<String>) -> (Vec<Feature>, Vec<Topic>) {
     let n = items.len();
     let mut parent: Vec<usize> = (0..n).collect();
     fn find(p: &mut [usize], x: usize) -> usize {
@@ -1892,27 +2002,103 @@ fn bundle(items: &[Item], sess: &[Sess]) -> Vec<Bundle> {
         p[x]
     }
     let mut why: Vec<(usize, String)> = Vec::new();
-    for a in 0..n {
-        for b in a + 1..n {
-            let (x, y) = (&items[a], &items[b]);
-            if x.repo == y.repo {
-                continue;
-            }
-            let reason = if let Some(s) = x.sess.iter().find(|s| y.sess.contains(s)) {
-                let title = sess.iter().find(|t| &t.id == s).map(|t| t.title.clone()).unwrap_or_default();
-                Some(if title.is_empty() { "같은 대화가 둘 다 고쳤어요".to_string() } else { format!("「{title}」 대화가 둘 다 고쳤어요") })
-            } else if !matches!(x.kind.as_str(), "wip" | "direct") && x.branch == y.branch && !MAINLINE.contains(&x.branch.as_str()) {
-                Some(format!("같은 브랜치 {}", x.branch))
-            } else {
-                None
-            };
-            if let Some(w) = reason {
-                let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
-                if ra != rb {
-                    parent[ra] = rb;
-                }
-                why.push((a, w));
-            }
+    let join = |p: &mut Vec<usize>, a: usize, b: usize| {
+        let (ra, rb) = (find(p, a), find(p, b));
+        if ra != rb {
+            p[ra] = rb;
+        }
+    };
+    // 같은 브랜치 이름
+    let mut by_branch: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (i, it) in items.iter().enumerate() {
+        if !shared_branch(&it.branch) {
+            by_branch.entry(it.branch.as_str()).or_default().push(i);
+        }
+    }
+    for (b, list) in &by_branch {
+        for w in list.windows(2) {
+            join(&mut parent, w[0], w[1]);
+        }
+        if list.iter().map(|&i| &items[i].repo).collect::<HashSet<_>>().len() > 1 {
+            why.push((list[0], format!("같은 브랜치 {b}")));
+        }
+    }
+    // 같은 작업 번호 (번호가 둘 이상 섞인 조각은 다리가 되니 잇지 않는다)
+    let mut by_task: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, it) in items.iter().enumerate() {
+        let mut ids: Vec<String> = task_ids(&it.subject);
+        for (_, subj) in &it.commits_at {
+            ids.extend(task_ids(subj));
+        }
+        ids.sort();
+        ids.dedup();
+        if let [id] = ids.as_slice() {
+            by_task.entry(id.clone()).or_default().push(i);
+        }
+    }
+    for (t, list) in &by_task {
+        if list.len() < 2 {
+            continue;
+        }
+        for w in list.windows(2) {
+            join(&mut parent, w[0], w[1]);
+        }
+        why.push((list[0], format!("같은 작업 번호 {t}")));
+    }
+    // promote 브랜치: 줄기가 같으면 (저장소마다 `-main` · `-release`), 그 줄기 이름의 기능 브랜치(`feat/<줄기>`)와도
+    let mut by_stem: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, it) in items.iter().enumerate() {
+        let stem = promote_stem(&it.branch).or_else(|| (!shared_branch(&it.branch)).then(|| it.branch.rsplit('/').next().unwrap_or("").to_string()));
+        if let Some(st) = stem.filter(|s| !s.is_empty()) {
+            by_stem.entry(st).or_default().push(i);
+        }
+    }
+    for (st, list) in &by_stem {
+        if !list.iter().any(|&i| items[i].branch.starts_with("promote/")) || list.len() < 2 {
+            continue;
+        }
+        for w in list.windows(2) {
+            join(&mut parent, w[0], w[1]);
+        }
+        why.push((list[0], format!("같은 promote 이름 {st}")));
+    }
+    // 대화: 브랜치를 하나만(합치는 줄은 세지 않는다) 다룬 대화는, 그 대화만 붙은 합치는 줄 조각(develop에 바로 한 커밋 · 커밋 안 한 변경)을
+    // 그 브랜치의 일에 붙인다. 여러 대화가 붙은 합치는 줄 조각은 다리가 되어 다른 기능끼리 잇게 되니 그대로 둔다
+    let mut by_sess: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (i, it) in items.iter().enumerate() {
+        for s in &it.sess {
+            by_sess.entry(s.as_str()).or_default().push(i);
+        }
+    }
+    let title_of = |id: &str| {
+        sess.iter()
+            .find(|s| s.id == id)
+            .map(|s| if s.title.is_empty() { clip(&s.prompt, 40) } else { s.title.clone() })
+            .unwrap_or_default()
+    };
+    let mut wide: Vec<&str> = Vec::new();
+    // 브랜치 하나만 다룬 대화의 제목 (기능 이름 후보: 커밋 제목보다 그 일을 잘 말한다)
+    let mut named: Vec<(usize, i64, String)> = Vec::new();
+    for (s, list) in &by_sess {
+        let branches: HashSet<&str> = list.iter().map(|&i| items[i].branch.as_str()).filter(|b| !shared_branch(b)).collect();
+        if branches.len() >= 2 {
+            wide.push(s);
+            continue;
+        }
+        let Some(b) = branches.into_iter().next() else { continue };
+        let Some(&anchor) = list.iter().find(|&&i| items[i].branch == b) else { continue };
+        let t = title_of(s);
+        // 여러 대화가 오간 긴 브랜치(feat/office-tauri 같은)는 마지막 대화 제목이 그 일 이름이 아니다
+        if !t.is_empty() && items[anchor].sess.len() <= 2 {
+            named.push((anchor, sess.iter().find(|x| x.id == *s).map(|x| x.last).unwrap_or(0), t));
+        }
+        let lone: Vec<usize> = list.iter().copied().filter(|&i| shared_branch(&items[i].branch) && items[i].sess.len() == 1).collect();
+        for &i in &lone {
+            join(&mut parent, anchor, i);
+        }
+        if !lone.is_empty() {
+            let t = title_of(s);
+            why.push((anchor, if t.is_empty() { format!("같은 대화가 {b}만 고쳤어요") } else { format!("「{t}」 대화가 {b}만 고쳤어요") }));
         }
     }
     let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -1920,46 +2106,74 @@ fn bundle(items: &[Item], sess: &[Sess]) -> Vec<Bundle> {
         let r = find(&mut parent, i);
         groups.entry(r).or_default().push(i);
     }
-    let mut out = Vec::new();
-    for (_, members) in groups {
-        if members.len() < 2 {
-            continue;
+    let root_of: Vec<usize> = (0..n).map(|i| find(&mut parent, i)).collect();
+    // 긴 대화: 기능 셋 이상을 거쳤으면 접어 둘 묶음
+    let mut topics = Vec::new();
+    let mut topic_size: HashMap<&str, usize> = HashMap::new();
+    for s in &wide {
+        let feats: HashSet<usize> = by_sess[s].iter().map(|&i| root_of[i]).collect();
+        if feats.len() >= 3 {
+            topic_size.insert(s, feats.len());
+            topics.push(Topic { id: format!("t:{s}"), title: title_of(s) });
         }
-        let mut reasons: Vec<String> = why.iter().filter(|(a, _)| members.contains(a)).map(|(_, w)| w.clone()).collect();
+    }
+    let mut out = Vec::new();
+    for (root, members) in groups {
+        let parts: Vec<&Item> = members.iter().map(|&i| &items[i]).collect();
+        let mut reasons: Vec<String> = why.iter().filter(|(a, _)| root_of[*a] == root).map(|(_, w)| w.clone()).collect();
         reasons.sort();
         reasons.dedup();
-        let stages: Vec<u8> = members.iter().map(|&i| items[i].stage).collect();
-        let (lo, hi) = (*stages.iter().min().unwrap_or(&0), *stages.iter().max().unwrap_or(&0));
-        let mut titles: BTreeMap<&str, usize> = BTreeMap::new();
-        for &i in &members {
-            for t in items[i].talks.iter().filter(|t| !t.title.is_empty()) {
-                *titles.entry(t.title.as_str()).or_default() += 1;
-            }
-        }
-        let title = titles
-            .into_iter()
-            .max_by_key(|(_, n)| *n)
-            .map(|(t, _)| t.to_string())
-            .unwrap_or_else(|| items[members[0]].branch.clone());
-        out.push(Bundle {
-            id: format!("b:{}", items[members[0]].id),
+        // 이름: 그 일만 다룬 대화의 제목(가장 최근), 없으면 커밋 제목 가운데 가장 짧은 것(넷 글자 이상), 없으면 첫 조각
+        let title = named
+            .iter()
+            .filter(|(a, _, _)| root_of[*a] == root)
+            .max_by_key(|(_, last, _)| *last)
+            .map(|(_, _, t)| t.clone())
+            .or_else(|| {
+                parts
+                    .iter()
+                    .filter(|i| i.kind != "wip" && i.title.chars().count() >= 4)
+                    .min_by_key(|i| i.title.chars().count())
+                    .or_else(|| parts.iter().max_by_key(|i| i.last))
+                    .map(|i| i.title.clone())
+            })
+            .unwrap_or_default();
+        let topic = parts
+            .iter()
+            .flat_map(|i| i.sess.iter())
+            .filter_map(|s| topic_size.get_key_value(s.as_str()))
+            .max_by_key(|(_, n)| **n)
+            .map(|(s, _)| format!("t:{s}"));
+        out.push(Feature {
+            id: format!("f:{}", items[members[0]].id),
             title,
-            items: members.iter().map(|&i| items[i].id.clone()).collect(),
+            parts: parts.iter().map(|i| i.id.clone()).collect(),
             why: reasons,
-            // 한쪽은 운영 · 개발계에 나갔는데 다른 쪽은 뒤처졌다
-            split: hi >= 3 && lo < hi,
+            topic,
+            problem: problem(&parts, apps).map(String::from),
         });
     }
-    out
+    (out, topics)
 }
 
-/// 손댈 것 수 (아이콘 배지): 손댈 묶음 + 묶음 밖의 손댈 일
-fn need_count(l: &Ledger) -> u32 {
-    let in_bundle: HashSet<&String> = l.bundles.iter().flat_map(|b| b.items.iter()).collect();
-    let need = |id: &String| l.items.iter().any(|i| &i.id == id && i.need.is_some());
-    let bundles = l.bundles.iter().filter(|b| b.split || b.items.iter().any(need)).count();
-    let items = l.items.iter().filter(|i| i.need.is_some() && !in_bundle.contains(&i.id)).count();
-    (bundles + items) as u32
+/// 기능의 문제 (먼저 볼 것부터): 앱만 먼저 운영 → 앱보다 다른 저장소가 먼저 운영에 있어야 → 로컬에 묵음 → 개발계에서 오래 기다림
+fn problem(parts: &[&Item], apps: &HashSet<String>) -> Option<&'static str> {
+    let late = |i: &&&Item| i.stage < 4 && i.kind != "wip";
+    // 앱이 먼저 운영에 나갔는데 서버 · 웹 조각이 아직 (서버가 먼저 나가고 앱이 아직인 건 맞는 차례)
+    if parts.iter().any(|i| apps.contains(&i.repo) && i.stage == 4) && parts.iter().any(|i| !apps.contains(&i.repo) && late(&i)) {
+        return Some("split");
+    }
+    let app = parts.iter().any(|i| apps.contains(&i.repo) && i.stage < 4);
+    if app && parts.iter().any(|i| !apps.contains(&i.repo) && late(&i)) {
+        return Some("order");
+    }
+    if parts.iter().any(|i| matches!(i.need.as_deref(), Some("dirty" | "unpushed"))) {
+        return Some("local");
+    }
+    if parts.iter().any(|i| matches!(i.need.as_deref(), Some("waiting" | "stale"))) {
+        return Some("wait");
+    }
+    None
 }
 
 /// 장부를 다시 만들게 한다 (설정을 바꿨을 때, 다시 확인 단추)
@@ -2074,6 +2288,22 @@ mod tests {
         branch_words("git worktree add -b fix/c /tmp/wt origin/test; git diff origin/feat/d", &mut out);
         branch_words("git push origin HEAD:refs/heads/feat/e", &mut out);
         assert_eq!(out, vec!["feat/b", "fix/c", "/tmp/wt", "test", "feat/e"].into_iter().filter(|w| !w.starts_with('/') && *w != "test").collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn promote_stems() {
+        assert_eq!(promote_stem("promote/monthly-attendance-release").as_deref(), Some("monthly-attendance"));
+        assert_eq!(promote_stem("promote/monthly-attendance-main").as_deref(), Some("monthly-attendance"));
+        assert_eq!(promote_stem("promote/next-16-5-1-main").as_deref(), Some("next"));
+        assert_eq!(promote_stem("promote/station-notice-author-release").as_deref(), Some("station-notice-author"));
+        assert_eq!(promote_stem("feat/x"), None);
+    }
+
+    #[test]
+    fn task_numbers() {
+        assert_eq!(task_ids("✨ 카모지 모서리 아이콘 (TASK-1788)"), vec!["TASK-1788"]);
+        assert_eq!(task_ids("시즌3 여는 날짜 (TASK-1778) · CQ3-F2 · ab-12 · X-1"), vec!["TASK-1778"]);
+        assert!(task_ids("feat(app-icon): 앱 아이콘").is_empty());
     }
 
     #[test]
