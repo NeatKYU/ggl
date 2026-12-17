@@ -438,7 +438,11 @@ svg { flex: 0 0 auto; }
 .sd.quiet { border: 1.6px dashed var(--st-work); }
 .sd.unknown { background: var(--st-unknown); transform: scale(0.6); }
 .sd.sleeping { border: 1.6px solid var(--line-2); }
-.sd-ring { position: absolute; inset: 0; border-radius: 50%; background: var(--st-work); opacity: 0; pointer-events: none; will-change: transform, opacity; }
+/* 맥박 고리 (agents.tsx의 PulseRing): transform · opacity만 움직여야 Core Animation이 돌린다. 다른 앱을 쓰는 동안(away) · 움직임 끔(still)은 감춘다 */
+.sd-ring { position: absolute; inset: 0; border-radius: 50%; background: var(--st-work); opacity: 0; pointer-events: none; animation: sd-pulse 1.6s linear infinite; }
+@keyframes sd-pulse { from { transform: scale(1); opacity: 0.55; } to { transform: scale(2.6); opacity: 0; } }
+:root.still .sd-ring, :root.away:not(.move-always) .sd-ring { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sd-ring { animation: none; } }
 .sd.done .sd-ring { background: var(--st-done); }
 .state {
   display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; flex: 0 0 auto;

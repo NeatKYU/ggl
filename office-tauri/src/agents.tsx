@@ -4,7 +4,6 @@
 // 일하는 점과 끝난(보고를 아직 안 본) 점은 맥박이 뛴다.
 // 누르면 오른쪽에 그 에이전트 탭이 열린다. 줄 끝의 … 를 누르면 메뉴 (퇴근, 종료).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { onFrame, reducedMotion } from "./ticker";
 import { agentName } from "./agentKinds";
 import { KindMark } from "./agentNode";
 import { teamNames, useTeams } from "./teams";
@@ -180,43 +179,44 @@ export function currentTool(status: Status, activity: Activity | null | undefine
   return activity.tools.find((t) => !t.done) ?? null;
 }
 
-// ── 맥박: 일하는 점마다 고리 하나. 모든 고리가 같은 박자로 뛴다 (타이머 하나). 창이 뒤에 있으면 멈춘다. ──
+// ── 맥박: 일하는 점 · 안 읽음 점마다 고리 하나가 퍼진다 (`.sd-ring`의 CSS 애니메이션, transform · opacity만) ──
+// macOS Core Animation이 돌려서 화면(WebContent)은 그림마다 손대지 않는다. 2026-12-17 「pulse 애니메이션때문에 cpu를 10프로나 써?」:
+// 전에는 ticker.ts가 초당 30번 고리마다 style을 바꿔서 창이 앞에 있는 동안 웹 6~8% + 앱 4~5%였다 (CSS는 웹 0.5~0.7% + 앱 0.2~0.3%).
+// 모든 고리가 같은 박자: 애니메이션은 생기거나 다시 켜진 그림 차례에 시작하니, 그때 animation-delay를 −(지금 % 박자)로 당겨
+// 박자를 시계에 붙인다 (도는 중에 delay를 바꾸면 그 자리에서 튀니 시작할 때만).
+// 다른 앱을 쓰는 동안은 고리를 감춘다 (`:root.away`, 점만 남는다). 움직임을 끄거나 동작 줄이기면 `:root.still` (App.tsx).
 
 const rings = new Set<HTMLElement>();
-let stopRings: (() => void) | null = null;
-const BEAT = 1.6;
+const BEAT_MS = 1600;
 
-let resting = false;
-
-function beat({ t, focused }: { t: number; focused: boolean }) {
-  // 다른 앱을 쓰는 동안은 고리를 한 번 감추고 그대로 둔다 (점만 남는다)
-  if (!focused) {
-    if (!resting) for (const el of rings) el.style.opacity = "0";
-    resting = true;
-    return;
-  }
-  resting = false;
-  const phase = (t % BEAT) / BEAT;
-  for (const el of rings) {
-    el.style.transform = `scale(${(1 + phase * 1.6).toFixed(2)})`;
-    el.style.opacity = (0.55 * (1 - phase)).toFixed(2);
-  }
+function sync(el: HTMLElement) {
+  el.style.animationDelay = `${-Math.round(performance.now() % BEAT_MS)}ms`;
 }
 
-function ring(el: HTMLElement | null, prev: { el: HTMLElement | null }) {
-  if (prev.el) rings.delete(prev.el);
-  prev.el = el;
-  if (el && !reducedMotion()) rings.add(el);
-  if (rings.size > 0 && !stopRings) stopRings = onFrame(beat);
-  if (rings.size === 0 && stopRings) {
-    stopRings();
-    stopRings = null;
-  }
-}
+const root = document.documentElement;
+const has = (c: string) => root.classList.contains(c);
+const stopped = () => (has("away") && !has("move-always")) || has("still");
+let wasStopped = stopped();
+// 감췄다가 다시 켜지면 고리들이 한꺼번에 처음부터 시작하니 그 순간 박자를 다시 맞춘다
+new MutationObserver(() => {
+  const now = stopped();
+  if (wasStopped && !now) rings.forEach(sync);
+  wasStopped = now;
+}).observe(root, { attributes: true, attributeFilter: ["class"] });
+window.addEventListener("blur", () => root.classList.add("away"));
+window.addEventListener("focus", () => root.classList.remove("away"));
+root.classList.toggle("away", !document.hasFocus());
 
 function PulseRing() {
-  const prev = useRef<{ el: HTMLElement | null }>({ el: null });
-  return <i className="sd-ring" ref={(el) => ring(el, prev.current)} />;
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    rings.add(el);
+    sync(el);
+    return () => void rings.delete(el);
+  }, []);
+  return <i className="sd-ring" ref={ref} />;
 }
 
 /** herdr와 같은 상태 점 */
