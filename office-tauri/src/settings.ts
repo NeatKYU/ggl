@@ -43,6 +43,8 @@ export type Settings = {
   notifySound: string;
   /** 알림을 끈 프로젝트의 이름 (에이전트 목록 묶음 이름 = `Agent.lead.project`, 그 묶음의 … 메뉴에서) */
   notifyMuted: string[];
+  /** 실험실 › 채팅 보기 (2026-12-16): Claude 에이전트 탭을 대화 기록으로 그린 말풍선으로 읽는다 (`ChatView.tsx`) */
+  labChat: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -66,6 +68,7 @@ export const DEFAULTS: Settings = {
   notify: true,
   notifySound: "Glass",
   notifyMuted: [],
+  labChat: false,
 };
 
 /** 고를 수 있는 알림 소리 (`/System/Library/Sounds`) */
@@ -124,6 +127,7 @@ function load(): Settings {
     const muted: unknown = s.notifyMuted;
     s.notifyMuted = Array.isArray(muted) ? muted.filter((m): m is string => typeof m === "string") : [];
     if (typeof s.notifySound !== "string") s.notifySound = DEFAULTS.notifySound;
+    if (typeof s.labChat !== "boolean") s.labChat = DEFAULTS.labChat;
     return s;
   } catch {
     return { ...DEFAULTS };

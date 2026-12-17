@@ -2,6 +2,8 @@
 //! 화면은 바뀔 때만 다시 그린다. 키퍼 지켜보기와 파일 감시가 깨우고, 그 사이에는 아무것도 하지 않는다.
 mod account;
 mod activity;
+mod chat;
+mod prompt;
 mod agents;
 mod dock;
 mod files;
@@ -418,6 +420,82 @@ async fn agent_activity(current: tauri::State<'_, Current>, pane: String) -> Res
     let lead = lead.ok_or("에이전트를 찾지 못했어요")?;
     let Some(session) = lead.session else { return Ok(activity::Activity::default()) };
     blocking(move || Ok(activity::read(&session, &lead.cwd))).await
+}
+
+/// 자리의 에이전트 (팀장이나 혼자 일하는 에이전트)
+fn lead_of(current: &Current, pane: &str) -> Result<office::Desk, String> {
+    let o = current.0.lock().unwrap();
+    let lead = o.shared.iter().chain(o.rooms.iter().map(|r| &r.lead)).find(|d| d.pane.as_deref() == Some(pane)).cloned();
+    lead.ok_or_else(|| "에이전트를 찾지 못했어요".to_string())
+}
+
+/// 채팅 보기 (설정 › 실험실, `chat.rs`): 대화 기록을 말풍선 줄로. `have` = 화면이 가진 줄 수, `epoch` = 그 줄을 받은 따라 읽기
+#[tauri::command]
+async fn agent_chat(current: tauri::State<'_, Current>, pane: String, have: usize, epoch: u64) -> Result<chat::Chat, String> {
+    let lead = lead_of(&current, &pane)?;
+    let Some(session) = lead.session else { return Ok(chat::Chat::default()) };
+    blocking(move || Ok(chat::read(&session, &lead.cwd, have, epoch))).await
+}
+
+/// 채팅 보기의 「앞 대화 더 보기」: 기록의 `before` 바이트 앞 2MB
+#[tauri::command]
+async fn agent_chat_older(current: tauri::State<'_, Current>, pane: String, before: u64) -> Result<chat::Older, String> {
+    let lead = lead_of(&current, &pane)?;
+    let Some(session) = lead.session else { return Ok(chat::Older::default()) };
+    blocking(move || Ok(chat::older(&session, &lead.cwd, before))).await
+}
+
+/// 채팅 보기의 입력칸: 글을 넣고 조금 뒤 Enter (폰 앱의 `send`와 같다). 글은 괄호 붙여넣기로 감싸서 줄바꿈이 보내기가 되지 않고
+/// 그림 경로는 Claude가 [Image #N]으로 바꾼다. `/clear` 같은 명령과 `!` 셸 모드는 쳐야 먹어서 한 줄이면 그대로 친다
+#[tauri::command]
+async fn agent_send(pane: String, text: String) -> Result<(), String> {
+    if !keep::is_keep(&pane) {
+        return Err("키퍼 자리에만 보낼 수 있어요".into());
+    }
+    blocking(move || {
+        let text = text.replace("\r\n", "\n");
+        // 터미널 입력칸에 남은 글은 채팅 입력칸으로 옮겨 왔던 것이다: 비우고 보낸다 (같이 붙어 두 번 가지 않게)
+        if let Some(now) = prompt::input_of(&pane)? {
+            if now.pasted {
+                return Err("터미널 입력칸에 붙여 넣은 글 · 그림이 있어요. 터미널에서 보내거나 지운 뒤에 보내 주세요".into());
+            }
+            if !now.text.is_empty() {
+                prompt::clear(&pane, now.rows)?;
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        }
+        keep::write(&pane, &prompt::body(&text))?;
+        std::thread::sleep(Duration::from_millis(150));
+        keep::write(&pane, "\r")
+    })
+    .await
+}
+
+/// 터미널(Claude 입력칸)에 쓰던 글 (채팅으로 바꿀 때 채팅 입력칸에 옮긴다). 입력칸이 안 보이면 (허락 · 고르기 창) null
+#[tauri::command]
+async fn agent_draft(pane: String) -> Result<Option<prompt::Input>, String> {
+    if !keep::is_keep(&pane) {
+        return Ok(None);
+    }
+    blocking(move || prompt::input_of(&pane)).await
+}
+
+/// 채팅에서 쓰던 글을 터미널 입력칸에 넣는다 (있던 글은 바꾼다, Enter는 안 친다)
+#[tauri::command]
+async fn agent_type(pane: String, text: String) -> Result<(), String> {
+    if !keep::is_keep(&pane) {
+        return Err("키퍼 자리에만 넣을 수 있어요".into());
+    }
+    blocking(move || prompt::replace(&pane, &text.replace("\r\n", "\n"))).await
+}
+
+/// 채팅 보기의 멈추기 단추: Esc (대화창에서 Esc를 누른 것과 같다)
+#[tauri::command]
+async fn agent_stop(pane: String) -> Result<(), String> {
+    if !keep::is_keep(&pane) {
+        return Err("키퍼 자리만 멈출 수 있어요".into());
+    }
+    blocking(move || keep::write(&pane, "\x1b")).await
 }
 
 #[tauri::command]
@@ -844,6 +922,12 @@ fn main() {
             git_tag_problem,
             file_at,
             agent_activity,
+            agent_chat,
+            agent_chat_older,
+            agent_send,
+            agent_draft,
+            agent_type,
+            agent_stop,
             term_open,
             term_next,
             term_write,

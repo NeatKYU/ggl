@@ -1,0 +1,288 @@
+//! Claude 대화창의 입력칸 (채팅 보기와 터미널이 같은 쓰던 글을 쓰게, 2026-12-16 「입력한 내용이 같으면 좋겠어」).
+//!
+//! 키퍼가 기억하는 화면(`keep::screen(pane, true)`, 글자 모양 코드가 남은 것)을 다시 해석해서 칸마다 본다:
+//! 입력칸 = 가로줄(`────`) 바로 아래 첫 칸이 `❯`인 줄부터 다음 가로줄 전까지. 둘째 줄부터는 두 칸 들여 쓴다.
+//! 흐린 글씨(SGR 2)와 회색 글씨는 Claude가 보여 주는 보기 글(「Try "refactor <filepath>"」 · 다음 할 말 추천)이라 뺀다:
+//! 같은 보기 글이 흐린 글씨로도, 회색(256색 240, 트루컬러면 회색 RGB)으로도 왔다 (2026-12-16 tmux에서 본 Claude 2.1.347).
+//! 사람이 친 글은 기본 색이거나 밝은 흰색이다.
+//! 허락 · 고르기 창의 `❯ 1. Yes`는 앞에 한 칸이 있고 위가 가로줄이 아니라서 입력칸으로 보지 않는다.
+//!
+//! 비우기는 실제 Claude Code(2.1.347)에서 해 봤다: Ctrl+U는 커서 앞의 그 줄을 지우고, 줄 처음에서 한 번 더 누르면
+//! 앞줄과 붙는다 (빈 입력칸에서는 아무 일도 없다). 그래서 맨 아래 줄로 내려가(↓, 마지막 줄에서는 아무 일도 없다)
+//! 줄 끝(Ctrl+E)에서 Ctrl+U를 줄 수 × 2 + 1번 누른다. Ctrl+C · Esc는 쓰지 않는다 (일하는 중이면 멈추고, 두 번이면 나간다).
+
+use std::num::NonZeroU16;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::keep;
+
+/// 다시 해석할 때의 화면 크기 (실제 창보다 크기만 하면 된다)
+const ROWS: u16 = 300;
+const COLS: u16 = 500;
+/// 입력칸이 이보다 길면 비우지 않는다 (붙여 넣은 긴 글은 Claude가 「[Pasted text #1]」로 접어 보여 준다)
+const MAX_ROWS: usize = 120;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Input {
+    /// 쓰던 글 (화면에서 접힌 줄은 다시 붙인 것)
+    pub text: String,
+    /// 화면에서 차지한 줄 수 (비울 때 누를 횟수)
+    pub rows: usize,
+    /// Claude가 접어 보여 주는 붙여 넣은 글 · 그림이 있다 (글로 옮길 수 없다)
+    pub pasted: bool,
+}
+
+/// 한 줄을 칸마다: (보이는 글, 흐린 글을 뺀 글의 너비). 넓은 글자(한글)는 두 칸
+struct Row {
+    /// 칸마다 글자 (넓은 글자의 둘째 칸은 None)
+    cells: Vec<Option<(String, bool)>>,
+}
+
+impl Row {
+    fn all(&self, from: usize) -> String {
+        self.cells.iter().skip(from).flatten().map(|(c, _)| if c.is_empty() { " " } else { c.as_str() }).collect()
+    }
+    /// 흐린 글을 뺀 글 (from 칸부터, 끝 공백은 뗀다)
+    fn plain(&self, from: usize) -> String {
+        let s: String = self.cells.iter().skip(from).flatten().map(|(c, dim)| if c.is_empty() || *dim { " " } else { c.as_str() }).collect();
+        s.trim_end().replace('\u{a0}', " ")
+    }
+    /// 흐린 글을 뺀 마지막 글자까지의 칸 수 (from 칸부터)
+    fn width(&self, from: usize) -> usize {
+        let mut w = 0;
+        for (i, cell) in self.cells.iter().enumerate().skip(from) {
+            if let Some((c, dim)) = cell {
+                if !c.trim().is_empty() && !dim {
+                    w = i + 1 - from + usize::from(c.chars().any(wide));
+                }
+            }
+        }
+        w
+    }
+    fn is_rule(&self) -> bool {
+        let t = self.all(0);
+        let t = t.trim();
+        t.chars().count() >= 20 && t.chars().all(|c| c == '─')
+    }
+    fn rule_width(&self) -> usize {
+        self.all(0).trim_end().chars().count()
+    }
+}
+
+/// 보기 글의 회색인지 (검정 · 흰색 · 기본 색은 아니다)
+fn gray(c: vt100::Color) -> bool {
+    match c {
+        vt100::Color::Idx(i) => i == 8 || (234..=250).contains(&i),
+        vt100::Color::Rgb(r, g, b) => {
+            let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+            hi - lo <= 16 && (60..=190).contains(&((r as u16 + g as u16 + b as u16) / 3))
+        }
+        vt100::Color::Default => false,
+    }
+}
+
+/// 넓은 글자인지 (접힌 줄을 다시 붙일 때 첫 낱말 너비를 셀 때만, 대강)
+fn wide(c: char) -> bool {
+    matches!(c as u32, 0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1F300..=0x1FAFF | 0x20000..=0x3FFFD)
+}
+
+fn text_width(s: &str) -> usize {
+    s.chars().map(|c| if wide(c) { 2 } else { 1 }).sum()
+}
+
+fn rows_of(formatted: &str) -> Vec<Row> {
+    let mut vt = vt100::Parser::new(NonZeroU16::new(ROWS).unwrap(), NonZeroU16::new(COLS).unwrap(), 0);
+    vt.process(formatted.as_bytes());
+    let screen = vt.screen();
+    (0..ROWS)
+        .map(|r| Row {
+            cells: (0..COLS)
+                .map(|c| match screen.cell(r, c) {
+                    Some(cell) if cell.is_wide_continuation() => None,
+                    Some(cell) => Some((cell.contents().to_string(), cell.dim() || gray(cell.fgcolor()))),
+                    None => Some((String::new(), false)),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// 화면(글자 모양 코드가 남은 것)에서 입력칸을 찾는다. 없으면 (허락 · 고르기 창, Claude가 아님) None
+pub fn read(formatted: &str) -> Option<Input> {
+    let rows = rows_of(formatted);
+    let start = (1..rows.len()).rev().find(|&r| rows[r].all(0).starts_with('❯') && rows[r - 1].is_rule())?;
+    let end = (start + 1..rows.len().min(start + 1 + MAX_ROWS)).find(|&r| rows[r].is_rule())?;
+    // 글이 쓸 수 있는 칸: 앞 두 칸(`❯ `, 들여쓰기)과 오른쪽 끝 한 칸(커서 자리)을 뺀다 (폭 100에서 89칸 + 낱말 8칸을 다음 줄로 넘겼다)
+    let avail = rows[start - 1].rule_width().saturating_sub(3).max(1);
+    let lines: Vec<(String, usize)> = (start..end).map(|r| (rows[r].plain(2), rows[r].width(2))).collect();
+    let mut text = String::new();
+    for (i, (line, _)) in lines.iter().enumerate() {
+        if i > 0 {
+            let (prev, pw) = &lines[i - 1];
+            let first = line.split(' ').next().unwrap_or_default();
+            // Claude는 낱말 사이에서 접는다: 앞줄 끝에 다음 낱말이 안 들어갔으면 접힌 줄, 앞줄이 꽉 찼으면 낱말 중간에서 접힌 줄
+            let sep = if prev.is_empty() || line.is_empty() {
+                "\n"
+            } else if *pw >= avail {
+                ""
+            } else if pw + 1 + text_width(first) > avail {
+                " "
+            } else {
+                "\n"
+            };
+            text.push_str(sep);
+        }
+        text.push_str(line);
+    }
+    let text = text.trim_end().to_string();
+    let pasted = text.contains("[Pasted text #") || text.contains("[Image #");
+    Some(Input { text, rows: end - start, pasted })
+}
+
+/// 지금 자리의 입력칸
+pub fn input_of(pane: &str) -> Result<Option<Input>, String> {
+    Ok(read(&keep::screen(pane, true)?))
+}
+
+/// 입력칸을 비운다 (맨 아래 줄 끝으로 가서 Ctrl+U). 키를 하나씩 조금 쉬며 넣는다: 한꺼번에 넣으면 키 하나로 읽을 수 있다
+pub fn clear(pane: &str, rows: usize) -> Result<(), String> {
+    for _ in 0..rows {
+        keep::write(pane, "\x1b[B")?;
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    keep::write(pane, "\x05")?;
+    std::thread::sleep(Duration::from_millis(8));
+    for _ in 0..rows * 2 + 1 {
+        keep::write(pane, "\x15")?;
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    Ok(())
+}
+
+/// 붙여 넣기 (괄호 붙여 넣기라 줄바꿈이 Enter가 되지 않는다). 한 줄짜리 `/명령` · `!명령`은 쳐 넣는다 (붙이면 명령이 아니라 글이 된다)
+pub fn body(text: &str) -> String {
+    let typed = !text.contains('\n') && (text.starts_with('/') || text.starts_with('!'));
+    if typed {
+        text.to_string()
+    } else {
+        format!("\x1b[200~{text}\x1b[201~")
+    }
+}
+
+/// 입력칸을 이 글로 바꾼다 (채팅에서 쓰던 글을 터미널로). 붙여 넣은 글 · 그림이 접혀 있으면 지우지 않는다
+pub fn replace(pane: &str, text: &str) -> Result<(), String> {
+    let now = input_of(pane)?.ok_or("Claude 입력칸을 찾지 못했어요 (허락 · 고르기 창이 떠 있으면 거기서 답한 뒤에)")?;
+    if now.pasted {
+        return Err("터미널 입력칸에 붙여 넣은 글 · 그림이 있어서 바꾸지 않았어요".into());
+    }
+    if now.text == text {
+        return Ok(());
+    }
+    if now.rows > MAX_ROWS {
+        return Err("터미널 입력칸이 너무 길어서 바꾸지 않았어요".into());
+    }
+    if !now.text.is_empty() {
+        clear(pane, now.rows)?;
+    }
+    if !text.is_empty() {
+        std::thread::sleep(Duration::from_millis(30));
+        keep::write(pane, &body(text))?;
+    }
+    // 화면이 바뀐 뒤에 돌아간다 (곧바로 채팅으로 돌아와 입력칸을 읽어도 바뀐 글이게)
+    std::thread::sleep(Duration::from_millis(150));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 실제 Claude 화면처럼 그린 것을 키퍼처럼 기억했다가 `contents_formatted`로 꺼낸다
+    fn screen(cols: u16, body: &str) -> String {
+        let mut vt = vt100::Parser::new(NonZeroU16::new(20).unwrap(), NonZeroU16::new(cols).unwrap(), 0);
+        vt.process(body.as_bytes());
+        vt.screen().contents_formatted()
+    }
+
+    fn rule(n: usize) -> String {
+        format!("\x1b[38;5;245m{}\x1b[39m", "─".repeat(n))
+    }
+
+    #[test]
+    fn empty_input_with_dim_placeholder() {
+        let s = screen(40, &format!("{}\r\n❯\u{a0}\x1b[2mTry \"refactor <filepath>\"\x1b[0m\r\n{}\r\n\r\n  ⏵⏵ auto mode on", rule(40), rule(40)));
+        assert_eq!(read(&s), Some(Input { text: String::new(), rows: 1, pasted: false }));
+    }
+
+    #[test]
+    fn gray_placeholder_is_not_text() {
+        let s = screen(40, &format!("{}\r\n❯\u{a0}\x1b[38;5;240mTry \"refactor <filepath>\"\x1b[39m\r\n{}\r\n", rule(40), rule(40)));
+        assert_eq!(read(&s).unwrap().text, "");
+        let s = screen(40, &format!("{}\r\n❯\u{a0}\x1b[38;2;153;153;153mTry \"fix lint errors\"\x1b[39m\r\n{}\r\n", rule(40), rule(40)));
+        assert_eq!(read(&s).unwrap().text, "");
+        // 사람이 친 글 (기본 색 · 밝은 흰색 · 검정)
+        let s = screen(40, &format!("{}\r\n❯\u{a0}\x1b[1;38;5;231m이것도\x1b[0m 고쳐\r\n{}\r\n", rule(40), rule(40)));
+        assert_eq!(read(&s).unwrap().text, "이것도 고쳐");
+        let s = screen(40, &format!("{}\r\n❯\u{a0}\x1b[38;2;0;0;0m검정 글\x1b[39m\r\n{}\r\n", rule(40), rule(40)));
+        assert_eq!(read(&s).unwrap().text, "검정 글");
+    }
+
+    #[test]
+    fn multi_line_input_keeps_inner_spaces_and_blank_lines() {
+        let s = screen(40, &format!("응답 끝\r\n{}\r\n❯\u{a0}first line   hello\r\n\r\n  third line\r\n{}\r\n", rule(40), rule(40)));
+        assert_eq!(read(&s), Some(Input { text: "first line   hello\n\nthird line".into(), rows: 3, pasted: false }));
+    }
+
+    #[test]
+    fn joins_word_wrapped_line() {
+        // 2026-12-16 실제 Claude(폭 100)가 접은 모양 그대로
+        let first = "이건 아주 긴 한 줄짜리 입력이에요 단어 사이에 띄어쓰기가 있고 터미널 폭을 넘어가면 어떻게";
+        let second = "접히는지 보려고 일부러 길게 쓰고 있어요 abcdefghijklmnopqrstuvwxyz0123456789 끝";
+        let s = screen(100, &format!("{}\r\n❯\u{a0}{first}\r\n  {second}\r\n{}\r\n", rule(100), rule(100)));
+        let got = read(&s).unwrap();
+        assert_eq!(got.text, format!("{first} {second}"));
+        assert_eq!(got.rows, 2);
+    }
+
+    #[test]
+    fn short_lines_stay_separate() {
+        let s = screen(60, &format!("{}\r\n❯\u{a0}L1 aaa\r\n  L2 bbb\r\n{}\r\n", rule(60), rule(60)));
+        assert_eq!(read(&s).unwrap().text, "L1 aaa\nL2 bbb");
+    }
+
+    #[test]
+    fn permission_menu_is_not_input() {
+        let s = screen(50, &format!("{}\r\n Bash command\r\n   npm run build\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n", rule(50)));
+        assert_eq!(read(&s), None);
+        let s = screen(50, " ❯ No, exit\r\n   Yes, I trust this folder\r\n");
+        assert_eq!(read(&s), None);
+    }
+
+    #[test]
+    fn marks_folded_paste() {
+        let s = screen(50, &format!("{}\r\n❯\u{a0}이거 봐줘 [Pasted text #1 +40 lines]\r\n{}\r\n", rule(50), rule(50)));
+        assert!(read(&s).unwrap().pasted);
+    }
+
+    #[test]
+    fn typed_commands_are_not_pasted() {
+        assert_eq!(body("/compact"), "/compact");
+        assert_eq!(body("!ls"), "!ls");
+        assert_eq!(body("고쳐줘"), "\x1b[200~고쳐줘\x1b[201~");
+        assert_eq!(body("/a\nb"), "\x1b[200~/a\nb\x1b[201~");
+    }
+}
+
+#[cfg(test)]
+mod real {
+    /// tmux로 찍은 진짜 Claude 화면 (`tmux capture-pane -p -e`, 줄 끝에 \r을 붙여서): GGL_PROMPT_SCREEN=<파일>
+    #[test]
+    #[ignore]
+    fn reads_a_captured_screen() {
+        let path = std::env::var("GGL_PROMPT_SCREEN").expect("GGL_PROMPT_SCREEN");
+        let text = std::fs::read_to_string(path).unwrap();
+        println!("{:?}", super::read(&text));
+    }
+}

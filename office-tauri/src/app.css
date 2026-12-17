@@ -712,6 +712,136 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
   color: var(--muted); font-size: 11px; pointer-events: none;
 }
 .ag-gone { flex: 1; display: grid; place-items: center; color: var(--muted); }
+/* ── 채팅 보기 (설정 › 실험실, 2026-12-16 「말풍선이 제일 나아」, ChatView.tsx): 말풍선, 도구 한 줄, 입력칸. 채팅 | 터미널은 설정 › 실험실 하나 ── */
+.cv { position: relative; flex: 1; min-height: 160px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.cv-feed { flex: 1; min-height: 0; overflow-y: auto; }
+/* 채팅 스크롤 막대 (2026-12-16 「오른쪽에 스크롤 생기는데 이상해」): 가늘게, 둥근 모서리에서 떨어지게, 마우스를 올렸을 때만 */
+.cv-feed::-webkit-scrollbar { width: 8px; }
+.cv-feed::-webkit-scrollbar-track { margin: 14px 0; }
+.cv-feed::-webkit-scrollbar-thumb { background: transparent; border: 2px solid transparent; background-clip: content-box; }
+.cv-feed:hover::-webkit-scrollbar-thumb { background-color: rgba(127, 127, 127, 0.32); }
+.cv-input { scrollbar-width: none; }
+.cv-input::-webkit-scrollbar { display: none; }
+/* 말풍선은 칸 왼쪽 끝부터 (2026-12-16 「왼쪽 끝에 말풍선 나오게」: 전에는 880px 칸을 가운데에 두어 넓은 창에서 떠 보였다) */
+.cv-col { padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 10px; }
+.cv-more { align-self: center; }
+.cv-empty { margin: 48px auto; color: var(--muted); font-size: 13px; text-align: center; }
+.cv-row { display: flex; align-items: flex-start; gap: 10px; max-width: min(88%, 900px); min-width: 0; }
+.cv-ai-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cv-who { display: flex; align-items: baseline; gap: 6px; padding-left: 2px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.cv-who b { color: var(--text-2); font-size: 12.5px; font-weight: 600; }
+.cv-av { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--surface-2); }
+.cv-gap { width: 28px; flex: none; }
+.cv-ai {
+  min-width: 0; padding: 10px 14px; border-radius: 4px 16px 16px 16px; background: var(--surface-2); color: var(--text);
+  font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+}
+.cv-ai.cont { border-radius: 16px; }
+.cv-me-wrap { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: min(72%, 720px); }
+.cv-me {
+  padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: var(--brand-soft); color: var(--text); font-size: 14px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+}
+.cv-meta { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.cv-note { align-self: center; color: var(--muted); font-size: 12px; }
+/* 답 (마크다운) */
+.cv-md > :first-child { margin-top: 0; }
+.cv-md > :last-child { margin-bottom: 0; }
+.cv-md p { margin: 0 0 8px; }
+.cv-md h1, .cv-md h2, .cv-md h3, .cv-md h4, .cv-md h5 { margin: 12px 0 4px; font-size: 14.5px; font-weight: 700; line-height: 1.5; }
+.cv-md h1 { font-size: 16px; }
+.cv-md ul, .cv-md ol { margin: 0 0 8px; padding-left: 20px; }
+.cv-md li { margin: 2px 0; }
+.cv-md li > p { margin: 0; }
+.cv-md a { color: var(--report); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.cv-md :not(pre) > code { padding: 1px 5px; border-radius: 5px; background: var(--hover); font: 12.5px "SF Mono", ui-monospace, Menlo, monospace; }
+:root[data-theme="dark"] .cv-md :not(pre) > code { background: var(--line); }
+.cv-md blockquote { margin: 0 0 8px; padding: 0 0 0 12px; border-left: 3px solid var(--line-2); color: var(--text-2); }
+.cv-md hr { margin: 10px 0; border: 0; border-top: 1px solid var(--line-2); }
+.cv-code { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
+.cv-code-head { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+.cv-copy { padding: 2px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
+.cv-copy:hover { background: var(--hover); color: var(--text); }
+.cv-md .cv-code pre { margin: 0; padding: 10px 12px; overflow-x: auto; font: 12.5px/1.6 "SF Mono", ui-monospace, Menlo, monospace; white-space: pre; }
+.cv-tbl { margin: 4px 0 10px; overflow-x: auto; }
+.cv-tbl table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
+.cv-tbl th { padding: 6px 12px; background: var(--hover); color: var(--text-2); font-weight: 600; text-align: left; }
+.cv-tbl td { padding: 6px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+/* 도구 한 줄 + 고친 파일 칩 + 펼친 목록 */
+.cv-tools { align-self: stretch; display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 2px 0; }
+.cv-sys {
+  display: flex; align-items: center; gap: 6px; padding: 2px 8px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer;
+}
+.cv-sys::before, .cv-sys::after { content: ""; width: 48px; height: 1px; background: var(--line); }
+.cv-sys:hover { color: var(--text-2); }
+.cv-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 90%; }
+.cv-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px;
+  background: transparent; color: var(--text-2); font: 11.5px "SF Mono", ui-monospace, Menlo, monospace; white-space: nowrap; cursor: pointer;
+}
+.cv-chip:hover { border-color: var(--line-2); color: var(--text); }
+.cv-chip .r { font-family: "Pretendard", -apple-system, sans-serif; }
+.cv-chip-more { color: var(--muted); font-size: 11.5px; align-self: center; }
+.cv-tlist { width: 100%; max-width: 760px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; }
+.cv-trow { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 26px; padding: 0 6px; font-size: 12.5px; }
+.cv-trow .k { color: var(--muted); font-size: 12px; }
+.cv-trow .t {
+  min-width: 0; padding: 0; border: 0; background: none; color: var(--text-2); font: 12px "SF Mono", ui-monospace, Menlo, monospace; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cv-trow button.t { color: var(--text); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.cv-trow .r { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cv-add { color: var(--add); }
+.cv-del { color: var(--del); }
+.cv-run { color: var(--st-work-ink); }
+.cv-wait { color: var(--st-ask-ink); }
+/* 일하는 중 · 팀원 */
+.cv-typing { display: inline-flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 14px; border-radius: 4px 16px 16px 16px; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; }
+.cv-typing-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-dots { display: inline-flex; gap: 4px; }
+.cv-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.cv-dots i:nth-child(2) { opacity: 0.65; }
+.cv-dots i:nth-child(3) { opacity: 0.35; }
+/* 작업 중 말풍선 (2026-12-16 「그냥 작업중이라고 나오면서 대략적인 어떤 일 하고 있다만」): 누르면 그동안의 과정을 위에 편다 */
+.cv-live { max-width: 100%; border: 0; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.cv-live:disabled { cursor: default; }
+.cv-live:not(:disabled):hover, .cv-live.on { color: var(--text); }
+.cv-live b { flex: none; color: var(--text); font-weight: 600; }
+.cv-live .muted { flex: none; }
+/* 끝난 일의 접은 과정 한 줄: 답 위에 작게 */
+.cv-proc {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 8px 2px 4px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.cv-proc:hover, .cv-proc.on { color: var(--text-2); }
+.cv-proc .muted { color: inherit; opacity: 0.85; }
+/* 허락 기다림 · 오류 · 입력칸 */
+.cv-ask { display: flex; flex-direction: column; gap: 8px; margin: 0 12px 2px; padding: 11px 14px; border-radius: 12px; background: var(--st-ask-soft); font-size: 13px; }
+.cv-ask-head { display: flex; align-items: center; gap: 6px; }
+.cv-ask-cmd {
+  padding: 7px 10px; border-radius: 8px; background: var(--surface); font: 12.5px "SF Mono", ui-monospace, Menlo, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cv-ask-foot { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12.5px; }
+.cv-error { margin: 0 12px; color: var(--danger); font-size: 12px; }
+.cv-comp { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+.cv-input {
+  flex: 1; min-width: 0; min-height: 40px; max-height: 180px; padding: 9px 16px; border: 1px solid var(--line-2); border-radius: 20px;
+  background: var(--bg); color: var(--text); font: inherit; font-size: 14px; line-height: 1.45; resize: none; outline: none;
+}
+.cv-input:focus { border-color: var(--brand); }
+.cv-input::placeholder { color: var(--muted); }
+.cv-input:disabled { opacity: 0.55; }
+.cv-send, .cv-stop { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; cursor: pointer; }
+.cv-send { border: 0; background: var(--brand); color: #fff; }
+.cv-send:disabled { background: var(--line-2); color: var(--muted); cursor: default; }
+.cv-stop { border: 1px solid var(--line-2); background: transparent; color: var(--text); }
+.cv-stop:hover { background: var(--hover); }
+.cv-drop {
+  position: absolute; inset: 0; display: grid; place-items: center; border: 2px dashed var(--brand); border-radius: 14px; pointer-events: none;
+  background: color-mix(in srgb, var(--brand) 8%, transparent); color: var(--brand-ink); font-weight: 600;
+}
 
 .brand { flex: 0 0 auto; display: block; }
 

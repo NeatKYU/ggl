@@ -107,6 +107,75 @@ function tool(name: string, group: ToolUse["group"], target: string, secondsAgo:
   return { name, group, target, time: ms - secondsAgo * 1000, done, failed: false };
 }
 
+/** 채팅 보기 예시 대화 (`chat.rs`의 Item 모양) */
+const CHAT_ITEMS = [
+  { kind: "me", text: "에이전트 탭에 채팅 보기 붙여줘. 실험실에서 꺼 두면 지금이랑 똑같이.", time: ms - 9 * 60_000 },
+  {
+    kind: "tools",
+    time: ms - 9 * 60_000,
+    tools: [
+      { name: "Read", group: "read", target: "office-tauri/src/AgentTab.tsx", add: 0, del: 0, done: true, failed: false },
+      { name: "Read", group: "read", target: "office-tauri/src/settings.ts", add: 0, del: 0, done: true, failed: false },
+      { name: "Edit", group: "write", target: "office-tauri/src/settings.ts", add: 4, del: 0, done: true, failed: false },
+      { name: "Edit", group: "write", target: "office-tauri/src/SettingsView.tsx", add: 31, del: 2, done: true, failed: false },
+      { name: "Edit", group: "write", target: "office-tauri/src/AgentTab.tsx", add: 18, del: 3, done: true, failed: false },
+      { name: "Bash", group: "shell", target: "npm run build", add: 0, del: 0, done: true, failed: false },
+    ],
+  },
+  {
+    kind: "ai",
+    time: ms - 6 * 60_000,
+    text:
+      "채팅 보기를 붙였어요. 설정 › 실험실에서 켜면 탭 머리에 채팅 | 터미널 스위치가 생기고, 꺼 두면 스위치도 안 그리고 `ChatView`도 불러오지 않아요.\n\n" +
+      "**바꾼 곳**\n- `settings.ts`에 `labChat` 추가 (처음 값은 꺼짐)\n- `SettingsView.tsx` 목차 맨 아래, 초기화 바로 위에 「실험실」\n- `AgentTab.tsx` 머리에 스위치, 채팅으로 바꾸면 대화창 붙기를 끊어요\n\n" +
+      "| 해 본 것 | 결과 |\n|---|---|\n| `npm run build` | 통과 |\n| 꺼 두고 탭 열기 | 지금과 같음 |\n\n" +
+      "허락·고르는 창은 아직 터미널에서 답해야 해요.",
+  },
+  { kind: "me", text: "대화 기록 읽는 건 끝에서부터 2MB만 읽게 하고, 그림 읽은 줄은 건너뛰어줘", time: ms - 3 * 60_000 },
+  {
+    kind: "tools",
+    time: ms - 3 * 60_000,
+    tools: [
+      { name: "Read", group: "read", target: "office-tauri/src-tauri/src/activity.rs", add: 0, del: 0, done: true, failed: false },
+    ],
+  },
+  // 일하는 동안의 중간 말 (채팅에서는 「작업 과정」 안으로 접힌다)
+  { kind: "ai", time: ms - 3 * 60_000 + 20_000, text: "지금은 기록을 처음부터 다 읽고 있어요. 끝에서부터 읽게 `chat.rs`를 고칠게요." },
+  {
+    kind: "tools",
+    time: ms - 3 * 60_000 + 30_000,
+    tools: [
+      { name: "Edit", group: "write", target: "office-tauri/src-tauri/src/chat.rs", add: 86, del: 12, done: true, failed: false },
+      { name: "Bash", group: "shell", target: "cargo test chat::", add: 0, del: 0, done: true, failed: false },
+    ],
+  },
+  {
+    kind: "ai",
+    time: ms - 2 * 60_000,
+    text:
+      "처음엔 기록 끝 2MB만 읽고, 그 뒤로는 새로 붙은 줄만 읽게 바꿨어요. 한 줄이 256KB가 넘는 도구 결과는 풀지 않고 결과 번호만 찾아요.\n\n" +
+      "```rust\nif line.len() > BIG_LINE && line.contains(\"\\\"tool_use_id\\\":\\\"\") {\n    return self.big(line);\n}\n```",
+  },
+  { kind: "note", text: "멈췄어요", time: ms - 90_000 },
+  { kind: "me", text: "가장 큰 대화 기록으로 읽기 시간 재 봐줘", time: ms - 70_000 },
+  {
+    kind: "tools",
+    time: ms - 60_000,
+    tools: [
+      { name: "Task", group: "agent", target: "가장 큰 대화 기록으로 읽기 시간 재기", add: 0, del: 0, done: false, failed: false },
+      { name: "Bash", group: "shell", target: "npm run build", add: 0, del: 0, done: false, failed: false },
+    ],
+  },
+];
+
+function mockChat(args?: Record<string, unknown>) {
+  const have = Number(args?.have ?? 0);
+  const epoch = Number(args?.epoch ?? 0);
+  if (epoch !== 1) return { found: true, epoch: 1, from: 0, items: CHAT_ITEMS, start: 0 };
+  const from = Math.max(0, Math.min(have - 1, CHAT_ITEMS.length));
+  return { found: true, epoch: 1, from, items: CHAT_ITEMS.slice(from), start: 0 };
+}
+
 const ACTIVITY: Record<string, Activity> = {
   "w1:p1": {
     found: true,
@@ -609,6 +678,9 @@ function mockDiscard(args?: Record<string, unknown>) {
   return paths.length;
 }
 
+/** 가짜 터미널 입력칸에 쓰던 글 (자리마다) */
+const mockTerm = new Map<string, string>();
+
 export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 미리보기 주소 값 slow=<ms>: 읽는 명령을 그만큼 늦게 돌려준다 (읽는 중 고리·막대 확인)
   const slow = Number(new URLSearchParams(location.search).get("slow"));
@@ -695,6 +767,14 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     dock_badge: null,
     file_at: card ? (String(args?.rev ?? "").endsWith("^") ? HEAD_CARD : CARD) : sample(path, !String(args?.rev ?? "").endsWith("^")),
     agent_activity: ACTIVITY[String(args?.pane ?? "")] ?? { found: false, prompt: null, reply: null, tools: [], helpers: [], background: [] },
+    // 채팅 보기 (설정 › 실험실): 어느 에이전트든 같은 예시 대화. 처음 한 번만 다 주고 그 뒤로는 마지막 줄만
+    agent_chat: cmd === "agent_chat" ? mockChat(args) : null,
+    agent_chat_older: { items: [], start: 0 },
+    agent_send: cmd === "agent_send" && mockTerm.delete(String(args?.pane ?? "")) ? null : null,
+    agent_stop: null,
+    // 터미널 입력칸 (채팅 ↔ 터미널 쓰던 글 옮기기): 넣은 글을 기억했다가 돌려준다
+    agent_draft: { text: mockTerm.get(String(args?.pane ?? "")) ?? "", rows: 1, pasted: false },
+    agent_type: cmd === "agent_type" && mockTerm.set(String(args?.pane ?? ""), String(args?.text ?? "")) ? null : null,
     focus: null,
     wake: null,
     sleep_agents: [],

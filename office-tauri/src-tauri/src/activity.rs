@@ -573,7 +573,7 @@ fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// 사람이 친 글만. 명령 출력, 시스템 알림, 대화 이어 붙이기 요약은 뺀다.
-fn is_prompt(text: &str) -> bool {
+pub(crate) fn is_prompt(text: &str) -> bool {
     let t = text.trim_start();
     !t.is_empty()
         && !t.starts_with('<')
@@ -605,7 +605,7 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 /// 도구 이름과 입력으로 무리(그래프에서 어느 쪽과 주고받는지)와 대상을 정한다
-fn describe(name: &str, input: &Value, cwd: &str) -> (&'static str, String) {
+pub(crate) fn describe(name: &str, input: &Value, cwd: &str) -> (&'static str, String) {
     let s = |k: &str| input[k].as_str().unwrap_or_default().to_string();
     let rel = |p: String| {
         let short = p.strip_prefix(cwd).map(|r| r.trim_start_matches('/')).filter(|r| !r.is_empty());
@@ -645,7 +645,7 @@ fn mcp_label(name: &str) -> String {
 }
 
 /// `2026-12-01T05:05:08.446Z` → 유닉스 밀리초 (UTC만)
-fn iso_ms(s: &str) -> Option<i64> {
+pub(crate) fn iso_ms(s: &str) -> Option<i64> {
     let num = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
     let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
     let (h, mi, se) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);

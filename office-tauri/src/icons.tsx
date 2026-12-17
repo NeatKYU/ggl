@@ -366,6 +366,21 @@ export const Reset = (p: Props) => (
   </Svg>
 );
 
+/** 실험실 (플라스크, 설정의 실험실 묶음) */
+export const Flask = (p: Props) => (
+  <Svg {...p}>
+    <path d="M9 3h6M10 3v6.2L4.8 18.1A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.7-2.9L14 9.2V3" />
+    <path d="M7.2 15h9.6" />
+  </Svg>
+);
+
+/** 멈추기 (채운 네모, 채팅 보기의 멈추기 단추) */
+export const StopSquare = (p: Props) => (
+  <Svg {...p}>
+    <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
 export const Keyboard = (p: Props) => (
   <Svg {...p}>
     <rect x="2" y="6" width="20" height="12" rx="2.5" />

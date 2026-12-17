@@ -15,7 +15,7 @@ import { base, FilesPanel, QuickOpen } from "./files";
 import { SearchPanel } from "./search";
 import GitGraph from "./GitGraph";
 import { AddProjectDialog } from "./github";
-import { getSettings, launchArgs, useSettings } from "./settings";
+import { getSettings, launchArgs, setSettings, useSettings } from "./settings";
 import SettingsView, { showSettingsSection } from "./SettingsView";
 import { hint, isRecording, which, type ShortcutId } from "./shortcuts";
 import { dropFolder, onDrop, overTerminal } from "./drops";
@@ -612,7 +612,10 @@ export default function App() {
       if (r && path) openFile({ root: r, path, diff: q.get("diff") === "1" });
       if (r && q.get("git") === "1") openGit(r);
       if (q.get("map") === "1") setActive(null);
-      if (q.get("settings") === "1") openSettings();
+      // 설정 탭 (settings=1, 묶음을 바로 보려면 settings=<묶음 id> 예: lab)
+      const st = q.get("settings");
+      if (st && st !== "1") showSettingsSection(st as Parameters<typeof showSettingsSection>[0]);
+      if (st) openSettings();
       if (q.get("pick")) select(q.get("pick")!, false);
       const qo = q.get("quick");
       if (qo) setQuick(qo === "1" ? "" : qo);
@@ -628,6 +631,8 @@ export default function App() {
         setView("search");
         setSearchAsk((a) => ({ n: a.n + 1, seed: sq }));
       }
+      // 실험실 › 채팅 보기를 이번 실행에만 켠다 (chat=1, 설정에 남기지 않는다)
+      if (q.get("chat") === "1") setSettings({ labChat: true }, { save: false });
       if (q.get("motion") === "off") stopMotion();
       if (q.get("motion") === "always") alwaysMove();
       if (q.get("fps")) setFps(Number(q.get("fps")));

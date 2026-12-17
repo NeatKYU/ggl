@@ -40,9 +40,9 @@ export function onDrop(f: Listener): () => void {
   };
 }
 
-/** 그 자리가 대화창(보이는 것) 위인가 */
+/** 그 자리가 대화창(보이는 것) 위인가. 채팅 보기(`.cv-screen`, 놓으면 입력칸에 경로를 붙인다)도 */
 export function overTerminal(x: number, y: number): boolean {
-  return !!document.elementFromPoint(x, y)?.closest(".agt-screen");
+  return !!document.elementFromPoint(x, y)?.closest(".agt-screen, .cv-screen");
 }
 
 /**

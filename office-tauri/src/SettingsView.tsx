@@ -6,7 +6,7 @@ import logoDarkUrl from "./assets/logo-dark-128.png";
 import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { palettesFor, savedThemeId, saveThemeId } from "./editor/themes";
-import { Bell, Bot, Building, Files, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
+import { Bell, Bot, Building, Files, Flask, Folder, Keyboard, Minus, Palette, Phone, Plus, Reset, Search } from "./icons";
 import { loadCatalog, useCatalog } from "./agentKinds";
 import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { GithubMark } from "./brandIcons";
@@ -61,6 +61,7 @@ const ICONS = {
   github: GithubMark,
   phone: Phone,
   keys: Keyboard,
+  lab: Flask,
   reset: Reset,
 };
 type SectionId = keyof typeof ICONS;
@@ -806,6 +807,21 @@ export default function SettingsView(props: Props) {
               처음으로
             </button>
           ),
+        },
+      ],
+    },
+    {
+      // 실험실 (2026-12-16 「실험기능으로 좀 넣어두자 설정에 실험실이라는 걸 넣어두고 on/off」): 써 보는 중인 기능. 처음엔 다 꺼짐
+      id: "lab",
+      name: "실험실",
+      note: "써 보는 중인 기능이에요. 바뀌거나 빠질 수 있어요",
+      items: [
+        {
+          key: "lab-chat",
+          title: "채팅 보기",
+          words: "채팅 말풍선 대화 메신저 실험",
+          desc: "Claude 에이전트를 채팅처럼 읽어요. 끄면 터미널. 허락·고르는 창은 터미널에서 답해요",
+          node: <Toggle on={s.labChat} onChange={(labChat) => setSettings({ labChat })} label="채팅 보기" />,
         },
       ],
     },

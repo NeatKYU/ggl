@@ -3,13 +3,20 @@
 // 제목 왼쪽에 놔줘, pulse 애니메이션 사이드처럼, 배지로 말고」 전에는 제목 오른쪽에 「쉬는 중」 같은 글자 배지였다.
 // 예전에는 머리 아래에 상태 그래프(나 ─ 에이전트 ─ 팀원·코드·터미널·웹·도구)가 있었는데, 에이전트 속사정이라
 // 보지 않아서 2026-12-10에 뺐다 (hide처럼 사람에게는 나를 기다리는 것만).
-import { lazy, Suspense } from "react";
+// 설정 › 실험실 › 채팅 보기를 켜면 Claude 에이전트는 대화창 대신 말풍선 (`ChatView.tsx`).
+import { lazy, Suspense, useEffect } from "react";
 import { IconButton, kindLabel, mb, StatusIcon } from "./agents";
+import { pushDraft } from "./chatDraft";
 import { Bot, Files, GitGraph, Leave } from "./icons";
+import { setSettings, useSettings } from "./settings";
 import { hint } from "./shortcuts";
 import type { Agent, FileRef } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
+// 채팅 보기 (설정 › 실험실, 2026-12-16): 켜 두면 Claude 탭이 채팅. 처음 열 때만 불러온다.
+// 채팅 | 터미널은 에이전트마다가 아니라 앱 전체에 하나 = 설정 › 실험실 › 채팅 보기(`labChat`). 탭 머리 칸은 「전체적으로」로,
+// 그 뒤 잠깐 둔 아래 상태 줄 칸은 「그냥 아래쪽에 채팅 터미널은 없애줘」로 뺐다 (2026-12-16)
+const ChatView = lazy(() => import("./ChatView"));
 
 type Props = {
   agent: Agent | null;
@@ -36,6 +43,14 @@ type Props = {
 export default function AgentTab(props: Props) {
   const lead = props.agent?.lead;
   const pane = lead?.pane ?? props.tabPane;
+  const lab = useSettings().labChat;
+  const canChat = lab && !!pane && lead?.kind === "claude";
+  const view = canChat ? "chat" : "term";
+  // 터미널로 보면 채팅에서 쓰던 글을 Claude 입력칸에 넣는다 (2026-12-16 「입력한 내용이 같으면 좋겠어」, `chatDraft.ts`).
+  // 허락 · 고르기 창이 떠 있으면 입력칸이 없어서 넣지 않는다
+  useEffect(() => {
+    if (view === "term" && pane && lead?.kind === "claude" && lead.status !== "blocked") pushDraft(pane);
+  }, [view, pane]);
   return (
     <div className="ag">
       {lead ? (
@@ -80,7 +95,21 @@ export default function AgentTab(props: Props) {
         </header>
       )}
 
-      {pane ? (
+      {pane && lead && view === "chat" ? (
+        // 채팅을 보는 동안 대화창(xterm)은 내린다: 붙기를 끊고 WebGL 그림판을 놓는다 (다시 터미널로 오면 키퍼가 지금 화면을 보낸다)
+        <Suspense fallback={<div className="cv" />}>
+          <ChatView
+            key={pane}
+            pane={pane}
+            lead={lead}
+            onTerminal={() => setSettings({ labChat: false })}
+            focusKey={props.focusKey}
+            onOpenFile={props.onOpenFile}
+            roots={props.roots}
+            paste={props.paste}
+          />
+        </Suspense>
+      ) : pane ? (
         <div className="ag-term">
           <Suspense fallback={<div className="agt-note">대화창 여는 중…</div>}>
             <AgentTerminal
