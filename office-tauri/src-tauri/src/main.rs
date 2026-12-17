@@ -452,7 +452,14 @@ fn lead_of(current: &Current, pane: &str) -> Result<office::Desk, String> {
 async fn agent_chat(current: tauri::State<'_, Current>, pane: String, have: usize, epoch: u64) -> Result<chat::Chat, String> {
     let lead = lead_of(&current, &pane)?;
     let Some(session) = lead.session else { return Ok(chat::Chat::default()) };
-    blocking(move || Ok(chat::read(&session, &lead.cwd, have, epoch))).await
+    blocking(move || {
+        Ok(if lead.kind == "codex" {
+            chat::read_codex(&session, &lead.cwd, have, epoch)
+        } else {
+            chat::read(&session, &lead.cwd, have, epoch)
+        })
+    })
+    .await
 }
 
 /// 채팅 보기의 「앞 대화 더 보기」: 기록의 `before` 바이트 앞 2MB
@@ -460,33 +467,26 @@ async fn agent_chat(current: tauri::State<'_, Current>, pane: String, have: usiz
 async fn agent_chat_older(current: tauri::State<'_, Current>, pane: String, before: u64) -> Result<chat::Older, String> {
     let lead = lead_of(&current, &pane)?;
     let Some(session) = lead.session else { return Ok(chat::Older::default()) };
-    blocking(move || Ok(chat::older(&session, &lead.cwd, before))).await
+    blocking(move || {
+        Ok(if lead.kind == "codex" {
+            chat::older_codex(&session, &lead.cwd, before)
+        } else {
+            chat::older(&session, &lead.cwd, before)
+        })
+    })
+    .await
 }
 
-/// 채팅 보기의 입력칸: 글을 넣고 조금 뒤 Enter (폰 앱의 `send`와 같다). 글은 괄호 붙여넣기로 감싸서 줄바꿈이 보내기가 되지 않고
-/// 그림 경로는 Claude가 [Image #N]으로 바꾼다. `/clear` 같은 명령과 `!` 셸 모드는 쳐야 먹어서 한 줄이면 그대로 친다
+/// 채팅 보기의 입력칸: 글을 넣고 조금 뒤 Enter (폰 앱의 `say`와 같은 `prompt::send`). 글은 괄호 붙여넣기로 감싸서 줄바꿈이
+/// 보내기가 되지 않고 그림 경로는 Claude가 [Image #N]으로 바꾼다. `/clear` 같은 명령과 `!` 셸 모드는 쳐야 먹어서 한 줄이면 그대로 친다.
+/// Codex는 입력칸(›)이 보이고 비어 있을 때만, Claude는 터미널 입력칸에 남은 글을 비우고 보낸다 (`prompt::send`)
 #[tauri::command]
-async fn agent_send(pane: String, text: String) -> Result<(), String> {
+async fn agent_send(current: tauri::State<'_, Current>, pane: String, text: String) -> Result<(), String> {
     if !keep::is_keep(&pane) {
         return Err("키퍼 자리에만 보낼 수 있어요".into());
     }
-    blocking(move || {
-        let text = text.replace("\r\n", "\n");
-        // 터미널 입력칸에 남은 글은 채팅 입력칸으로 옮겨 왔던 것이다: 비우고 보낸다 (같이 붙어 두 번 가지 않게)
-        if let Some(now) = prompt::input_of(&pane)? {
-            if now.pasted {
-                return Err("터미널 입력칸에 붙여 넣은 글 · 그림이 있어요. 터미널에서 보내거나 지운 뒤에 보내 주세요".into());
-            }
-            if !now.text.is_empty() {
-                prompt::clear(&pane, now.rows)?;
-                std::thread::sleep(Duration::from_millis(30));
-            }
-        }
-        keep::write(&pane, &prompt::body(&text))?;
-        std::thread::sleep(Duration::from_millis(150));
-        keep::write(&pane, "\r")
-    })
-    .await
+    let codex = lead_of(&current, &pane).is_ok_and(|d| d.kind == "codex");
+    blocking(move || prompt::send(&pane, codex, &text, &[])).await
 }
 
 /// 터미널(Claude 입력칸)에 쓰던 글 (채팅으로 바꿀 때 채팅 입력칸에 옮긴다). 입력칸이 안 보이면 (허락 · 고르기 창) null
@@ -514,6 +514,28 @@ async fn agent_stop(pane: String) -> Result<(), String> {
         return Err("키퍼 자리만 멈출 수 있어요".into());
     }
     blocking(move || keep::write(&pane, "\x1b")).await
+}
+
+/// 채팅 보기의 허락 카드: 지금 떠 있는 허락 · 고르기 창의 보기들 (없으면 빈 목록)
+#[tauri::command]
+async fn agent_choices(pane: String) -> Result<Vec<prompt::Choice>, String> {
+    if !keep::is_keep(&pane) {
+        return Ok(vec![]);
+    }
+    blocking(move || prompt::choices_of(&pane)).await
+}
+
+/// 채팅 보기의 허락 단추: 보기 `n`(글이 `text`와 같을 때만)을 고르거나, `n`이 없으면 거절(Esc)
+#[tauri::command]
+async fn agent_answer(pane: String, n: Option<usize>, text: Option<String>) -> Result<(), String> {
+    if !keep::is_keep(&pane) {
+        return Err("키퍼 자리에만 답할 수 있어요".into());
+    }
+    blocking(move || match n {
+        Some(n) => prompt::pick(&pane, n, text.as_deref().unwrap_or_default()),
+        None => prompt::refuse(&pane),
+    })
+    .await
 }
 
 /// 일 장부: 지금 떠 있는 에이전트와 퇴근한 에이전트의 대화 번호 (장부의 「그 대화 이어서」)
@@ -1098,6 +1120,8 @@ fn main() {
             agent_draft,
             agent_type,
             agent_stop,
+            agent_choices,
+            agent_answer,
             term_open,
             term_next,
             term_write,

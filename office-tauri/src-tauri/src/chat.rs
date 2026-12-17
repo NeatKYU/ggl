@@ -4,6 +4,8 @@
 //! 키퍼 · 홀더 · 대화창은 그대로이고, 화면이 채팅을 볼 때만 부른다.
 //! 처음에는 기록 끝 2MB만, 그 뒤로는 새로 붙은 줄만 읽고 (`activity.rs`와 같은 방식), 화면에는 화면이 가진 것 뒤만 보낸다.
 //! 더 앞은 「앞 대화 더 보기」로 2MB씩 (`older`).
+//! Codex 대화 기록(`~/.codex/sessions/년/월/일/rollout-<시각>-<대화 번호>.jsonl`)도 같은 말풍선 줄로 읽는다 (2026-12-17 화면 점검 P4,
+//! 아래 `Feed::codex`). 줄 모양이 달라서(`{"timestamp","type","payload"}`) 줄마다 어느 쪽인지 본다.
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -108,10 +110,16 @@ impl Feed {
     }
 
     fn line(&mut self, line: &str, cwd: &str) {
+        if line.len() > BIG_LINE && is_codex_line(line) {
+            return self.codex_big(line);
+        }
         if line.len() > BIG_LINE && line.contains("\"tool_use_id\":\"") {
             return self.big(line);
         }
         let Ok(v) = serde_json::from_str::<Value>(line) else { return };
+        if v["payload"].is_object() {
+            return self.codex(&v, cwd);
+        }
         if v["isSidechain"].as_bool() == Some(true) {
             return;
         }
@@ -248,6 +256,74 @@ impl Feed {
         }
     }
 
+    /// Codex 기록 한 줄. 시킨 일 = event_msg › item_completed › UserMessage (response_item의 user 글에는 AGENTS.md · 환경 안내가
+    /// 섞여 있다), 답 = response_item › message(assistant: 중간 말 commentary · 마지막 final_answer), 도구 = response_item ›
+    /// custom_tool_call · function_call · web_search_call (결과는 *_output의 call_id), 멈춤 = turn_aborted, 줄이기 = ContextCompaction.
+    /// 2026-12-17 이 맥의 기록 1,610개(Codex 0.120~0.165)에서 본 모양
+    fn codex(&mut self, v: &Value, cwd: &str) {
+        let p = &v["payload"];
+        let time = v["timestamp"].as_str().and_then(activity::iso_ms).unwrap_or(0);
+        let texts = |parts: &Value, kinds: &[&str]| -> String {
+            let list = parts.as_array().into_iter().flatten();
+            let picked = list.filter(|c| c["type"].as_str().is_some_and(|t| kinds.contains(&t)));
+            picked.filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n\n")
+        };
+        match (v["type"].as_str().unwrap_or_default(), p["type"].as_str().unwrap_or_default()) {
+            ("event_msg", "item_completed") => {
+                let item = &p["item"];
+                match item["type"].as_str() {
+                    Some("UserMessage") => {
+                        let text = texts(&item["content"], &["text"]);
+                        let images = item["content"].as_array().into_iter().flatten();
+                        let images = images.filter(|c| c["type"].as_str().is_some_and(|t| t.contains("image"))).count();
+                        let text = if text.trim().is_empty() && images > 0 { format!("[그림 {images}장]") } else { text };
+                        self.said(&text, false, time);
+                    }
+                    Some("ContextCompaction") => self.push(Item::Note { text: "대화가 길어서 자동으로 줄였어요".into(), time }),
+                    _ => {}
+                }
+            }
+            ("event_msg", "turn_aborted") => self.push(Item::Note { text: "멈췄어요".into(), time }),
+            ("response_item", "message") if p["role"].as_str() == Some("assistant") => {
+                let text = texts(&p["content"], &["output_text"]);
+                if !text.trim().is_empty() {
+                    self.answer(text.trim(), time, p["id"].as_str().unwrap_or_default());
+                }
+            }
+            ("response_item", kind @ ("custom_tool_call" | "function_call" | "local_shell_call" | "web_search_call")) => {
+                let Some(tool) = codex_tool(kind, p, cwd) else { return };
+                let id = p["call_id"].as_str().or(p["id"].as_str()).unwrap_or_default().to_string();
+                self.tool(&id, tool, time);
+                // 웹 찾기는 결과 줄이 따로 없다 (한 줄에 끝난 상태로 온다)
+                if kind == "web_search_call" {
+                    self.result(&id, p["status"].as_str() == Some("failed"));
+                }
+            }
+            ("response_item", "custom_tool_call_output" | "function_call_output") => {
+                let out = match &p["output"] {
+                    Value::String(s) => s.clone(),
+                    o => texts(o, &["input_text", "output_text", "text"]),
+                };
+                self.result(p["call_id"].as_str().unwrap_or_default(), codex_failed(&out));
+            }
+            _ => {}
+        }
+    }
+
+    /// 아주 긴 Codex 줄: 도구 결과면 풀지 않고 call_id만 찾아 끝난 것으로, 나머지(줄인 대화 · 상태 사진)는 건너뛴다
+    fn codex_big(&mut self, line: &str) {
+        let head = &line[..line.floor_char_boundary(400)];
+        if !(head.contains("\"function_call_output\"") || head.contains("\"custom_tool_call_output\"")) {
+            return;
+        }
+        const KEY: &str = "\"call_id\":\"";
+        if let Some(i) = line.find(KEY) {
+            let id: String = line[i + KEY.len()..].chars().take_while(|c| *c != '"').collect();
+            let out = line.find("\"output\":").map_or("", |o| &line[o..]);
+            self.result(&id, codex_failed(out));
+        }
+    }
+
     /// 쥐는 줄이 너무 많으면 앞에서 버린다
     fn trim(&mut self) {
         let over = self.items.len().saturating_sub(MAX_ITEMS);
@@ -272,6 +348,140 @@ fn changed(name: &str, input: &Value) -> (u32, u32) {
         "Write" => (lines(&input["content"]), 0),
         _ => (0, 0),
     }
+}
+
+/// Codex 기록 줄인지 (`{"timestamp":…,"type":…,"payload":{…`): 앞쪽만 본다
+fn is_codex_line(line: &str) -> bool {
+    line.starts_with("{\"timestamp\"") && line[..line.floor_char_boundary(200)].contains("\"payload\":")
+}
+
+/// Codex 도구 사용 하나를 화면이 아는 Claude 도구 이름으로 (명령 → Bash, 패치 → Edit, 그림 보기 → Read, 웹 → WebSearch, 팀원 → Agent).
+/// 요즘 Codex(0.147~)는 도구를 자바스크립트 한 덩어리(`exec`)로 부른다: `await tools.exec_command({"cmd": "…"})`, 패치는
+/// `const patch = "*** Begin Patch\n…"; await tools.apply_patch(patch)`. 그 전에는 function_call 하나에 JSON 인자.
+/// 기다리기 · 계획 · 입력 보내기 같은 잔일은 빼서 None
+fn codex_tool(kind: &str, p: &Value, cwd: &str) -> Option<Tool> {
+    let input = p["input"].as_str().unwrap_or_default();
+    let args: Value = match &p["arguments"] {
+        Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
+        v => v.clone(),
+    };
+    let js = kind == "custom_tool_call" && p["name"].as_str() == Some("exec");
+    let name = if js { js_tool(input).unwrap_or("exec") } else { p["name"].as_str().unwrap_or_default() };
+    // 인자 하나 (명령이 ["bash", "-lc", "…"]처럼 목록이면 마지막 것)
+    let get = |k: &str| -> String {
+        if js {
+            return js_string_after(input, k).unwrap_or_default();
+        }
+        match &args[k] {
+            Value::String(s) => s.clone(),
+            Value::Array(a) => a.last().and_then(Value::as_str).unwrap_or_default().to_string(),
+            _ => String::new(),
+        }
+    };
+    let first = |keys: &[&str]| keys.iter().map(|k| get(k)).find(|s| !s.is_empty()).unwrap_or_default();
+    let shell = |cmd: &str| ("Bash", serde_json::json!({ "command": cmd }), String::new());
+    let (claude, claude_input, patch): (&str, Value, String) = match (kind, name) {
+        ("web_search_call", _) => {
+            let q = p["action"]["query"].as_str().or(p["action"]["url"].as_str()).unwrap_or_default();
+            ("WebSearch", serde_json::json!({ "query": q }), String::new())
+        }
+        ("local_shell_call", _) => match &p["action"]["command"] {
+            Value::Array(a) => shell(a.last().and_then(Value::as_str).unwrap_or_default()),
+            v => shell(v.as_str().unwrap_or_default()),
+        },
+        (_, "apply_patch") => {
+            let patch = if js { js_patch(input) } else if input.is_empty() { get("input") } else { input.to_string() };
+            let file = patched_files(&patch).first().cloned().unwrap_or_default();
+            ("Edit", serde_json::json!({ "file_path": file }), patch)
+        }
+        (_, "exec_command") => shell(&get("cmd")),
+        (_, "shell" | "shell_command") => shell(&get("command")),
+        (_, "view_image") => ("Read", serde_json::json!({ "file_path": get("path") }), String::new()),
+        (_, "web__run" | "web_search" | "web_fetch") => {
+            ("WebSearch", serde_json::json!({ "query": first(&["ref_id", "q", "query", "url"]) }), String::new())
+        }
+        (_, "spawn_agent" | "send_message" | "followup_task" | "interrupt_agent" | "close_agent") => {
+            ("Agent", serde_json::json!({ "description": first(&["agent_type", "target"]) }), String::new())
+        }
+        (_, "sleep" | "wait" | "wait_agent" | "list_agents" | "update_plan" | "write_stdin") => return None,
+        // tools.… 부르기를 못 찾은 스크립트: 첫 줄을 명령처럼
+        (_, "exec") if js => shell(input.lines().next().unwrap_or_default()),
+        _ => (name, Value::Null, String::new()),
+    };
+    let (group, target) = activity::describe(claude, &claude_input, cwd);
+    let (group, target) = if group == "other" && target.is_empty() { (group, name.to_string()) } else { (group, target) };
+    let (add, del) = patch.lines().fold((0, 0), |(a, d), l| match l.as_bytes().first() {
+        Some(b'+') if !l.starts_with("+++") => (a + 1, d),
+        Some(b'-') if !l.starts_with("---") => (a, d + 1),
+        _ => (a, d),
+    });
+    Some(Tool { name: claude.to_string(), group: group.into(), target, add, del, done: false, failed: false })
+}
+
+/// 자바스크립트 글에서 처음 부르는 도구 이름 (`tools.exec_command(` → exec_command)
+fn js_tool(src: &str) -> Option<&str> {
+    let mut rest = src;
+    while let Some(i) = rest.find("tools.") {
+        let after = &rest[i + "tools.".len()..];
+        let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(after.len());
+        if end > 0 && after[end..].starts_with('(') {
+            return Some(&after[..end]);
+        }
+        rest = after;
+    }
+    None
+}
+
+/// 자바스크립트 글 안의 패치 글 하나 (`"*** Begin Patch\n…"`를 JSON 글처럼 풀어서). 못 풀면 빈 글
+fn js_patch(src: &str) -> String {
+    let Some(i) = src.find("\"*** Begin Patch") else { return String::new() };
+    serde_json::Deserializer::from_str(&src[i..]).into_iter::<String>().next().and_then(Result::ok).unwrap_or_default()
+}
+
+/// Codex 도구 결과가 실패인지: 사람이 그만둠 · 스크립트 실패 · 0이 아닌 종료 코드 (앞 600바이트만 본다)
+fn codex_failed(out: &str) -> bool {
+    let head = &out[..out.floor_char_boundary(600)];
+    if head.contains("aborted by user") || head.contains("Script failed") {
+        return true;
+    }
+    let code = |k: &str| {
+        let i = head.find(k)? + k.len();
+        let n: String = head[i..].trim_start().chars().take_while(|c| *c == '-' || c.is_ascii_digit()).collect();
+        n.parse::<i64>().ok()
+    };
+    ["Process exited with code ", "\"exit_code\":", "\\\"exit_code\\\":", "Exit code: "].iter().any(|k| code(k).is_some_and(|c| c != 0))
+}
+
+/// apply_patch 글의 파일들 (`*** Update File: <경로>` · Add · Delete)
+fn patched_files(patch: &str) -> Vec<String> {
+    patch
+        .lines()
+        .filter_map(|l| {
+            ["*** Update File: ", "*** Add File: ", "*** Delete File: "].iter().find_map(|k| l.trim_start().strip_prefix(k))
+        })
+        .map(|p| p.trim().to_string())
+        .collect()
+}
+
+/// 자바스크립트 글에서 `key: "…"` 또는 `"key":"…"`의 글 (JSON 글 하나로 풀어 읽는다)
+fn js_string_after(src: &str, key: &str) -> Option<String> {
+    let mut rest = src;
+    while let Some(i) = rest.find(key) {
+        let inside = rest[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if inside {
+            rest = &rest[i + key.len()..];
+            continue;
+        }
+        let after = rest[i + key.len()..].trim_start_matches('"').trim_start();
+        if let Some(v) = after.strip_prefix(':') {
+            let v = v.trim_start();
+            if v.starts_with('"') {
+                return serde_json::Deserializer::from_str(v).into_iter::<String>().next().and_then(Result::ok);
+            }
+        }
+        rest = &rest[i + key.len()..];
+    }
+    None
 }
 
 /// 끝 `max`글자만 (앞을 잘랐으면 「…」로 시작)
@@ -311,6 +521,51 @@ pub fn read(session: &str, cwd: &str, have: usize, epoch: u64) -> Chat {
         Some(path) => read_path(&path, cwd, have, epoch),
         None => Chat::default(),
     }
+}
+
+/// Codex 에이전트의 대화 기록을 따라 읽는다 (`read`와 같다, 기록 파일만 다르다)
+pub fn read_codex(session: &str, cwd: &str, have: usize, epoch: u64) -> Chat {
+    match codex_rollout(session) {
+        Some(path) => read_path(&path, cwd, have, epoch),
+        None => Chat::default(),
+    }
+}
+
+/// Codex 대화 기록 파일: `<CODEX_HOME 또는 ~/.codex>/sessions/년/월/일/rollout-<시각>-<대화 번호>.jsonl`. 새 날짜 폴더부터 찾고
+/// 찾은 것은 기억한다 (채팅을 보는 동안 1초마다 묻는다). 못 찾았으면 5초 동안은 다시 훑지 않는다
+pub fn codex_rollout(session: &str) -> Option<PathBuf> {
+    static FOUND: OnceLock<Mutex<HashMap<String, (Option<PathBuf>, std::time::Instant)>>> = OnceLock::new();
+    if session.is_empty() || !session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let found = FOUND.get_or_init(Default::default);
+    if let Some((p, at)) = found.lock().unwrap().get(session) {
+        match p {
+            Some(p) if p.is_file() => return Some(p.clone()),
+            None if at.elapsed() < std::time::Duration::from_secs(5) => return None,
+            _ => {}
+        }
+    }
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"));
+    let newest_first = |dir: &Path| {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        v.sort_by(|a, b| b.cmp(a));
+        v
+    };
+    let suffix = format!("-{session}.jsonl");
+    let hit = newest_first(&home.join("sessions")).iter().find_map(|year| {
+        newest_first(year).iter().find_map(|month| {
+            newest_first(month).iter().find_map(|day| {
+                newest_first(day).into_iter().find(|f| {
+                    f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && n.ends_with(&suffix))
+                })
+            })
+        })
+    });
+    found.lock().unwrap().insert(session.to_string(), (hit.clone(), std::time::Instant::now()));
+    hit
 }
 
 fn read_path(path: &Path, cwd: &str, have: usize, epoch: u64) -> Chat {
@@ -382,6 +637,14 @@ fn window(f: &mut File, from: u64, to: u64, cwd: &str) -> Option<(Feed, u64, u64
 /// 「앞 대화 더 보기」: 기록의 `before` 바이트(줄 처음) 앞 2MB를 따로 읽는다. 그 뒤에 대화가 이어졌으니 도구는 다 끝난 것으로 둔다
 pub fn older(session: &str, cwd: &str, before: u64) -> Older {
     match activity::transcript(session) {
+        Some(path) => older_path(&path, cwd, before),
+        None => Older::default(),
+    }
+}
+
+/// Codex의 「앞 대화 더 보기」
+pub fn older_codex(session: &str, cwd: &str, before: u64) -> Older {
+    match codex_rollout(session) {
         Some(path) => older_path(&path, cwd, before),
         None => Older::default(),
     }
@@ -500,16 +763,75 @@ mod tests {
         assert!(matches!(&f.items[0], Item::Me { text, .. } if text == "그것도 고쳐줘"));
     }
 
-    /// 진짜 대화 기록을 읽는 시간: `GGL_SESSION=<세션> cargo test --release chat_measure -- --ignored --nocapture`
+    #[test]
+    fn reads_codex_rollouts() {
+        // 2026-12-17 이 맥의 Codex 기록(0.147~0.165)에서 본 줄 모양
+        let ts = "2026-12-17T06:51:23.249Z";
+        let lines = [
+            serde_json::json!({"timestamp":ts,"type":"session_meta","payload":{"id":"s1","cwd":"/r","cli_version":"0.165.0"}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<permissions instructions>"}]}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions"}]}}),
+            serde_json::json!({"timestamp":ts,"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"테스트 고쳐줘","text_elements":[]}]}}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"message","role":"assistant","id":"m1","phase":"commentary","content":[{"type":"output_text","text":"볼게요."}]}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":"c1",
+                "input":"const r = await tools.exec_command({\"cmd\":\"cargo test\",\"workdir\":\"/r\"}); text(r.output)"}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c1",
+                "output":[{"type":"input_text","text":"Script completed\nOutput:\n {\"chunk_id\":\"1\",\"exit_code\":101}"}]}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":"c2",
+                "input":"const patch = \"*** Begin Patch\\n*** Update File: /r/src/a.rs\\n@@\\n-old\\n+new\\n+more\\n*** End Patch\";\ntext(await tools.apply_patch(patch));"}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c2","output":"Script completed"}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"function_call","name":"wait_agent","call_id":"c3","arguments":"{}"}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"web_search_call","status":"completed","action":{"type":"search","query":"vt100 crate"}}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"function_call","name":"shell","call_id":"c4",
+                "arguments":"{\"command\":[\"bash\",\"-lc\",\"ls src\"]}"}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"function_call_output","call_id":"c4","output":"Exit code: 0\nOutput:\na.rs"}}),
+            serde_json::json!({"timestamp":ts,"type":"response_item","payload":{"type":"message","role":"assistant","id":"m2","phase":"final_answer","content":[{"type":"output_text","text":"고쳤어요."}]}}),
+            serde_json::json!({"timestamp":ts,"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"고쳤어요."}}),
+            serde_json::json!({"timestamp":ts,"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}),
+        ];
+        let mut f = Feed::default();
+        for l in lines {
+            f.line(&l.to_string(), "/r");
+        }
+        // 시킨 일 · 중간 말 · 도구 넷(명령 실패 · 패치 +2 −1 · 웹 · 예전 shell) · 답 · 멈춤. AGENTS.md · 개발자 글 · 기다리기는 빠진다
+        assert_eq!(f.items.len(), 5, "{:?}", f.items);
+        assert!(matches!(&f.items[0], Item::Me { text, .. } if text == "테스트 고쳐줘"));
+        assert!(matches!(&f.items[1], Item::Ai { text, .. } if text == "볼게요."));
+        let Item::Tools { tools, .. } = &f.items[2] else { panic!() };
+        let seen: Vec<_> = tools.iter().map(|t| (t.group.as_str(), t.target.as_str(), t.add, t.del, t.done, t.failed)).collect();
+        assert_eq!(
+            seen,
+            [
+                ("shell", "cargo test", 0, 0, true, true),
+                ("write", "src/a.rs", 2, 1, true, false),
+                ("web", "vt100 crate", 0, 0, true, false),
+                ("shell", "ls src", 0, 0, true, false),
+            ]
+        );
+        assert!(matches!(&f.items[3], Item::Ai { text, .. } if text == "고쳤어요."));
+        assert!(matches!(&f.items[4], Item::Note { text, .. } if text == "멈췄어요"));
+
+        // 끝 모양 · 낱말 가운데의 키 (seq의 q)는 인자로 안 본다
+        assert!(codex_failed("aborted by user after 2.6s"));
+        assert!(codex_failed("Chunk ID: 1\nWall time: 0.0 seconds\nProcess exited with code 127\nOutput:"));
+        assert!(!codex_failed("Chunk ID: 1\nProcess exited with code 0\nOutput:\nError: 이건 출력"));
+        assert_eq!(js_string_after("f({seq:\"x\", q:\"y\"})", "q").as_deref(), Some("y"));
+        assert_eq!(js_tool("const r = await tools.view_image({ path: \"/a.png\" })"), Some("view_image"));
+    }
+
+    /// 진짜 대화 기록을 읽는 시간: `GGL_SESSION=<세션> [GGL_KIND=codex] cargo test --release chat_measure -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn chat_measure() {
         let session = std::env::var("GGL_SESSION").expect("GGL_SESSION");
+        // Codex 기록이면 GGL_KIND=codex
+        let codex = std::env::var("GGL_KIND").is_ok_and(|k| k == "codex");
+        let read = |have, epoch| if codex { read_codex(&session, "", have, epoch) } else { read(&session, "", have, epoch) };
         let t = std::time::Instant::now();
-        let c = read(&session, "", 0, 0);
+        let c = read(0, 0);
         let first = t.elapsed();
         let t = std::time::Instant::now();
-        let again = read(&session, "", c.items.len(), c.epoch);
+        let again = read(c.items.len(), c.epoch);
         let json = serde_json::to_string(&c).unwrap().len();
         println!("처음 {first:?} · 줄 {} · JSON {json}B / 다음 {:?} · 다시 보낸 줄 {}", c.items.len(), t.elapsed(), again.items.len());
         // 내가 시킨 말(me)이 몇 개 · 마지막 것

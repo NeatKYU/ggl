@@ -111,7 +111,10 @@ fn rows_of(formatted: &str) -> Vec<Row> {
 
 /// 화면(글자 모양 코드가 남은 것)에서 입력칸을 찾는다. 없으면 (허락 · 고르기 창, Claude가 아님) None
 pub fn read(formatted: &str) -> Option<Input> {
-    let rows = rows_of(formatted);
+    input_in(&rows_of(formatted))
+}
+
+fn input_in(rows: &[Row]) -> Option<Input> {
     let start = (1..rows.len()).rev().find(|&r| rows[r].all(0).starts_with('❯') && rows[r - 1].is_rule())?;
     let end = (start + 1..rows.len().min(start + 1 + MAX_ROWS)).find(|&r| rows[r].is_rule())?;
     // 글이 쓸 수 있는 칸: 앞 두 칸(`❯ `, 들여쓰기)과 오른쪽 끝 한 칸(커서 자리)을 뺀다 (폭 100에서 89칸 + 낱말 8칸을 다음 줄로 넘겼다)
@@ -146,6 +149,154 @@ pub fn input_of(pane: &str) -> Result<Option<Input>, String> {
     Ok(read(&keep::screen(pane, true)?))
 }
 
+// ── 허락 · 고르기 창 (2026-12-17 화면 점검 P1 「채팅에서 바로 허락 · 거절」) ──
+// Claude는 허락 창을 띄우면 입력칸을 감추고 화면 아래에 번호 보기를 늘어놓는다 (` ❯ 1. Yes` / `   2. Yes, and don't ask again …` /
+// `   3. No, and tell Claude what to do differently (esc)`). 보기는 허락 종류마다 둘이기도 셋이기도 해서 「↓ 한 번 + Enter」처럼
+// 눈감고 누르지 않는다: 화면에서 보기와 커서(❯, Codex는 ›)를 읽고, 고른 보기가 같은 글인지 본 뒤 ↑↓로 옮기고, 옮겨진 것을
+// 다시 읽어 확인하고 Enter. 숫자 키는 쓰지 않는다 (창마다 받는지 확인하지 못했다).
+
+/// 허락 · 고르기 창의 보기 하나
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Choice {
+    /// 보기 번호 (1부터)
+    pub n: usize,
+    /// 보기 글 (접힌 줄 · 아래 설명 줄은 빈칸 하나로 이어 붙인다)
+    pub text: String,
+    /// 커서가 이 보기에 있다
+    pub on: bool,
+}
+
+/// 보기 줄이면 (번호가 시작하는 칸, 커서인지, 번호, 글)
+fn choice_line(line: &str) -> Option<(usize, bool, usize, String)> {
+    let indent = line.chars().take_while(|c| *c == ' ').count();
+    let rest: String = line.chars().skip(indent).collect();
+    let (on, col, rest) = match rest.strip_prefix(['❯', '›']) {
+        Some(r) => {
+            let r2 = r.trim_start_matches(' ');
+            (true, indent + 1 + (r.chars().count() - r2.chars().count()), r2.to_string())
+        }
+        None => (false, indent, rest),
+    };
+    let dot = rest.find(". ")?;
+    let n: usize = rest[..dot].parse().ok()?;
+    let text = rest[dot + 2..].trim().to_string();
+    ((1..=9).contains(&n) && !text.is_empty()).then_some((col, on, n, text))
+}
+
+/// 화면 아래쪽의 번호 보기들. 입력칸이 보이거나(허락 창이 아니다) 보기 모양이 아니면 빈 목록
+pub fn choices(formatted: &str) -> Vec<Choice> {
+    choices_in(&rows_of(formatted))
+}
+
+/// 줄마다 보이는 글 (NBSP는 빈칸으로, 끝 빈칸은 뗀다)
+fn plain_lines(rows: &[Row]) -> Vec<String> {
+    rows.iter().map(|r| r.all(0).replace('\u{a0}', " ").trim_end().to_string()).collect()
+}
+
+fn choices_in(rows: &[Row]) -> Vec<Choice> {
+    if input_in(rows).is_some() {
+        return vec![];
+    }
+    let lines = plain_lines(rows);
+    let Some(last) = lines.iter().rposition(|l| !l.trim().is_empty()) else { return vec![] };
+    // 맨 아래 글 줄에서 12줄 안의 마지막 보기 줄, 거기서 위로 1번 보기
+    let Some(bottom) = (last.saturating_sub(12)..=last).rev().find(|&r| choice_line(&lines[r]).is_some()) else { return vec![] };
+    let Some(top) = (bottom.saturating_sub(40)..=bottom).rev().find(|&r| matches!(choice_line(&lines[r]), Some((_, _, 1, _))))
+    else {
+        return vec![];
+    };
+    let mut out: Vec<Choice> = Vec::new();
+    let mut col = 0;
+    for (r, line) in lines.iter().enumerate().take(last + 1).skip(top) {
+        if let Some((c, on, n, text)) = choice_line(line) {
+            if n != out.len() + 1 {
+                return vec![];
+            }
+            col = c;
+            out.push(Choice { n, text, on });
+        } else if line.trim().is_empty() {
+            if r > bottom {
+                break;
+            }
+        } else if line.chars().take_while(|c| *c == ' ').count() > col {
+            // 접힌 줄 · 보기 아래의 설명 줄
+            let c = out.last_mut().expect("1번 보기부터 시작한다");
+            c.text.push(' ');
+            c.text.push_str(line.trim());
+        } else if r > bottom {
+            break;
+        } else {
+            return vec![];
+        }
+    }
+    if out.len() < 2 || out.iter().filter(|c| c.on).count() != 1 {
+        return vec![];
+    }
+    out
+}
+
+/// Codex 입력칸(`›`)의 글. 보낼 수 있을 때만 Some (빈 입력칸이면 빈 글: 흐린 보기 글 「Ask Codex to do anything」은 뺀다).
+/// 보낼 수 있다 = 화면 아래쪽에 `›`로 시작하는 줄(번호 보기가 아닌)이 있고, 고르는 창이 없고, 그 아래가 다른 모드의 안내가 아닐 때.
+/// 2026-12-17 Codex 0.165.0 (tmux): 쉬는 Codex에서 Esc를 한 번 누르면 「esc again to edit previous message」, 두 번이면
+/// 「Browsing transcript · ↑↓/jk scroll · ←→/hl prompts · ⌃t details · ↵ rewind · esc back」(대화 훑기)라
+/// 거기에 글 + Enter를 보내면 글자는 단축키가 되고 Enter는 되감기다. 일하는 동안에도 입력칸은 보인다 (보내면 Codex가 줄 세운다)
+pub fn codex_input(formatted: &str) -> Option<String> {
+    let rows = rows_of(formatted);
+    if !choices_in(&rows).is_empty() {
+        return None;
+    }
+    let lines = plain_lines(&rows);
+    let last = lines.iter().rposition(|l| !l.trim().is_empty())?;
+    let at = (last.saturating_sub(12)..=last).rev().find(|&r| lines[r].starts_with('›') && choice_line(&lines[r]).is_none())?;
+    let below = lines[at + 1..=last].join("\n");
+    if ["Browsing transcript", "esc again", "rewind", "esc back"].iter().any(|w| below.contains(w)) {
+        return None;
+    }
+    Some(rows[at].plain(1).trim().to_string())
+}
+
+/// 지금 자리의 허락 · 고르기 창 보기들
+pub fn choices_of(pane: &str) -> Result<Vec<Choice>, String> {
+    Ok(choices(&keep::screen(pane, true)?))
+}
+
+/// 보기 n을 고른다 (채팅 보기의 허락 단추). 화면에서 같은 보기(번호 · 글)인지 보고, 커서를 ↑↓로 옮긴 뒤 옮겨진 것을 확인하고 Enter
+pub fn pick(pane: &str, n: usize, text: &str) -> Result<(), String> {
+    let changed = || "허락 창이 바뀌었어요. 다시 확인해 주세요".to_string();
+    let list = choices_of(pane)?;
+    if !list.iter().any(|c| c.n == n && c.text == text) {
+        return Err(changed());
+    }
+    let now = list.iter().find(|c| c.on).map(|c| c.n).ok_or_else(changed)?;
+    let key = if n > now { "\x1b[B" } else { "\x1b[A" };
+    for _ in 0..n.abs_diff(now) {
+        keep::write(pane, key)?;
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    if n != now {
+        let until = std::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            std::thread::sleep(Duration::from_millis(40));
+            if choices_of(pane)?.iter().any(|c| c.on && c.n == n && c.text == text) {
+                break;
+            }
+            if std::time::Instant::now() > until {
+                return Err("보기를 옮기지 못했어요. 터미널에서 답해 주세요".into());
+            }
+        }
+    }
+    keep::write(pane, "\r")
+}
+
+/// 허락 창에서 거절 (Esc = 「No, and tell Claude what to do differently」). 창이 이미 닫혔으면 보내지 않는다:
+/// 일하는 중에 Esc가 가면 하던 일을 멈춘다
+pub fn refuse(pane: &str) -> Result<(), String> {
+    if choices_of(pane)?.is_empty() {
+        return Err("허락 창이 이미 닫혔어요".into());
+    }
+    keep::write(pane, "\x1b")
+}
+
 /// 입력칸을 비운다 (맨 아래 줄 끝으로 가서 Ctrl+U). 키를 하나씩 조금 쉬며 넣는다: 한꺼번에 넣으면 키 하나로 읽을 수 있다
 pub fn clear(pane: &str, rows: usize) -> Result<(), String> {
     for _ in 0..rows {
@@ -169,6 +320,55 @@ pub fn body(text: &str) -> String {
     } else {
         format!("\x1b[200~{text}\x1b[201~")
     }
+}
+
+/// 보내기 (채팅 보기의 `agent_send`, 폰의 `say`): 글을 괄호 붙여넣기로 넣고 조금 뒤 Enter.
+/// Codex는 입력칸(›)이 보이고 비어 있을 때만 보낸다 (`codex_input`: Esc 두 번 뒤의 대화 훑기에서는 Enter가 되감기다.
+/// 쓰던 글은 Claude처럼 비우지 않는다: Codex 입력칸 지우기 키는 아직 시험하지 않았다).
+/// Claude는 터미널 입력칸에 남은 글(채팅 입력칸으로 옮겨 왔던 것)을 비우고 보낸다 (같이 붙어 두 번 가지 않게).
+/// `files`(폰이 보낸 사진, 2026-12-17 폰 점검 MP3)는 글보다 먼저 경로 하나씩 따로 붙여 넣는다: 맥 대화창에 그림을 끌어 놓을 때처럼
+/// 그림 경로 하나만 붙여 넣으면 Claude · Codex가 그림으로 붙인다 (`[Image #N]`)
+pub fn send(pane: &str, codex: bool, text: &str, files: &[String]) -> Result<(), String> {
+    let text = text.replace("\r\n", "\n");
+    if codex {
+        match codex_input(&keep::screen(pane, true)?) {
+            None => return Err("Codex 입력칸이 안 보여요 (대화 훑기 · 고르는 창). 터미널에서 확인해 주세요".into()),
+            Some(t) if !t.is_empty() => {
+                return Err("Codex 입력칸에 쓰던 글이 있어요. 터미널에서 보내거나 지운 뒤에 보내 주세요".into())
+            }
+            Some(_) => {}
+        }
+    } else if let Some(now) = input_of(pane)? {
+        if now.pasted {
+            return Err("터미널 입력칸에 붙여 넣은 글 · 그림이 있어요. 터미널에서 보내거나 지운 뒤에 보내 주세요".into());
+        }
+        if !now.text.is_empty() {
+            clear(pane, now.rows)?;
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+    for f in files {
+        keep::write(pane, &format!("\x1b[200~{}\x1b[201~", shell_quote(f)))?;
+        // 그림을 읽어 붙이는 동안 기다린다 (다음 붙여넣기가 그 앞에 끼지 않게)
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    if !text.is_empty() {
+        keep::write(pane, &body(&if files.is_empty() { text } else { format!(" {text}") }))?;
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    keep::write(pane, "\r")
+}
+
+/// 셸이 한 낱말로 읽게 (맥 대화창에 끌어 놓을 때의 `shellQuote`와 같다)
+fn shell_quote(path: &str) -> String {
+    let mut out = String::with_capacity(path.len() + 8);
+    for c in path.chars() {
+        if c.is_whitespace() || "\\'\"()&;|<>$`!*?[]{}#~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// 입력칸을 이 글로 바꾼다 (채팅에서 쓰던 글을 터미널로). 붙여 넣은 글 · 그림이 접혀 있으면 지우지 않는다
@@ -261,6 +461,64 @@ mod tests {
     }
 
     #[test]
+    fn reads_permission_choices() {
+        let s = screen(
+            60,
+            &format!(
+                "{}\r\n Bash command\r\n\r\n   touch a.txt\r\n\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don't ask again for touch commands in\r\n      /tmp/x\r\n   3. No, and tell Claude what to do differently (esc)\r\n\r\n Esc to cancel · Tab to amend\r\n",
+                rule(60)
+            ),
+        );
+        let c = choices(&s);
+        assert_eq!(c.len(), 3);
+        assert_eq!(c[0], Choice { n: 1, text: "Yes".into(), on: true });
+        assert_eq!(c[1].text, "Yes, and don't ask again for touch commands in /tmp/x");
+        assert_eq!(c[2], Choice { n: 3, text: "No, and tell Claude what to do differently (esc)".into(), on: false });
+        // 2026-12-17 Claude Code 2.1.351 (tmux 폭 110)에서 찍은 모양: 커서 뒤가 NBSP, 긴 보기는 접혀 있다
+        let s = screen(
+            80,
+            " Do you want to proceed?\r\n ❯\u{a0}1. Yes\r\n   2. Yes, and always allow access to /private/tmp/p1test from this\r\n      project\r\n   3. Yes, and switch to auto mode · auto mode handles these prompts for you\r\n   4. No\r\n\r\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\r\n",
+        );
+        let c = choices(&s);
+        assert_eq!(c.iter().map(|c| c.n).collect::<Vec<_>>(), [1, 2, 3, 4]);
+        assert_eq!(c[1].text, "Yes, and always allow access to /private/tmp/p1test from this project");
+        assert_eq!(c[3], Choice { n: 4, text: "No".into(), on: false });
+        // 커서를 옮긴 뒤 · 보기가 둘인 창 · Codex(›)
+        let s = screen(50, " Do you want to proceed?\r\n   1. Yes\r\n ❯ 2. No\r\n");
+        assert_eq!(choices(&s).iter().find(|c| c.on).map(|c| c.n), Some(2));
+        let s = screen(60, "  Allow command?\r\n› 1. Yes, proceed (y)\r\n  2. No, and tell Codex what to do differently (esc)\r\n");
+        assert_eq!(choices(&s)[0], Choice { n: 1, text: "Yes, proceed (y)".into(), on: true });
+    }
+
+    #[test]
+    fn reads_the_codex_composer() {
+        // 2026-12-17 Codex 0.165.0 (tmux)에서 본 모양: 쉼 · 글을 친 채 · 일하는 중 · Esc 한 번 · 두 번 · 허락 창
+        let idle = screen(90, "  >_ OpenAI Codex (v0.165.0)\r\n\r\n› \x1b[2mAsk Codex to do anything\x1b[0m\r\n\r\n  GPT-5.6-Luna medium · ~\r\n  ? for shortcuts");
+        assert_eq!(codex_input(&idle).as_deref(), Some(""));
+        let typed = screen(90, "› hello there\r\n\r\n  GPT-5.6-Luna medium · ~");
+        assert_eq!(codex_input(&typed).as_deref(), Some("hello there"));
+        let working = screen(90, "› 1+1?\r\n\r\n• Working (4s • esc to interrupt)\r\n\r\n› \r\n  ? for shortcuts");
+        assert_eq!(codex_input(&working).as_deref(), Some(""));
+        let esc = screen(90, "› \x1b[2mAsk Codex to do anything\x1b[0m\r\n  GPT-5.6-Luna medium · ~ · Calculate 1+1\r\n  esc again to edit previous message");
+        assert_eq!(codex_input(&esc), None);
+        let browse = screen(90, "› \x1b[2mAsk Codex to do anything\x1b[0m\r\n  Browsing transcript · ↑↓/jk scroll · ←→/hl prompts · ⌃t details · ↵ rewind · esc back");
+        assert_eq!(codex_input(&browse), None);
+        let allow = screen(90, "  Allow command?\r\n  $ date\r\n› 1. Yes\r\n  2. No");
+        assert_eq!(codex_input(&allow), None);
+    }
+
+    #[test]
+    fn numbered_text_is_not_a_menu() {
+        // 입력칸이 보이면 허락 창이 아니다 (입력칸에 번호 목록을 쓰는 중)
+        let s = screen(40, &format!("{}\r\n❯\u{a0}1. 이렇게 쓴 글\r\n  2. 둘째\r\n{}\r\n", rule(40), rule(40)));
+        assert!(choices(&s).is_empty());
+        // 답에 든 번호 목록 (커서가 없다)
+        assert!(choices(&screen(40, "고칠 곳:\r\n1. 하나\r\n2. 둘\r\n")).is_empty());
+        // 1번이 없다
+        assert!(choices(&screen(40, " ❯ 2. 둘\r\n   3. 셋\r\n")).is_empty());
+    }
+
+    #[test]
     fn marks_folded_paste() {
         let s = screen(50, &format!("{}\r\n❯\u{a0}이거 봐줘 [Pasted text #1 +40 lines]\r\n{}\r\n", rule(50), rule(50)));
         assert!(read(&s).unwrap().pasted);
@@ -277,12 +535,14 @@ mod tests {
 
 #[cfg(test)]
 mod real {
-    /// tmux로 찍은 진짜 Claude 화면 (`tmux capture-pane -p -e`, 줄 끝에 \r을 붙여서): GGL_PROMPT_SCREEN=<파일>
+    /// tmux로 찍은 진짜 Claude · Codex 화면 (`tmux capture-pane -p -e`, 줄 끝에 \r을 붙여서): GGL_PROMPT_SCREEN=<파일>
     #[test]
     #[ignore]
     fn reads_a_captured_screen() {
         let path = std::env::var("GGL_PROMPT_SCREEN").expect("GGL_PROMPT_SCREEN");
         let text = std::fs::read_to_string(path).unwrap();
         println!("{:?}", super::read(&text));
+        println!("{:#?}", super::choices(&text));
+        println!("Codex 입력칸 {:?}", super::codex_input(&text));
     }
 }

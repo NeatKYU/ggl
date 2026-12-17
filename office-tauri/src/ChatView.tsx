@@ -1,16 +1,18 @@
 // 채팅 보기 (설정 › 실험실, 2026-12-16 「말풍선이 제일 나아 그걸로 작업해줘」, 캔버스 「Skein 시안 모음」 › 채팅 보기 (실험) › 시안 1):
-// Claude 에이전트 탭을 터미널 대신 말풍선으로 읽는다. 키퍼 · 홀더는 그대로이고, 글은 Claude 대화 기록에서 읽는다 (`chat.rs`).
+// Claude · Codex 에이전트 탭을 터미널 대신 말풍선으로 읽는다. 키퍼 · 홀더는 그대로이고, 글은 대화 기록에서 읽는다 (`chat.rs`,
+// Codex는 `~/.codex/sessions`의 rollout 기록, 2026-12-17 화면 점검 P4. Codex 입력칸 글은 채팅과 맞추지 않는다: `chatDraft.ts`는 Claude만).
 // 내가 시킨 일은 오른쪽 말풍선, Claude의 답은 왼쪽 말풍선(마크다운 그대로), 답 사이의 도구 사용은 가운데 한 줄 + 고친 파일 칩,
 // 시킨 일 하나에 답 하나만 (2026-12-16 「주저리 주저리 여러 개의 말풍선 … 중간 출력값은 필요없음, 챗지피티처럼 작업 중 + 대략 어떤 일,
 // 마지막에 한 내용만」): 일하는 동안은 「작업 중 · 지금 하는 일」 말풍선 하나, 끝나면 마지막 도구 뒤의 답만. 그 사이의 말 · 도구는
-// 「작업 과정 · 도구 N번」 한 줄로 접고 누르면 편다. 허락 · 고르는 창은 아직 터미널에서 답한다.
+// 「작업 과정 · 도구 N번」 한 줄로 접고 누르면 편다. 허락 · 고르는 창은 카드의 단추로 답한다 (2026-12-17 화면 점검 P1: 화면에서 보기를 읽어
+// 그 보기를 고른다 `prompt.rs`의 `choices` · `pick`, 보기를 못 읽으면 터미널에서).
 // 보내기는 키퍼의 `write`로 (`agent_send`, 붙지 않고), 이 탭을 보는 동안 대화창(xterm)은 내려서 그림판을 놓는다 (`AgentTab.tsx`).
 // 처음 열 때만 불러온다 (marked · DOMPurify는 편집기 미리보기와 같은 꾸러미).
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Marked, Renderer, type Tokens } from "marked";
 import DOMPurify from "dompurify";
 import { call } from "./bridge";
-import { ClaudeMark } from "./brandIcons";
+import { ClaudeMark, CodexMark } from "./brandIcons";
 import { drafts, pullDraft, sentDraft } from "./chatDraft";
 import { onDrop } from "./drops";
 import { ArrowUp, ChevronDown, ChevronRight, StopSquare } from "./icons";
@@ -23,6 +25,8 @@ type Item =
   | { kind: "tools"; tools: Tool[]; time: number }
   | { kind: "note"; text: string; time: number };
 type Chat = { found: boolean; epoch: number; from: number; items: Item[]; start: number };
+/** 허락 · 고르기 창의 보기 하나 (`prompt::Choice`) */
+type Choice = { n: number; text: string; on: boolean };
 type Older = { items: Item[]; start: number };
 
 type Props = {
@@ -43,6 +47,23 @@ const WORD: Record<string, string> = { read: "읽음", write: "고침", shell: "
 const FILE_TOOLS = new Set(["Read", "Edit", "MultiEdit", "Write", "NotebookEdit", "NotebookRead"]);
 /** 일하는 동안 대화 기록을 다시 읽는 간격 (새 줄만 읽어 0.2ms쯤) */
 const POLL_MS = 1000;
+
+/**
+ * 허락 창 보기의 이름: Claude · Codex의 영어 보기를 짧은 우리말로, 모르는 보기는 그 글 그대로 (원래 글은 말풍선에).
+ * 2026-12-17 Claude Code 2.1.351의 Bash 허락 창: 「Yes」 · 「Yes, and always allow access to <폴더> from this project」 ·
+ * 「Yes, and switch to auto mode · …」 · 「No」. 「No」는 고르지 않고 Esc를 보낸다 (둘 다 「Interrupted · What should Claude do instead?」로
+ * 멈추고 입력칸이 돌아오는 것을 확인했다)
+ */
+function choiceLabel(c: Choice): { label: string; kind: "yes" | "always" | "no" | "other" } {
+  const t = c.text;
+  if (/^yes(, proceed)?( \(y\))?$/i.test(t)) return { label: "허락", kind: "yes" };
+  if (/^no( \(esc\))?$|^no, and tell (claude|codex)/i.test(t)) return { label: "거절하고 말하기", kind: "no" };
+  if (/^yes, allow all edits/i.test(t)) return { label: "이번 대화에서 고치기 모두 허락", kind: "always" };
+  if (/^yes, and always allow access to/i.test(t)) return { label: "이 폴더는 늘 허락", kind: "always" };
+  if (/^yes, and don'?t ask again/i.test(t)) return { label: /command/i.test(t) ? "이 명령은 다시 묻지 않기" : "다시 묻지 않기", kind: "always" };
+  if (/^yes, and switch to auto mode/i.test(t)) return { label: "허락하고 자동 모드로", kind: "always" };
+  return { label: t, kind: "other" };
+}
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -75,10 +96,10 @@ const Md = memo(function Md({ text }: { text: string }) {
   return <div className="cv-md" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
-function Avatar() {
+function Avatar({ kind }: { kind: string }) {
   return (
     <span className="cv-av" aria-hidden="true">
-      <ClaudeMark size={15} />
+      {kind === "codex" ? <CodexMark size={15} /> : <ClaudeMark size={15} />}
     </span>
   );
 }
@@ -220,6 +241,8 @@ function Elapsed({ since }: { since: number }) {
 }
 
 export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile, roots, paste }: Props) {
+  // 말풍선 · 입력칸에 쓰는 이름
+  const who = lead.kind === "codex" ? "Codex" : "Claude";
   const working = lead.status === "working";
   const blocked = lead.status === "blocked";
   /** 화면이 가진 줄: `items[0]`의 번호(`base`)와 받은 따라 읽기(`epoch`). 「앞 대화」(`older`)는 따로 */
@@ -303,6 +326,47 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
     const t = window.setInterval(() => document.hidden || void load(), POLL_MS);
     return () => window.clearInterval(t);
   }, [load, lead.status, lead.session, working, blocked]);
+
+  // 허락 창의 보기 (P1): 허락을 기다리는 동안 화면에서 읽는다 (창이 그려지기 전이면 빈 목록이라 1.5초마다 다시, 창이 가려지면 건너뛴다)
+  const [choices, setChoices] = useState<Choice[]>([]);
+  const [answering, setAnswering] = useState(false);
+  const lookChoices = useCallback(
+    () =>
+      void call<Choice[]>("agent_choices", { pane })
+        .then((c) => alive.current && setChoices((old) => (JSON.stringify(old) === JSON.stringify(c) ? old : c)))
+        .catch(() => {}),
+    [pane],
+  );
+  useEffect(() => {
+    setChoices([]);
+    if (!blocked) return;
+    lookChoices();
+    const t = window.setInterval(() => document.hidden || lookChoices(), 1500);
+    return () => window.clearInterval(t);
+  }, [blocked, lookChoices]);
+  /** 「거절하고 말하기」 뒤: 허락 기다림이 풀리면 입력칸으로 */
+  const talkNext = useRef(false);
+  useEffect(() => {
+    if (blocked || !talkNext.current) return;
+    talkNext.current = false;
+    input.current?.focus();
+  }, [blocked]);
+  const answer = async (c: Choice | null) => {
+    if (answering) return;
+    setAnswering(true);
+    setError("");
+    try {
+      await call("agent_answer", c ? { pane, n: c.n, text: c.text } : { pane, n: null, text: null });
+      if (!c) talkNext.current = true;
+      setChoices([]);
+      window.setTimeout(() => void load(), 400);
+    } catch (e) {
+      setError(String(e));
+      lookChoices();
+    } finally {
+      setAnswering(false);
+    }
+  };
 
   const more = async () => {
     let before = start;
@@ -507,11 +571,11 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
     const first = prevKind !== "ai";
     return (
       <div className="cv-row" key={k}>
-        {first ? <Avatar /> : <span className="cv-gap" />}
+        {first ? <Avatar kind={lead.kind} /> : <span className="cv-gap" />}
         <div className="cv-ai-col">
           {first && (
             <div className="cv-who">
-              <b>Claude</b>
+              <b>{who}</b>
               {it.time > 0 && <span>{hhmm(it.time)}</span>}
             </div>
           )}
@@ -592,7 +656,7 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
           )}
           {(working || sent) && (
             <div className="cv-row">
-              <Avatar />
+              <Avatar kind={lead.kind} />
               <button
                 type="button"
                 className={`cv-typing cv-live${liveOpen ? " on" : ""}`}
@@ -627,10 +691,25 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
             </div>
           )}
           <div className="cv-ask-foot">
-            <span>고르는 창은 아직 터미널에서 답해요</span>
+            {choices.length === 0 && <span>터미널에서 답해요</span>}
+            {choices.map((c) => {
+              const { label, kind } = choiceLabel(c);
+              return (
+                <button
+                  key={c.n}
+                  type="button"
+                  className={`pill${kind === "yes" ? " cv-yes" : ""}`}
+                  disabled={answering}
+                  title={c.text}
+                  onClick={() => void answer(kind === "no" ? null : c)}
+                >
+                  <span className="cv-choice">{label}</span>
+                </button>
+              );
+            })}
             <span className="grow" />
-            <button type="button" className="pill dark" onClick={onTerminal}>
-              터미널에서 답하기
+            <button type="button" className={choices.length ? "pill ghost" : "pill dark"} onClick={onTerminal}>
+              {choices.length ? "터미널에서 보기" : "터미널에서 답하기"}
             </button>
           </div>
         </div>
@@ -648,8 +727,8 @@ export default function ChatView({ pane, lead, onTerminal, focusKey, onOpenFile,
           value={draft}
           disabled={blocked}
           spellCheck={false}
-          aria-label="Claude에게 보내기"
-          placeholder={blocked ? "허락에 답하면 다시 보낼 수 있어요" : "Claude에게 보내기 (⇧Enter 줄바꿈)"}
+          aria-label={`${who}에게 보내기`}
+          placeholder={blocked ? "허락하거나 거절하면 이어서 보낼 수 있어요" : `${who}에게 보내기 (⇧Enter 줄바꿈)`}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;

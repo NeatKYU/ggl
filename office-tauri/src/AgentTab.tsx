@@ -11,7 +11,7 @@ import { setSettings, useSettings } from "./settings";
 import type { Agent, FileRef } from "./types";
 
 const AgentTerminal = lazy(() => import("./AgentTerminal"));
-// 채팅 보기 (설정 › 실험실, 2026-12-16): 켜 두면 Claude 탭이 채팅. 처음 열 때만 불러온다.
+// 채팅 보기 (설정 › 실험실, 2026-12-16): 켜 두면 Claude · Codex 탭이 채팅 (Codex는 2026-12-17 화면 점검 P4). 처음 열 때만 불러온다.
 // 채팅 | 터미널은 에이전트마다가 아니라 앱 전체에 하나 = 설정 › 실험실 › 채팅 보기(`labChat`). 탭 머리 칸은 「전체적으로」로,
 // 그 뒤 잠깐 둔 아래 상태 줄 칸은 「그냥 아래쪽에 채팅 터미널은 없애줘」로 뺐다 (2026-12-16)
 const ChatView = lazy(() => import("./ChatView"));
@@ -39,7 +39,7 @@ export default function AgentTab(props: Props) {
   const lead = props.agent?.lead;
   const pane = lead?.pane ?? props.tabPane;
   const lab = useSettings().labChat;
-  const canChat = lab && !!pane && lead?.kind === "claude";
+  const canChat = lab && !!pane && (lead?.kind === "claude" || lead?.kind === "codex");
   const view = canChat ? "chat" : "term";
   // 터미널로 보면 채팅에서 쓰던 글을 Claude 입력칸에 넣는다 (2026-12-16 「입력한 내용이 같으면 좋겠어」, `chatDraft.ts`).
   // 허락 · 고르기 창이 떠 있으면 입력칸이 없어서 넣지 않는다

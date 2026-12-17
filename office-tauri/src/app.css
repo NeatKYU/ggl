@@ -1016,7 +1016,15 @@ details.md-callout > summary.md-callout-title { list-style-position: inside; }
   padding: 7px 10px; border-radius: 8px; background: var(--surface); font: 12.5px "SF Mono", ui-monospace, Menlo, monospace;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.cv-ask-foot { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12.5px; }
+.cv-ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-2); font-size: 12.5px; }
+/* 허락 창 보기 단추 (P1): 허락만 브랜드 색, 나머지는 보통 알약, 「터미널에서 보기」는 글자만. 모르는 보기는 그 글을 줄여서 */
+.cv-ask-foot .pill { max-width: 100%; height: 30px; }
+.pill.cv-yes { padding: 0 16px; background: var(--brand); border-color: var(--brand); color: #fff; }
+.pill.cv-yes:hover { background: var(--brand); filter: brightness(1.08); }
+.cv-ask-foot .pill:disabled { opacity: 0.55; cursor: default; }
+.pill.ghost { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; }
+.pill.ghost:hover { background: var(--hover); color: var(--text); }
+.cv-choice { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-error { margin: 0 12px; color: var(--danger); font-size: 12px; }
 .cv-comp { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
 .cv-input {
