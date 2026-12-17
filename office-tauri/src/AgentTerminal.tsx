@@ -14,6 +14,7 @@ import { getSettings, useSettings } from "./settings";
 import { onDrop } from "./drops";
 import { freeCanvases } from "./gpu";
 import { linkClicks, type ResolvePaths } from "./termLinks";
+import { textDelta } from "./textDelta";
 import type { FileRef } from "./types";
 
 /** termLinks가 받는 "열 곳" 가운데 Skein에서 열 파일 (뒤에 FileRef JSON) */
@@ -79,7 +80,7 @@ type Attach = { id: number; opened: boolean; stop?: () => void };
  * 이 WebKit에서 macOS 한글 입력기는 조합 이벤트를 쓰지 않고, 앞 글자를 바꿔 끼운다
  * (`insertText "ㅁ"` 다음 `insertReplacementText "뮤"`). xterm은 바꿔 끼우기를 버려서 모음과 받침이 사라졌다
  * (뮤 → ㅁ, 호 → ㅎ). 그래서 숨은 입력칸의 글이 바뀔 때마다 앞과 비교해서, 바뀐 글자 수만큼 지우개(DEL)를 보내고
- * 새 글을 보낸다. 에이전트 입력창에도 조합 중인 글자가 바로 보인다.
+ * 새 글을 보낸다 (`textDelta`: 바뀐 곳이 끝이 아니어도 그 부분만). 에이전트 입력창에도 조합 중인 글자가 바로 보인다.
  * Enter·지우개·화살표처럼 입력기를 거치지 않은 키는 xterm이 처리하고, 그때 입력칸을 비워서 다음 조합이 새로 시작되게 한다.
  */
 function handleTextInput(t: Terminal, send: (data: string) => void): () => void {
@@ -98,14 +99,12 @@ function handleTextInput(t: Terminal, send: (data: string) => void): () => void 
    * 방금 넣은 줄바꿈까지 지워 커서가 윗줄로 올라갔다.
    */
   let sinceBreak = 0;
+  // 바뀐 곳만 보낸다 (입력칸 커서가 끝이 아니어도: `textDelta`)
   const flush = () => {
     const now = ta.value;
-    let same = 0;
-    while (same < last.length && same < now.length && last[same] === now[same]) same++;
-    const removed = Math.min(last.length - same, sinceBreak);
-    const added = now.slice(same);
-    if (removed > 0 || added) send("\x7f".repeat(removed) + added);
-    sinceBreak = sinceBreak - removed + added.length;
+    const d = textDelta(last, now, sinceBreak);
+    if (d.data) send(d.data);
+    sinceBreak = sinceBreak - d.removed + d.added;
     last = now;
   };
   /**
