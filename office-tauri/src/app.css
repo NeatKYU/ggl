@@ -538,6 +538,9 @@ svg { flex: 0 0 auto; }
 .tab-x { display: grid; place-items: center; width: 22px; height: 22px; margin-left: 4px; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: 0.55; cursor: pointer; }
 .tab-x:hover { background: var(--tab-press); opacity: 1; }
 .tab-x.dirty { opacity: 1; }
+/* 고정한 탭 (탭 메뉴 「탭 고정」): × 자리에 압정, 누르면 고정을 푼다 */
+.tab-x.tab-pin { opacity: 0.7; }
+.tab-x.tab-pin:hover { opacity: 1; }
 .dirty-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
 
 .stage { position: relative; flex: 1; min-height: 0; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }

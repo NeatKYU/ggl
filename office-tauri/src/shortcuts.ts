@@ -14,6 +14,7 @@ export type ShortcutId =
   | "files"
   | "side"
   | "closeTab"
+  | "reopenTab"
   | "nextTab"
   | "prevTab"
   | "settings"
@@ -40,6 +41,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "files", title: "파일 목록", def: "Shift+Meta+KeyE", app: true },
   { id: "side", title: "옆 패널 접기 · 펴기", def: "Meta+KeyB", app: true },
   { id: "closeTab", title: "탭 닫기", def: "Meta+KeyW", app: true },
+  // 2026-12-17 탭 메뉴에 여러 탭 닫기를 넣은 뒤 「닫은 탭 다시 열기」: 실수로 「전부 닫기」를 눌러도 되돌린다
+  { id: "reopenTab", title: "닫은 탭 다시 열기", def: "Shift+Meta+KeyT", app: true },
   { id: "nextTab", title: "다음 탭", def: "Ctrl+Tab", app: true },
   { id: "prevTab", title: "이전 탭", def: "Ctrl+Shift+Tab", app: true },
   { id: "settings", title: "설정", def: "Meta+Comma", app: true },

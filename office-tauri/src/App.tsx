@@ -38,12 +38,16 @@ import {
   CloseLeft,
   CloseOthers,
   CloseRight,
+  Copy,
   Files,
   Gear,
   GitGraph as GitIcon,
   Ledger as LedgerIcon,
   PanelLeft,
+  Pin,
   Plus,
+  Power,
+  Reopen,
   Terminal,
   TextSearch,
   Leave,
@@ -215,6 +219,15 @@ export default function App() {
   const [addMenu, setAddMenu] = useState<DOMRect | null>(null);
   /** 탭 오른쪽 클릭 메뉴를 연 탭과 누른 자리 */
   const [tabMenu, setTabMenu] = useState<{ key: string; at: DOMRect } | null>(null);
+  /** 고정한 탭 (탭 메뉴 「탭 고정」, 2026-12-17): 탭 줄 맨 앞에 모이고 여러 탭 닫기(다른 · 왼쪽 · 오른쪽 · 전부)에서 빠진다.
+   *  닫기 · ⌘W로 하나씩은 닫힌다. 탭처럼 앱을 끄면 잊는다 */
+  const [pinned, setPinned] = useState<Set<string>>(() => new Set());
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+  /** 닫은 탭 (⇧⌘T · 탭 메뉴 「닫은 탭 다시 열기」, 새것이 끝, 20개까지): 그 탭, 있던 자리, 고정이었나, 파일이면 커서 줄 */
+  const closedTabs = useRef<{ tab: Tab; at: number; pinned: boolean; line?: number }[]>([]);
+  /** 닫기 직전에 읽어 둔 파일 탭의 커서 줄 (편집기가 탭을 지운 뒤에 `removeTab`이 불려서 미리 읽는다) */
+  const closingLine = useRef(new Map<string, number>());
   /** 프로젝트 추가 창 (아이콘 줄 + : 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
    * `then` = 더한 저장소를 열 곳 (파일 패널을 보고 있었으면 그 저장소로) */
   const [adding, setAdding] = useState<{ step: "choose" | "github"; then?: (r: string) => void; initial?: string } | null>(null);
@@ -387,9 +400,10 @@ export default function App() {
   const addTab = (tab: Tab) => {
     setTabs((ts) => {
       if (ts.some((t) => t.key === tab.key)) return ts;
-      // 지금 탭 바로 뒤에 연다
-      const at = ts.findIndex((t) => t.key === active);
-      return at < 0 ? [...ts, tab] : [...ts.slice(0, at + 1), tab, ...ts.slice(at + 1)];
+      // 지금 탭 바로 뒤에 연다 (지금 탭이 고정 탭이면 고정 탭들 뒤에)
+      const cur = ts.findIndex((t) => t.key === active);
+      const at = cur < 0 ? ts.length : Math.max(cur + 1, ts.filter((t) => pinnedRef.current.has(t.key)).length);
+      return [...ts.slice(0, at), tab, ...ts.slice(at)];
     });
     setActive(tab.key);
   };
@@ -471,10 +485,22 @@ export default function App() {
     if (root) openGit(root);
     else addProject(openGit);
   };
-  const removeTab = (key: string) => {
+  /** 탭을 뺀다. `remember`면 ⇧⌘T로 다시 열 수 있게 적어 둔다 (못 연 파일 · 종료한 에이전트처럼 다시 열 수 없는 것은 false) */
+  const removeTab = (key: string, remember = true) => {
     const ts = tabsRef.current;
     const i = ts.findIndex((t) => t.key === key);
     if (i < 0) return;
+    if (remember) {
+      const gone = { tab: ts[i], at: i, pinned: pinnedRef.current.has(key), line: closingLine.current.get(key) };
+      closedTabs.current = [...closedTabs.current.filter((c) => c.tab.key !== key), gone].slice(-20);
+    }
+    closingLine.current.delete(key);
+    if (pinnedRef.current.has(key)) {
+      const next = new Set(pinnedRef.current);
+      next.delete(key);
+      pinnedRef.current = next;
+      setPinned(next);
+    }
     const rest = ts.filter((t) => t.key !== key);
     // 이어서 다른 탭을 닫을 때(끈 자리의 터미널 탭 + 에이전트 탭) 다음 닫기가 이 결과에서 시작하게
     tabsRef.current = rest;
@@ -484,8 +510,72 @@ export default function App() {
   };
   const closeTab = (key: string) => {
     const tab = tabsRef.current.find((t) => t.key === key);
-    if (tab?.kind === "file" && ws.current) ws.current.close(key);
-    else removeTab(key);
+    if (tab?.kind === "file" && ws.current) {
+      const line = ws.current.line(key);
+      if (line) closingLine.current.set(key, line);
+      ws.current.close(key);
+    } else removeTab(key);
+  };
+  /** 탭 고정 · 고정 풀기: 고정하면 고정 탭들 맨 뒤로, 풀면 고정 탭들 바로 뒤로 옮긴다. 에이전트 미리보기 탭은 남는 탭이 된다 */
+  const togglePin = (key: string) => {
+    const next = new Set(pinnedRef.current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setTabs((ts) => {
+      const tab = ts.find((t) => t.key === key);
+      if (!tab) return ts;
+      const rest = ts.filter((t) => t.key !== key);
+      const at = rest.filter((t) => next.has(t.key)).length;
+      return [...rest.slice(0, at), tab.kind === "agent" ? { ...tab, preview: false } : tab, ...rest.slice(at)];
+    });
+    pinnedRef.current = next;
+    setPinned(next);
+  };
+  /** ⇧⌘T · 탭 메뉴: 마지막에 닫은 탭을 있던 자리에 다시 연다 (파일은 그 커서 줄로, 고정이었으면 고정으로).
+   *  끝난 에이전트 · 꺼진 터미널 · 실험실에서 끈 일 장부처럼 다시 열 수 없는 것은 건너뛰고 그 앞 것을 연다 */
+  const reopenTab = () => {
+    while (closedTabs.current.length) {
+      const c = closedTabs.current.pop()!;
+      const t = c.tab;
+      if (tabsRef.current.some((x) => x.key === t.key)) {
+        setActive(t.key);
+        return;
+      }
+      if (t.kind === "agent" && !agents.some((a) => a.lead.id === t.id.split("/")[0]) && !office?.shells.some((x) => x.pane === t.id)) continue;
+      if (t.kind === "term" && !office?.shells.some((x) => x.pane === t.pane)) continue;
+      if (t.kind === "ledger" && !labLedger) continue;
+      const ts = tabsRef.current;
+      const pins = ts.filter((x) => pinnedRef.current.has(x.key)).length;
+      const at = c.pinned ? Math.min(c.at, pins) : Math.min(Math.max(c.at, pins), ts.length);
+      const tab = t.kind === "agent" ? { ...t, preview: false } : t;
+      const next = [...ts.slice(0, at), tab, ...ts.slice(at)];
+      tabsRef.current = next;
+      setTabs(next);
+      setActive(t.key);
+      if (c.pinned) {
+        const p = new Set(pinnedRef.current).add(t.key);
+        pinnedRef.current = p;
+        setPinned(p);
+      }
+      if (t.kind === "file") {
+        setEditorWanted(true);
+        setRequest((r) => ({ ...t.file, line: c.line ?? t.file.line, key: t.key, n: (r?.n ?? 0) + 1 }));
+      }
+      if (t.kind === "agent" || t.kind === "term") focusTerm();
+      return;
+    }
+    say("다시 열 탭이 없어요");
+  };
+  /** 탭 메뉴 「경로 복사」: 저장소 안이면 저장소에서부터, 밖이면 전체 경로. 편집기 탭이면 커서 줄을 붙인다 (`src/App.tsx:285`) */
+  const copyPath = (t: Extract<Tab, { kind: "file" }>) => {
+    const f = t.file;
+    const path = allRoots.includes(f.root) ? f.path : `${f.root}/${f.path}`;
+    const line = ws.current?.line(t.key);
+    const text = line ? `${path}:${line}` : path;
+    navigator.clipboard.writeText(text).then(
+      () => say(`경로를 복사했어요 · ${text}`),
+      (e) => say(`복사하지 못했어요: ${e}`),
+    );
   };
   /** 여러 탭을 한 번에 닫는다 (탭 오른쪽 클릭 메뉴, 2026-12-17). 저장 안 한 파일 탭은 글을 잃지 않게 남긴다 (휴지통 삭제와 같은 규칙).
    *  지금 탭이 닫히면 `keep`(오른쪽 클릭한 탭)으로 옮긴다 */
@@ -701,6 +791,7 @@ export default function App() {
       files: () => showView("files"),
       side: () => setView((v) => (v ? null : "agents")),
       closeTab: () => (active ? closeTab(active) : false),
+      reopenTab: () => reopenTab(),
       nextTab: () => cycleTab(1),
       prevTab: () => cycleTab(-1),
       nextNeed: () => goNeed(),
@@ -849,8 +940,8 @@ export default function App() {
       await call("end_agent", { pane });
       // 끈 자리에 붙은 탭도 닫는다: 터미널 탭, 에이전트 탭 (끝난 에이전트의 셸을 터미널로도 열었으면 둘 다).
       // 2026-12-10 「사이드에서 종료시켰는데 탭에 여전히 남아 있어」. 퇴근은 깨우면 같은 자리로 이어지니 탭을 그대로 둔다
-      removeTab(`term:${pane}`);
-      removeTab(`agent:${pane}`);
+      removeTab(`term:${pane}`, false);
+      removeTab(`agent:${pane}`, false);
       say(shell ? `터미널을 껐어요 · ${title}` : `종료했어요 · ${title}`);
     } catch (e) {
       setErrors((x) => ({ ...x, [pane]: String(e) }));
@@ -1215,7 +1306,7 @@ export default function App() {
             return [
               <div
                 key={t.key}
-                className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}${tabMenu?.key === t.key ? " menu-on" : ""}`}
+                className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}${pinned.has(t.key) ? " pinned" : ""}${tabMenu?.key === t.key ? " menu-on" : ""}`}
                 role="tab"
                 aria-selected={on}
                 onContextMenu={(e) => {
@@ -1238,15 +1329,22 @@ export default function App() {
                   {icon}
                   {tabTitle(t)}
                 </button>
-                <button
-                  type="button"
-                  className={`tab-x${f?.dirty ? " dirty" : ""}`}
-                  onClick={() => closeTab(t.key)}
-                  title={`닫기${hint("closeTab")}`}
-                  aria-label={`${tabTitle(t)} 닫기`}
-                >
-                  {f?.dirty ? <i className="dirty-dot" /> : <Close size={12} />}
-                </button>
+                {/* 고정한 탭은 × 자리에 압정: 누르면 고정을 푼다 (VS Code처럼). 저장 안 한 점이 먼저 */}
+                {pinned.has(t.key) && !f?.dirty ? (
+                  <button type="button" className="tab-x tab-pin" onClick={() => togglePin(t.key)} title="고정 풀기" aria-label={`${tabTitle(t)} 고정 풀기`}>
+                    <Pin size={12} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={`tab-x${f?.dirty ? " dirty" : ""}`}
+                    onClick={() => closeTab(t.key)}
+                    title={`닫기${hint("closeTab")}`}
+                    aria-label={`${tabTitle(t)} 닫기`}
+                  >
+                    {f?.dirty ? <i className="dirty-dot" /> : <Close size={12} />}
+                  </button>
+                )}
               </div>,
               on && dropTab && <DropGhost key="drop-ghost" paths={dropTab} />,
             ];
@@ -1257,12 +1355,24 @@ export default function App() {
         )}
         {tabMenu && tabs.some((t) => t.key === tabMenu.key) && (
           <TabMenu
-            tabKey={tabMenu.key}
+            tab={tabs.find((t) => t.key === tabMenu.key)!}
             keys={tabs.map((t) => t.key)}
+            pinned={pinned}
             at={tabMenu.at}
             onClose={() => setTabMenu(null)}
             onCloseTab={closeTab}
             onCloseTabs={closeTabs}
+            canReopen={closedTabs.current.length > 0}
+            onReopen={reopenTab}
+            onPin={togglePin}
+            onCopyPath={copyPath}
+            agent={(() => {
+              const t = tabs.find((x) => x.key === tabMenu.key);
+              return t?.kind === "agent" ? agents.find((a) => a.lead.id === t.id)?.lead : undefined;
+            })()}
+            leaving={leaving}
+            onSleep={sleep}
+            onEnd={end}
           />
         )}
         {addMenu && (
@@ -1295,7 +1405,7 @@ export default function App() {
                   statusSlot={statusSlot}
                   onFlags={(key, f) => setFlags((x) => ({ ...x, [key]: f }))}
                   onFailed={(key, message) => {
-                    removeTab(key);
+                    removeTab(key, false);
                     say(message);
                   }}
                   onClosed={removeTab}
@@ -1600,30 +1710,68 @@ function AddMenu(props: {
  * 에이전트·터미널 탭은 탭만 닫혀서 에이전트는 계속 돈다
  */
 function TabMenu(props: {
-  tabKey: string;
+  tab: Tab;
   keys: string[];
+  /** 고정한 탭: 여러 탭 닫기에서 빠진다 */
+  pinned: Set<string>;
   at: DOMRect;
   onClose: () => void;
   onCloseTab: (key: string) => void;
   onCloseTabs: (keys: string[], keep: string | null) => void;
+  canReopen: boolean;
+  onReopen: () => void;
+  onPin: (key: string) => void;
+  onCopyPath: (tab: Extract<Tab, { kind: "file" }>) => void;
+  /** 에이전트 탭이면 그 에이전트 (퇴근 · 종료, 왼쪽 목록 줄의 … 메뉴와 같다) */
+  agent?: Agent["lead"];
+  leaving: string[];
+  onSleep: (panes: string[]) => void;
+  onEnd: (pane: string) => void;
 }) {
-  const { tabKey, keys, at, onClose, onCloseTab, onCloseTabs } = props;
+  const { tab, keys, pinned, at, onClose, onCloseTab, onCloseTabs, agent } = props;
+  const tabKey = tab.key;
+  /** 「에이전트 종료」를 누르고 한 번 더 묻는 중 */
+  const [asking, setAsking] = useState(false);
   // 다시 누를 단추가 없다 (":not(*)"는 아무것도 안 맞는다): 탭을 누르면 메뉴가 닫히고, 다른 탭을 오른쪽 클릭하면 그 탭에서 다시 열린다
-  const { box, pos } = useMenuBox(at, ":not(*)", onClose, []);
+  const { box, pos } = useMenuBox(at, ":not(*)", onClose, [asking]);
+  const free = (ks: string[]) => ks.filter((k) => !pinned.has(k));
   const i = keys.indexOf(tabKey);
-  const left = keys.slice(0, i);
-  const right = keys.slice(i + 1);
+  const left = free(keys.slice(0, i));
+  const right = free(keys.slice(i + 1));
+  const all = free(keys);
+  const isPinned = pinned.has(tabKey);
   const run = (f: () => void) => () => {
     onClose();
     f();
   };
-  const key = hint("closeTab").trim().slice(1, -1);
+  const key = (id: ShortcutId) => hint(id).trim().slice(1, -1);
+  const pane = agent?.pane;
+  if (asking && agent && pane)
+    return (
+      <div className="menu tab-menu" role="menu" ref={box} style={pos} aria-label="탭 메뉴">
+        <div className="menu-ask">
+          <b>{agent.title}</b>
+          <span>
+            {agent.status === "working" || agent.status === "blocked" ? "하던 일을 멈추고 나가요." : "에이전트를 끝내요."} 자리도 같이
+            닫혀요. 대화는 나중에 <code>claude --resume</code>으로 다시 열 수 있어요.
+          </span>
+          <span className="confirm-btns">
+            <button type="button" className="pill danger" onClick={run(() => props.onEnd(pane))} autoFocus>
+              <Power size={13} /> 종료
+            </button>
+            <button type="button" className="pill" onClick={onClose}>
+              그만두기
+            </button>
+          </span>
+        </div>
+      </div>
+    );
   return (
     <div className="menu tab-menu" role="menu" ref={box} style={pos} aria-label="탭 메뉴">
       <button type="button" role="menuitem" onClick={run(() => onCloseTab(tabKey))}>
-        <Close size={14} /> 닫기{key && <span className="menu-key">{key}</span>}
+        <Close size={14} /> 닫기{key("closeTab") && <span className="menu-key">{key("closeTab")}</span>}
       </button>
-      <button type="button" role="menuitem" disabled={keys.length < 2} onClick={run(() => onCloseTabs([...left, ...right], tabKey))}>
+      <button type="button" role="menuitem" disabled={!left.length && !right.length} onClick={run(() => onCloseTabs([...left, ...right], tabKey))}>
         <CloseOthers size={14} /> 다른 탭 닫기
       </button>
       <button type="button" role="menuitem" disabled={!left.length} onClick={run(() => onCloseTabs(left, tabKey))}>
@@ -1633,9 +1781,45 @@ function TabMenu(props: {
         <CloseRight size={14} /> 오른쪽 탭 닫기
       </button>
       <hr />
-      <button type="button" role="menuitem" onClick={run(() => onCloseTabs(keys, null))}>
+      <button type="button" role="menuitem" disabled={!all.length} onClick={run(() => onCloseTabs(all, isPinned ? tabKey : null))}>
         <CloseAll size={14} /> 전부 닫기
       </button>
+      <button type="button" role="menuitem" disabled={!props.canReopen} onClick={run(props.onReopen)}>
+        <Reopen size={14} /> 닫은 탭 다시 열기{key("reopenTab") && <span className="menu-key">{key("reopenTab")}</span>}
+      </button>
+      <hr />
+      <button
+        type="button"
+        role="menuitem"
+        onClick={run(() => props.onPin(tabKey))}
+        title={isPinned ? undefined : "탭 줄 맨 앞에 두고, 여러 탭을 한 번에 닫을 때 남겨요"}
+      >
+        <Pin size={14} /> {isPinned ? "고정 풀기" : "탭 고정"}
+      </button>
+      {tab.kind === "file" && (
+        <button type="button" role="menuitem" onClick={run(() => props.onCopyPath(tab))} title="저장소에서부터의 경로와 커서 줄 (src/App.tsx:285)">
+          <Copy size={14} /> 경로 복사
+        </button>
+      )}
+      {agent && pane && (
+        <>
+          <hr />
+          {agent.can_sleep && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={props.leaving.length > 0}
+              onClick={run(() => props.onSleep([pane]))}
+              title="Ctrl+C로 닫고, 퇴근 창에서 같은 대화로 다시 깨울 수 있어요"
+            >
+              <Leave size={14} /> 퇴근시키기
+            </button>
+          )}
+          <button type="button" role="menuitem" className="danger" onClick={() => setAsking(true)}>
+            <Power size={14} /> 에이전트 종료
+          </button>
+        </>
+      )}
     </div>
   );
 }

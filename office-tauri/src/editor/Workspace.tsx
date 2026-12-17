@@ -79,6 +79,8 @@ export type WorkspaceHandle = {
   close: (key: string) => void;
   /** 설정 탭에서 테마·글자 크기·줄 접기를 바꿨다 */
   setEditor: (p: { themeId?: string; font?: number; wrap?: boolean }) => void;
+  /** 그 탭의 커서 줄 (탭 메뉴의 경로 복사 `경로:줄`, 닫은 탭을 다시 열 때 그 줄로). 그림 탭이나 아직 못 읽은 탭이면 null */
+  line: (key: string) => number | null;
 };
 
 type Props = {
@@ -599,6 +601,12 @@ export default forwardRef<WorkspaceHandle, Props>(function Workspace(props, ref)
 
   useImperativeHandle(ref, () => ({
     close: (key) => close(key),
+    line: (key) => {
+      const t = data.current.get(key);
+      if (!t || t.image) return null;
+      const st = activeRef.current === key && view.current ? view.current.state : t.state;
+      return st.doc.lineAt(st.selection.main.head).number;
+    },
     setEditor: (p) => {
       if (p.themeId !== undefined) chooseTheme(p.themeId, false);
       if (p.font !== undefined) setFont(p.font);

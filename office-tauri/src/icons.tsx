@@ -201,6 +201,29 @@ export const CloseRight = (p: Props) => (
   </Svg>
 );
 
+/** 탭 고정: 압정 (머리 · 몸통 · 바늘) */
+export const Pin = (p: Props) => (
+  <Svg {...p}>
+    <path d="M9 3.5h6M10.2 3.5v6.2L7 13.5h10l-3.2-3.8V3.5M12 13.5v7" />
+  </Svg>
+);
+
+/** 복사: 겹친 종이 두 장 */
+export const Copy = (p: Props) => (
+  <Svg {...p}>
+    <rect x="8.5" y="8.5" width="12" height="12" rx="2.2" />
+    <path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3" />
+  </Svg>
+);
+
+/** 닫은 탭 다시 열기: 되돌아가는 화살표 */
+export const Reopen = (p: Props) => (
+  <Svg {...p}>
+    <path d="M9 13.5L4.5 9 9 4.5" />
+    <path d="M4.5 9H15a5 5 0 0 1 0 10h-3" />
+  </Svg>
+);
+
 /** 전부 닫기: 겹친 탭에 × */
 export const CloseAll = (p: Props) => (
   <Svg {...p}>
