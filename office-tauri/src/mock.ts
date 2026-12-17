@@ -619,10 +619,20 @@ const MOBILE = {
   addrs: ["192.168.0.12"],
   mac: "sun의 MacBook Pro",
   phones: [
-    { id: "a1b2c3d4", name: "iPhone", key: "", added: Date.now() / 1000 - 3 * 86400, last: Date.now() / 1000, online: true, viewing: "k3" },
+    {
+      id: "a1b2c3d4",
+      name: "iPhone",
+      key: "",
+      added: Date.now() / 1000 - 3 * 86400,
+      last: Date.now() / 1000,
+      online: true,
+      relayed: true,
+      viewing: "k3",
+    },
   ],
   pairing: null,
   error: null,
+  relay: { on: true, url: "wss://skein-relay.skein-relay.workers.dev", custom: false, running: true, up: true, error: null },
 };
 
 /** 파일 트리에 끌어 놓기 (`copy_in`): 가짜 목록에 더한다. 확장자 없는 이름은 폴더로 보고 안에 README.md 하나 */
@@ -966,8 +976,12 @@ export async function mockCall<T>(cmd: string, args?: Record<string, unknown>): 
     end_agent: null,
     mobile_status: MOBILE,
     mobile_set: { ...MOBILE, on: Boolean(args?.on) },
-    mobile_pair: `skein://pair?v=1&n=sun%EC%9D%98%20MacBook%20Pro&a=192.168.0.12&p=47821&k=${"3f".repeat(32)}&c=${"a7".repeat(16)}`,
+    mobile_pair: `skein://pair?v=1&n=sun%EC%9D%98%20MacBook%20Pro&a=192.168.0.12&p=47821&k=${"3f".repeat(32)}&c=${"a7".repeat(16)}&r=wss%3A%2F%2Fskein-relay.skein-relay.workers.dev`,
     mobile_forget: null,
+    mobile_relay: {
+      ...MOBILE,
+      relay: args?.url === "" ? { ...MOBILE.relay, on: false, running: false, up: false } : { ...MOBILE.relay, url: String(args?.url ?? MOBILE.relay.url) },
+    },
   };
   if (!(cmd in answers)) throw new Error(`가짜 데이터에 없는 명령: ${cmd}`);
   return answers[cmd] as T;

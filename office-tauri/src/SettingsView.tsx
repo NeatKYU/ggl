@@ -12,7 +12,7 @@ import { AgentPicker, CustomAgents } from "./AgentSetup";
 import { GithubMark } from "./brandIcons";
 import { forgetRepos, GithubLogin, useGithubStatus } from "./github";
 import { call } from "./bridge";
-import { ago, PairQR, useMobile } from "./MobileSettings";
+import { ago, PairQR, RelayAddress, relayText, useMobile } from "./MobileSettings";
 import { BYPASS_FLAG, FIRST_AGENTS, launchArgs, NOTIFY_SOUNDS, setSettings, useSettings, type Settings } from "./settings";
 import { resetSizes } from "./split";
 import {
@@ -699,7 +699,7 @@ export default function SettingsView(props: Props) {
     {
       id: "phone",
       name: "폰 연결",
-      note: "같은 Wi-Fi의 폰 앱에서 에이전트를 보고, 글을 보내고, 허락해요",
+      note: "폰 앱에서 에이전트를 보고, 글을 보내고, 허락해요. 같은 Wi-Fi면 맥에 바로, 밖에서는 중계 서버를 거쳐요",
       items: [
         {
           key: "mobile-on",
@@ -722,12 +722,28 @@ export default function SettingsView(props: Props) {
               QR 띄우기
             </button>
           ),
-          below: qrFrom !== null ? <PairQR onClose={() => setQrFrom(null)} replaces={ms?.phones[0]?.name} /> : undefined,
+          below:
+            qrFrom !== null ? <PairQR onClose={() => setQrFrom(null)} replaces={ms?.phones[0]?.name} anywhere={!!ms?.relay.on} /> : undefined,
+        },
+        {
+          key: "mobile-relay",
+          title: "밖에서도 연결",
+          words: "중계 릴레이 relay LTE 외부 원격 밖 cloudflare 서버 주소",
+          desc: ms ? relayText(ms) : "읽는 중…",
+          node: (
+            <>
+              {ms?.relay.up && <span className="set-dot good" />}
+              <Toggle on={!!ms?.relay.on} onChange={(on) => void mobile.relay(on ? null : "")} label="밖에서도 연결" />
+            </>
+          ),
+          below: ms?.relay.on ? <RelayAddress st={ms} onSave={mobile.relay} /> : undefined,
         },
         ...(ms?.phones ?? []).map((p) => ({
           key: `ph:${p.id}`,
           title: p.name,
-          desc: p.online ? (p.viewing ? "지금 연결됨 · 에이전트 화면을 보는 중" : "지금 연결됨") : `마지막 연결 ${ago(p.last)} · 등록 ${ago(p.added)}`,
+          desc: p.online
+            ? `지금 ${p.relayed ? "중계로 " : ""}연결됨${p.viewing ? " · 에이전트 화면을 보는 중" : ""}`
+            : `마지막 연결 ${ago(p.last)} · 등록 ${ago(p.added)}`,
           node: (
             <>
               {p.online && <span className="set-dot good" />}

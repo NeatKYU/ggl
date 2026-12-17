@@ -18,6 +18,7 @@ mod ledger;
 mod lsp;
 mod alert;
 mod mobile;
+mod relay;
 mod office;
 mod ops;
 mod payroll;
@@ -323,6 +324,12 @@ fn mobile_status(m: tauri::State<Mobile>) -> mobile::Status {
 #[tauri::command]
 fn mobile_set(m: tauri::State<Mobile>, on: bool) -> Result<mobile::Status, String> {
     m.0.set(on)
+}
+
+/// 밖에서도 연결 (중계 서버): None = 기본 서버, 빈 글 = 끄기, 그 밖 = 그 주소
+#[tauri::command]
+fn mobile_relay(m: tauri::State<Mobile>, url: Option<String>) -> Result<mobile::Status, String> {
+    m.0.set_relay(url)
 }
 
 /// 폰을 등록할 QR 내용 (5분 동안 한 번)
@@ -1077,6 +1084,7 @@ fn main() {
             mobile_status,
             mobile_set,
             mobile_pair,
+            mobile_relay,
             mobile_forget,
             ledger_candidates,
             ledger_detect,

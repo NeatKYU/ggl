@@ -1,12 +1,16 @@
-//! 브리지 (2026-12-09, 예전 이름 연결 다리): 폰 앱(`office-tauri/mobile`, Flutter)이 같은 Wi-Fi에서 맥의 키퍼 에이전트를 보고, 글을 보내고,
+//! 브리지 (2026-12-09, 예전 이름 연결 다리): 폰 앱(`office-tauri/mobile`, Flutter)이 맥의 키퍼 에이전트를 보고, 글을 보내고,
 //! 허락·거절한다. 키퍼는 그대로 두고 키퍼에 이미 있는 지켜보기(`keep::watch`·`list`)와 붙기(`keep::attach`)를 폰에 이어 준다.
 //!
 //! - 켰을 때만 TCP 포트(`PORT`, 쓰고 있으면 아무 포트)를 열고 Bonjour(`_skein._tcp`)로 알린다. 설정 › 폰 연결에서 켜고 끈다.
+//! - 밖에서 (2026-12-17, 「같은 Wi-Fi가 아니어도 바로 연동」): 폰을 등록했거나 QR을 띄운 동안은 중계 서버(`relay.rs`,
+//!   `office-tauri/relay`)에도 붙어 있어서 폰이 LTE · 다른 Wi-Fi에서도 붙는다. 같은 Wi-Fi면 폰은 맥에 바로 붙는다.
+//!   어느 길로 붙든 아래 틀 · 암호 · 말은 같다 (`Wire`). 설정 › 폰 연결 › 밖에서도 연결에서 끄거나 서버 주소를 바꾼다.
 //! - 암호화: Noise IK (`NOISE`). 맥 열쇠(처음 켤 때 만든 X25519 열쇠, `<앱 데이터>/mobile/key`)의 공개 열쇠를 QR로 건네서
 //!   폰은 그 열쇠만 믿는다. 폰도 자기 열쇠를 만들어 첫 메시지에 (암호화해서) 보내고, 맥은 등록된 폰 열쇠만 받는다.
 //!   처음 등록은 QR에 든 한 번 쓰는 코드(5분)로. 같은 Wi-Fi의 다른 사람이 가로채도 못 읽고, 등록 안 된 폰은 못 붙는다.
 //!   2단계(중계 서버)도 이 암호화를 그대로 써서 서버는 내용을 못 읽는다.
-//! - 틀: [길이 2바이트(빅 엔디언)][Noise 메시지]. 풀린 내용은 첫 바이트가 `{`면 JSON, `OUT`이면 붙은 자리의 화면 출력.
+//! - 틀: [길이 2바이트(빅 엔디언)][Noise 메시지] (중계로는 WebSocket 메시지 하나가 Noise 메시지 하나).
+//!   풀린 내용은 첫 바이트가 `{`면 JSON, `OUT`이면 붙은 자리의 화면 출력.
 //!   폰 → 맥: attach {id, rows, cols, dark} · detach · input {data} · send {text}(글 + 잠깐 뒤 Enter) · resize {rows, cols}
 //!   · answer {yes}(허락 = Enter, 거절 = Esc) · ping. 맥 → 폰: panes {panes} · attached {id} · ended {id} · error {error} · pong.
 //! - 폰이 붙으면 그 자리를 폰 크기로 바꾼다. 폰이 떨어지면 `left`로 Skein 화면에 알려서 대화창이 제 크기를 다시 보낸다.
@@ -23,6 +27,7 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::keep;
+use crate::relay::{self, Relay};
 
 pub const NOISE: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 pub const PROLOGUE: &[u8] = b"skein-mobile/1";
@@ -40,6 +45,10 @@ const OUT: u8 = 1;
 const IDLE: Duration = Duration::from_secs(45);
 /// 폰으로 보낼 화면 출력 줄 (폰이 못 따라오면 붙기를 끊고 폰이 다시 붙는다: 다시 붙으면 지금 화면부터)
 const OUT_QUEUE: usize = 512;
+/// 기본 중계 서버 (`office-tauri/relay`를 올린 곳). 설정에서 바꾸거나 끌 수 있다. `SKEIN_RELAY`가 있으면 그것 (시험용)
+pub const DEFAULT_RELAY: &str = "wss://skein-relay.skein-relay.workers.dev";
+/// 중계로 폰이 보낸 메시지를 쌓아 두는 줄 (폰이 보내는 것은 작다: 넘치면 그 연결을 끊는다)
+const RELAY_QUEUE: usize = 256;
 
 trait LockOk<T> {
     fn lock_ok(&self) -> MutexGuard<'_, T>;
@@ -91,6 +100,20 @@ struct Saved {
     on: bool,
     port: Option<u16>,
     phones: Vec<Phone>,
+    /// 중계 서버: 없음 = 기본(`DEFAULT_RELAY`), 빈 글 = 안 씀, 그 밖 = 직접 넣은 주소 (2026-12-17 전 파일에는 없다)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay: Option<String>,
+}
+
+impl Saved {
+    /// 쓸 중계 서버 주소 (안 쓰면 None)
+    fn relay_url(&self) -> Option<String> {
+        match self.relay.as_deref() {
+            Some("") => None,
+            Some(u) => Some(u.to_string()),
+            None => Some(std::env::var("SKEIN_RELAY").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| DEFAULT_RELAY.into())),
+        }
+    }
 }
 
 /// 설정 화면에 보여 줄 것
@@ -105,6 +128,22 @@ pub struct Status {
     /// QR이 살아 있으면 남은 초
     pub pairing: Option<u64>,
     pub error: Option<String>,
+    pub relay: RelayStatus,
+}
+
+/// 밖에서도 연결 (중계 서버)
+#[derive(Serialize, Clone)]
+pub struct RelayStatus {
+    /// 쓰기로 했다 (끄지 않았다)
+    pub on: bool,
+    pub url: String,
+    /// 기본 서버가 아니다
+    pub custom: bool,
+    /// 지금 붙어 있으려는 중이다 (폰 연결이 켜져 있고 폰을 등록했거나 QR을 띄웠다)
+    pub running: bool,
+    /// 붙어 있다
+    pub up: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -112,6 +151,8 @@ pub struct PhoneStatus {
     #[serde(flatten)]
     pub phone: Phone,
     pub online: bool,
+    /// 중계 서버로 붙어 있다 (밖에서)
+    pub relayed: bool,
     /// 지금 보고 있는 자리
     pub viewing: Option<String>,
 }
@@ -132,6 +173,12 @@ struct State {
     error: Option<String>,
     /// 키퍼 지켜보기 스레드를 띄웠다 (하나만)
     watching: bool,
+    /// 붙어 있는 중계 (없으면 안 씀)
+    relay: Option<Arc<Relayed>>,
+    /// 중계를 새로 띄울 때마다 늘린다 (예전 중계에서 늦게 온 알림은 버린다)
+    relay_gen: u64,
+    relay_up: bool,
+    relay_error: Option<String>,
 }
 
 pub struct Bridge {
@@ -167,6 +214,10 @@ impl Bridge {
                 conns: HashMap::new(),
                 error: None,
                 watching: false,
+                relay: None,
+                relay_gen: 0,
+                relay_up: false,
+                relay_error: None,
             }),
             next: AtomicU64::new(1),
             left: Box::new(left),
@@ -190,8 +241,12 @@ impl Bridge {
 
     pub fn status(&self) -> Status {
         let st = self.state.lock_ok();
-        let online: HashMap<&str, Option<String>> =
-            st.conns.values().map(|c| (c.phone.as_str(), c.attached.lock_ok().as_ref().map(|a| a.id.clone()))).collect();
+        let online: HashMap<&str, (bool, Option<String>)> = st
+            .conns
+            .values()
+            .map(|c| (c.phone.as_str(), (c.relayed, c.attached.lock_ok().as_ref().map(|a| a.id.clone()))))
+            .collect();
+        let url = st.saved.relay_url();
         Status {
             on: st.listening.is_some(),
             port: st.listening.as_ref().map(|l| l.port),
@@ -201,14 +256,121 @@ impl Bridge {
                 .saved
                 .phones
                 .iter()
-                .map(|p| PhoneStatus { phone: p.clone(), online: online.contains_key(p.id.as_str()), viewing: online.get(p.id.as_str()).cloned().flatten() })
+                .map(|p| {
+                    let o = online.get(p.id.as_str());
+                    PhoneStatus {
+                        phone: p.clone(),
+                        online: o.is_some(),
+                        relayed: o.is_some_and(|o| o.0),
+                        viewing: o.and_then(|o| o.1.clone()),
+                    }
+                })
                 .collect(),
-            pairing: st.pairing.as_ref().and_then(|(_, until)| until.checked_duration_since(Instant::now())).map(|d| d.as_secs()),
+            pairing: pairing_left(&st),
             error: st.error.clone(),
+            relay: RelayStatus {
+                on: url.is_some(),
+                custom: st.saved.relay.as_deref().is_some_and(|u| !u.is_empty()),
+                url: url.unwrap_or_else(|| DEFAULT_RELAY.into()),
+                running: st.relay.is_some(),
+                up: st.relay.is_some() && st.relay_up,
+                error: st.relay.as_ref().and(st.relay_error.clone()),
+            },
         }
     }
 
-    /// 켜고 끈다. 끄면 붙어 있던 폰도 끊는다.
+    /// 중계 서버를 바꾼다: None = 기본, 빈 글 = 안 씀, 그 밖 = 그 주소 (ws:// · wss://)
+    pub fn set_relay(self: &Arc<Self>, url: Option<String>) -> Result<Status, String> {
+        let url = url.map(|u| u.trim().trim_end_matches('/').to_string());
+        if let Some(u) = url.as_deref().filter(|u| !u.is_empty()) {
+            if !(u.starts_with("wss://") || u.starts_with("ws://")) || u.contains(char::is_whitespace) {
+                return Err("중계 서버 주소는 wss://로 시작해요".into());
+            }
+        }
+        {
+            let mut st = self.state.lock_ok();
+            st.saved.relay = url.filter(|u| u != DEFAULT_RELAY);
+            self.save(&st);
+            self.sync_relay(&mut st);
+        }
+        (self.changed)();
+        Ok(self.status())
+    }
+
+    /// 중계에 붙어 있을지 맞춘다: 폰 연결이 켜져 있고, 중계를 쓰고, 폰을 등록했거나 QR이 살아 있을 때만.
+    /// (Skein만 쓰거나 폰이 없으면 중계 서버에 아무것도 가지 않는다)
+    fn sync_relay(self: &Arc<Self>, st: &mut State) {
+        let url = st.saved.relay_url();
+        let want = st.listening.is_some() && url.is_some() && (!st.saved.phones.is_empty() || pairing_left(st).is_some());
+        if want && st.relay.as_ref().is_some_and(|r| Some(&r.url) == url.as_ref()) {
+            return;
+        }
+        if let Some(old) = st.relay.take() {
+            old.relay.stop();
+            old.end_all();
+        }
+        st.relay_up = false;
+        st.relay_error = None;
+        let (true, Some(url)) = (want, url) else { return };
+        st.relay_gen += 1;
+        let gen = st.relay_gen;
+        let me = Arc::downgrade(self);
+        let r = Relay::start(&url, &relay::room(&st.public), &relay::token(&st.private), move |e| {
+            if let Some(b) = me.upgrade() {
+                b.relay_event(gen, e);
+            }
+        });
+        st.relay = Some(Arc::new(Relayed { relay: r, url, gen, now: Mutex::new(None) }));
+    }
+
+    fn relay_event(self: &Arc<Self>, gen: u64, e: relay::Event) {
+        let link = {
+            let mut st = self.state.lock_ok();
+            let Some(link) = st.relay.clone().filter(|r| r.gen == gen) else { return };
+            match &e {
+                relay::Event::Up => {
+                    st.relay_up = true;
+                    st.relay_error = None;
+                }
+                relay::Event::Down(why) => {
+                    st.relay_up = false;
+                    st.relay_error = Some(why.clone());
+                }
+                relay::Event::Full => st.relay_error = Some("오늘 중계 서버로 넘길 수 있는 양(1GB)을 다 썼어요. 같은 Wi-Fi에서는 그대로 돼요".into()),
+                _ => {}
+            }
+            link
+        };
+        match e {
+            relay::Event::Up | relay::Event::Full => (self.changed)(),
+            relay::Event::Down(_) => {
+                link.end_all();
+                (self.changed)();
+            }
+            relay::Event::Open(s) => {
+                let (tx, rx) = mpsc::sync_channel(RELAY_QUEUE);
+                if let Some((_, old)) = link.now.lock_ok().replace((s, tx)) {
+                    drop(old);
+                }
+                let wire = Arc::new(RelayWire { link: link.clone(), s, rx: Mutex::new(rx) });
+                let me = self.clone();
+                std::thread::spawn(move || me.serve(wire));
+            }
+            relay::Event::Close(s) => link.end(s),
+            relay::Event::Data(b) => {
+                let mut now = link.now.lock_ok();
+                if let Some((s, tx)) = now.as_ref() {
+                    if tx.try_send(b).is_err() {
+                        let s = *s;
+                        now.take();
+                        link.relay.kick(s);
+                    }
+                }
+            }
+        }
+    }
+
+    /// 켜고 끈다. 끄면 붙어 있던 폰도 끊는다 (중계에서도 내려온다).
     pub fn set(self: &Arc<Self>, on: bool) -> Result<Status, String> {
         {
             let mut st = self.state.lock_ok();
@@ -240,34 +402,50 @@ impl Bridge {
                     c.close();
                 }
             }
+            self.sync_relay(&mut st);
         }
         (self.changed)();
         Ok(self.status())
     }
 
-    /// 폰을 등록할 QR에 넣을 주소: 맥 이름·주소·포트·공개 열쇠·한 번 쓰는 코드 (5분). 꺼져 있으면 켠다.
+    /// 폰을 등록할 QR에 넣을 주소: 맥 이름·주소·포트·공개 열쇠·한 번 쓰는 코드 (5분)·중계 서버. 꺼져 있으면 켠다.
+    /// QR이 살아 있는 동안은 중계에도 붙어서 폰이 같은 Wi-Fi가 아니어도 등록된다.
     pub fn pair(self: &Arc<Self>) -> Result<String, String> {
         if self.state.lock_ok().listening.is_none() {
             self.set(true)?;
         }
-        let mut st = self.state.lock_ok();
-        let port = st.listening.as_ref().map(|l| l.port).ok_or_else(|| st.error.clone().unwrap_or_else(|| "포트를 열지 못했어요".into()))?;
-        let code = hex(&random(16));
-        st.pairing = Some((code.clone(), Instant::now() + PAIR_FOR));
-        let addrs = lan_addrs();
-        if addrs.is_empty() {
-            return Err("이 맥이 Wi-Fi(또는 유선)에 연결돼 있지 않아요".into());
-        }
-        Ok(format!(
-            "skein://pair?v=1&n={}&a={}&p={port}&k={}&c={code}",
-            url_encode(&mac_name()),
-            addrs.join(","),
-            hex(&st.public)
-        ))
+        let qr = {
+            let mut st = self.state.lock_ok();
+            let port =
+                st.listening.as_ref().map(|l| l.port).ok_or_else(|| st.error.clone().unwrap_or_else(|| "포트를 열지 못했어요".into()))?;
+            let addrs = lan_addrs();
+            let relay = st.saved.relay_url();
+            if addrs.is_empty() && relay.is_none() {
+                return Err("이 맥이 Wi-Fi(또는 유선)에 연결돼 있지 않아요".into());
+            }
+            let code = hex(&random(16));
+            st.pairing = Some((code.clone(), Instant::now() + PAIR_FOR));
+            self.sync_relay(&mut st);
+            let r = relay.map(|u| format!("&r={}", url_encode(&u))).unwrap_or_default();
+            format!("skein://pair?v=1&n={}&a={}&p={port}&k={}&c={code}{r}", url_encode(&mac_name()), addrs.join(","), hex(&st.public))
+        };
+        // QR이 만료되면 (폰을 등록하지 않았으면) 중계에서 내려온다
+        let me = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            std::thread::sleep(PAIR_FOR + Duration::from_secs(1));
+            if let Some(b) = me.upgrade() {
+                let mut st = b.state.lock_ok();
+                b.sync_relay(&mut st);
+                drop(st);
+                (b.changed)();
+            }
+        });
+        (self.changed)();
+        Ok(qr)
     }
 
     /// 그 폰을 지운다 (붙어 있으면 끊는다)
-    pub fn forget(&self, id: &str) {
+    pub fn forget(self: &Arc<Self>, id: &str) {
         {
             let mut st = self.state.lock_ok();
             st.saved.phones.retain(|p| p.id != id);
@@ -275,6 +453,7 @@ impl Bridge {
             for c in st.conns.values().filter(|c| c.phone == id) {
                 c.close();
             }
+            self.sync_relay(&mut st);
         }
         (self.changed)();
     }
@@ -292,7 +471,11 @@ impl Bridge {
                 }
                 if let Ok(s) = s {
                     let me = me.clone();
-                    std::thread::spawn(move || me.serve(s));
+                    std::thread::spawn(move || {
+                        if let Ok(w) = TcpWire::new(s) {
+                            me.serve(Arc::new(w));
+                        }
+                    });
                 }
             }
         });
@@ -324,7 +507,7 @@ impl Bridge {
     }
 
     /// 등록된 폰이면 들인다. 처음 보는 폰은 QR의 코드가 맞아야 등록한다.
-    fn admit(&self, key: &[u8], name: &str, code: Option<&str>) -> Result<Phone, String> {
+    fn admit(self: &Arc<Self>, key: &[u8], name: &str, code: Option<&str>) -> Result<Phone, String> {
         let mut st = self.state.lock_ok();
         let key = hex(key);
         if let Some(p) = st.saved.phones.iter_mut().find(|p| p.key == key) {
@@ -351,15 +534,17 @@ impl Bridge {
         let p = Phone { id: hex(&random(4)), name: if name.trim().is_empty() { "폰".into() } else { name }, key, added: now(), last: now() };
         st.saved.phones.push(p.clone());
         self.save(&st);
+        self.sync_relay(&mut st);
         Ok(p)
     }
 
-    fn serve(self: Arc<Self>, mut stream: TcpStream) {
-        let _ = stream.set_nodelay(true);
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
-        let private = self.state.lock_ok().private.clone();
-        let (noise, phone) = match handshake(&mut stream, &private, |key, hello| {
+    /// 폰 하나와의 연결 (같은 Wi-Fi의 TCP 또는 중계 세션): 악수 → 목록 보내기 → 끊길 때까지 받기
+    fn serve(self: Arc<Self>, wire: Arc<dyn Wire>) {
+        let (private, relay) = {
+            let st = self.state.lock_ok();
+            (st.private.clone(), st.saved.relay_url())
+        };
+        let (noise, phone) = match handshake(&*wire, &private, relay.as_deref(), |key, hello| {
             self.admit(key, hello["name"].as_str().unwrap_or_default(), hello["code"].as_str())
         }) {
             Ok(v) => v,
@@ -368,13 +553,13 @@ impl Bridge {
                 return;
             }
         };
-        let (Ok(reader), Ok(ctl)) = (stream.try_clone(), stream.try_clone()) else { return };
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::sync_channel::<(u64, Vec<u8>)>(OUT_QUEUE);
         let conn = Arc::new(Conn {
             phone: phone.id.clone(),
-            ctl,
-            out: Mutex::new(Out { stream, noise, buf: vec![0u8; MAX_MSG] }),
+            relayed: wire.relayed(),
+            wire,
+            out: Mutex::new(Out { noise, buf: vec![0u8; MAX_MSG] }),
             attached: Mutex::new(None),
             gen: AtomicU64::new(0),
             tx,
@@ -415,7 +600,7 @@ impl Bridge {
             }
         });
         conn.json(&json!({ "t": "panes", "panes": panes() }));
-        self.read_loop(&conn, reader);
+        self.read_loop(&conn);
         let left = conn.detach();
         conn.close();
         self.state.lock_ok().conns.remove(&id);
@@ -425,11 +610,10 @@ impl Bridge {
         (self.changed)();
     }
 
-    fn read_loop(self: &Arc<Self>, conn: &Arc<Conn>, mut reader: TcpStream) {
-        let _ = reader.set_read_timeout(Some(IDLE));
+    fn read_loop(self: &Arc<Self>, conn: &Arc<Conn>) {
         let mut plain = vec![0u8; MAX_MSG];
         loop {
-            let Ok(frame) = read_frame(&mut reader) else { return };
+            let Ok(frame) = conn.wire.recv(IDLE) else { return };
             let n = match conn.out.lock_ok().noise.read_message(&frame, &mut plain) {
                 Ok(n) => n,
                 Err(_) => return,
@@ -513,9 +697,98 @@ impl Bridge {
 }
 
 struct Out {
-    stream: TcpStream,
     noise: snow::TransportState,
     buf: Vec<u8>,
+}
+
+/// 폰과 이어진 줄 하나: 같은 Wi-Fi의 TCP 연결, 또는 중계 서버를 거친 세션. Noise 메시지를 하나씩 주고받는다.
+trait Wire: Send + Sync {
+    fn send(&self, msg: &[u8]) -> std::io::Result<()>;
+    /// 메시지 하나. `wait` 안에 안 오거나 끊겼으면 오류 (그 연결은 끝낸다)
+    fn recv(&self, wait: Duration) -> std::io::Result<Vec<u8>>;
+    /// 끊는다 (막혀 있는 send · recv도 깨운다)
+    fn close(&self);
+    fn relayed(&self) -> bool;
+}
+
+/// 같은 Wi-Fi: [길이 2바이트][메시지] 틀
+struct TcpWire {
+    read: Mutex<TcpStream>,
+    write: Mutex<TcpStream>,
+    /// 끊을 때만 쓰는 같은 소켓 (보내는 쪽이 잠금을 쥐고 막혀 있어도 끊을 수 있게)
+    ctl: TcpStream,
+}
+
+impl TcpWire {
+    fn new(s: TcpStream) -> std::io::Result<TcpWire> {
+        s.set_nodelay(true)?;
+        s.set_write_timeout(Some(Duration::from_secs(20)))?;
+        Ok(TcpWire { read: Mutex::new(s.try_clone()?), write: Mutex::new(s.try_clone()?), ctl: s })
+    }
+}
+
+impl Wire for TcpWire {
+    fn send(&self, msg: &[u8]) -> std::io::Result<()> {
+        write_frame(&mut *self.write.lock_ok(), msg)
+    }
+    fn recv(&self, wait: Duration) -> std::io::Result<Vec<u8>> {
+        let mut r = self.read.lock_ok();
+        r.set_read_timeout(Some(wait))?;
+        read_frame(&mut *r)
+    }
+    fn close(&self) {
+        let _ = self.ctl.shutdown(std::net::Shutdown::Both);
+    }
+    fn relayed(&self) -> bool {
+        false
+    }
+}
+
+/// 중계 서버에 붙어 있는 동안: 지금 세션(폰은 한 번에 하나)과 그 세션에 폰이 보낸 메시지 줄
+struct Relayed {
+    relay: Arc<Relay>,
+    url: String,
+    gen: u64,
+    now: Mutex<Option<(u32, mpsc::SyncSender<Vec<u8>>)>>,
+}
+
+impl Relayed {
+    /// 그 세션을 끝낸다 (줄을 닫아 그 세션의 `recv`가 깨어난다)
+    fn end(&self, s: u32) {
+        let mut now = self.now.lock_ok();
+        if now.as_ref().is_some_and(|(n, _)| *n == s) {
+            now.take();
+        }
+    }
+    fn end_all(&self) {
+        self.now.lock_ok().take();
+    }
+}
+
+/// 중계 서버를 거친 세션 하나
+struct RelayWire {
+    link: Arc<Relayed>,
+    s: u32,
+    rx: Mutex<mpsc::Receiver<Vec<u8>>>,
+}
+
+impl Wire for RelayWire {
+    fn send(&self, msg: &[u8]) -> std::io::Result<()> {
+        self.link.relay.send(self.s, msg)
+    }
+    fn recv(&self, wait: Duration) -> std::io::Result<Vec<u8>> {
+        self.rx.lock_ok().recv_timeout(wait).map_err(|e| match e {
+            mpsc::RecvTimeoutError::Timeout => std::io::ErrorKind::TimedOut.into(),
+            mpsc::RecvTimeoutError::Disconnected => std::io::ErrorKind::ConnectionAborted.into(),
+        })
+    }
+    fn close(&self) {
+        self.link.end(self.s);
+        self.link.relay.kick(self.s);
+    }
+    fn relayed(&self) -> bool {
+        true
+    }
 }
 
 struct Att {
@@ -525,8 +798,10 @@ struct Att {
 
 struct Conn {
     phone: String,
-    /// 끊을 때만 쓰는 같은 소켓 (보내는 쪽이 잠금을 쥐고 막혀 있어도 끊을 수 있게)
-    ctl: TcpStream,
+    /// 중계 서버로 붙었다 (밖에서)
+    relayed: bool,
+    wire: Arc<dyn Wire>,
+    /// 암호 상태: 잠근 채로 암호화하고 보낸다 (Noise는 보낸 차례대로 풀어야 한다)
     out: Mutex<Out>,
     attached: Mutex<Option<Att>>,
     /// 붙기 번호: 예전 붙기에서 늦게 온 출력·끝남은 버린다
@@ -537,10 +812,9 @@ struct Conn {
 impl Conn {
     fn send(&self, plain: &[u8]) -> std::io::Result<()> {
         let mut o = self.out.lock_ok();
-        let Out { stream, noise, buf } = &mut *o;
+        let Out { noise, buf } = &mut *o;
         let n = noise.write_message(plain, buf).map_err(std::io::Error::other)?;
-        stream.write_all(&(n as u16).to_be_bytes())?;
-        stream.write_all(&buf[..n])
+        self.wire.send(&buf[..n])
     }
 
     fn json(&self, v: &Value) {
@@ -564,7 +838,7 @@ impl Conn {
     }
 
     fn close(&self) {
-        let _ = self.ctl.shutdown(std::net::Shutdown::Both);
+        self.wire.close();
     }
 }
 
@@ -583,9 +857,11 @@ fn write_frame(w: &mut impl Write, b: &[u8]) -> std::io::Result<()> {
 }
 
 /// Noise IK 응답 쪽. 첫 메시지의 내용(JSON: name, code)과 폰 공개 열쇠로 `admit`이 들일지 정한다. 거절해도 이유는 암호화해서 보낸다.
+/// 답에 중계 서버 주소를 넣어 폰이 다음부터 밖에서도 붙을 곳을 안다 (안 쓰면 null).
 fn handshake(
-    stream: &mut TcpStream,
+    wire: &dyn Wire,
     private: &[u8],
+    relay: Option<&str>,
     admit: impl FnOnce(&[u8], &Value) -> Result<Phone, String>,
 ) -> Result<(snow::TransportState, Phone), String> {
     let e = |e: snow::Error| e.to_string();
@@ -596,19 +872,19 @@ fn handshake(
         .map_err(e)?
         .build_responder()
         .map_err(e)?;
-    let first = read_frame(stream).map_err(|e| e.to_string())?;
+    let first = wire.recv(Duration::from_secs(10)).map_err(|e| e.to_string())?;
     let mut plain = vec![0u8; MAX_MSG];
     let n = hs.read_message(&first, &mut plain).map_err(e)?;
     let hello: Value = serde_json::from_slice(&plain[..n]).unwrap_or_default();
     let key = hs.get_remote_static().ok_or("폰 열쇠가 없어요")?.to_vec();
     let verdict = admit(&key, &hello);
     let reply = match &verdict {
-        Ok(p) => json!({ "ok": true, "mac": mac_name(), "phone": p.id }),
+        Ok(p) => json!({ "ok": true, "mac": mac_name(), "phone": p.id, "relay": relay }),
         Err(err) => json!({ "ok": false, "error": err }),
     };
     let mut out = vec![0u8; MAX_MSG];
     let n = hs.write_message(reply.to_string().as_bytes(), &mut out).map_err(e)?;
-    write_frame(stream, &out[..n]).map_err(|e| e.to_string())?;
+    wire.send(&out[..n]).map_err(|e| e.to_string())?;
     let phone = verdict?;
     Ok((hs.into_transport_mode().map_err(e)?, phone))
 }
@@ -732,6 +1008,11 @@ pub fn lan_addrs() -> Vec<String> {
     seen
 }
 
+/// QR이 살아 있으면 남은 시간 (초)
+fn pairing_left(st: &State) -> Option<u64> {
+    st.pairing.as_ref().and_then(|(_, until)| until.checked_duration_since(Instant::now())).map(|d| d.as_secs())
+}
+
 fn url_encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
@@ -807,15 +1088,31 @@ impl Drop for Bonjour {
 /// `skein bridge-test <폴더>`: 창 없이 브리지만 띄운다 (폰 앱 시험 `mobile/test/bridge_test.dart`가 쓴다).
 /// 따로 둔 키퍼(GGL_KEEP_DIR)에 셸 자리 하나를 띄우고, 한 줄 JSON(port, key, code, pane)을 찍은 뒤 표준 입력이 닫히면
 /// 자리와 키퍼를 끄고 끝난다.
+/// 중계 시험은 `SKEIN_RELAY=<중계 서버>`를 준다 (없으면 중계를 끈다: 시험이 진짜 중계 서버에 붙지 않게).
+/// 중계를 쓰면 맥이 중계에 붙은 뒤에 줄을 찍는다.
 pub fn serve_test(dir: &Path) {
     let b = Bridge::new(dir.to_path_buf(), |_| {}, || {});
+    if std::env::var("SKEIN_RELAY").map_or(true, |u| u.is_empty()) {
+        let _ = b.set_relay(Some(String::new()));
+    }
     // 시험 셸에 친 글이 사용자 셸 기록에 남지 않게
     crate::term::private_history();
     keep::ensure().expect("키퍼를 띄워요");
     let pane = keep::spawn("shell", "/tmp", &[]).expect("셸 자리");
     let qr = b.pair().expect("QR");
+    let until = Instant::now() + Duration::from_secs(10);
+    while b.status().relay.running && !b.status().relay.up && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let q: HashMap<&str, &str> = qr.split_once('?').map(|(_, q)| q.split('&').filter_map(|kv| kv.split_once('=')).collect()).unwrap_or_default();
-    println!("{}", json!({ "port": q["p"].parse::<u16>().unwrap_or(0), "key": q["k"], "code": q["c"], "pane": pane, "qr": qr }));
+    let relay = b.status().relay;
+    println!(
+        "{}",
+        json!({
+            "port": q["p"].parse::<u16>().unwrap_or(0), "key": q["k"], "code": q["c"], "pane": pane, "qr": qr,
+            "relay": relay.running.then_some(relay.url), "relay_up": relay.up,
+        })
+    );
     let _ = std::io::stdout().flush();
     let mut sink = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut sink);
@@ -833,6 +1130,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("skein-mobile-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let b = Bridge::new(dir.clone(), |_| {}, || {});
+        // 시험은 진짜 중계 서버에 붙지 않는다
+        b.set_relay(Some(String::new())).unwrap();
         let qr = b.pair().expect("QR");
         let q: HashMap<&str, &str> = qr.split_once('?').unwrap().1.split('&').filter_map(|kv| kv.split_once('=')).collect();
         let port: u16 = q["p"].parse().unwrap();
@@ -887,6 +1186,32 @@ mod tests {
         let r = hello_as(&other, None);
         assert_eq!(r["ok"], false, "지운 폰은 거절: {r}");
         b.set(false).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 예전(중계 전) phones.json도 그대로 읽고, 중계 주소는 바꾼 것만 남긴다
+    #[test]
+    fn keeps_old_saved_files_and_relay_choices() {
+        let old: Saved = serde_json::from_str(r#"{"on":true,"port":47821,"phones":[]}"#).unwrap();
+        assert!(old.on && old.relay.is_none());
+        std::env::remove_var("SKEIN_RELAY");
+        assert_eq!(old.relay_url().as_deref(), Some(DEFAULT_RELAY));
+        let off = Saved { relay: Some(String::new()), ..Default::default() };
+        assert_eq!(off.relay_url(), None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("relay"));
+        let dir = std::env::temp_dir().join(format!("skein-mobile-relay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let b = Bridge::new(dir.clone(), |_| {}, || {});
+        assert!(b.set_relay(Some("http://x".into())).is_err());
+        let st = b.set_relay(Some(String::new())).unwrap();
+        assert!(!st.relay.on && !st.relay.running);
+        let st = b.set_relay(Some("wss://relay.example.com/".into())).unwrap();
+        assert_eq!(st.relay.url, "wss://relay.example.com");
+        assert!(st.relay.custom);
+        // 폰 연결이 꺼져 있고 등록한 폰도 없으면 중계에 붙지 않는다
+        assert!(!st.relay.running);
+        let st = b.set_relay(None).unwrap();
+        assert!(!st.relay.custom);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

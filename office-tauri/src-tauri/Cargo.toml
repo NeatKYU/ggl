@@ -21,7 +21,11 @@ objc2 = "0.6"
 # Dock 아이콘 바꿔 끼우기(dock.rs)에도 쓴다: NSApplication·NSImage·NSAppearance·NSData
 # 파일 트리에서 지우기(files.rs의 trash): NSFileManager로 휴지통에 옮긴다 (NSFileManager·NSError 기능만 더 켠다)
 # 저장공간(disk.rs): Finder와 같은 「사용 가능」 값을 NSURL 자원 값(NSNumber)으로 받는다 (NSValue 기능만 더 켠다)
-objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSData", "NSFileManager", "NSError", "NSValue"] }
+# 폰 중계(relay.rs): macOS의 NSURLSessionWebSocketTask (기본 기능에 이미 들어 있어서 늘지 않는다)
+objc2-foundation = { version = "0.3", features = [
+  "NSString", "NSURL", "NSData", "NSFileManager", "NSError", "NSValue",
+  "NSURLSession", "NSURLRequest", "NSURLResponse", "block2",
+] }
 objc2-app-kit = { version = "0.3", features = [
   "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "NSImage", "NSAppearance",
   # 에이전트가 부를 때(alert.rs): Dock 숫자 배지, 고른 소리
@@ -41,6 +45,8 @@ regex = "1"
 toml = "1"
 # 폰 연결 다리(mobile.rs)의 암호화: Noise IK (X25519 + ChaCha20-Poly1305 + SHA-256만 켠다)
 snow = { version = "0.10", default-features = false, features = ["std", "use-curve25519", "use-chacha20poly1305", "use-sha2", "use-getrandom"] }
+# 중계 방 이름 · 맥 토큰(relay.rs): snow가 이미 쓰는 판이라 새로 받는 것은 없다
+sha2 = { version = "0.11", default-features = false }
 
 [profile.release]
 opt-level = 3
