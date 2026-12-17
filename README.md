@@ -177,7 +177,7 @@ Claude · Codex의 대화가 메신저처럼 말풍선으로 와요. 시킨 일�
 준비물은 Xcode 명령줄 도구(`xcode-select --install`), [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 18 이상이에요.
 
 ```sh
-git clone https://github.com/NeatKYU/ggl.git skein
+git clone https://github.com/NeatKYU/skein.git
 cd skein/office-tauri
 npm install
 sh scripts/install-app.sh --open
