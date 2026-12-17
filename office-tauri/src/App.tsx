@@ -8,7 +8,7 @@ import wordmarkUrl from "./assets/wordmark.svg";
 import wordmarkDarkUrl from "./assets/wordmark-dark.svg";
 import { KindMark } from "./agentNode";
 import { AccountButton } from "./accounts";
-import { AgentDots, AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useShowBusy } from "./agents";
+import { AgentDots, AgentsPanel, agentsOf, allDesks, isKeep, Loading, mb, resetAgentOrder, shellName, SleepMenu, useMenuBox, useShowBusy } from "./agents";
 import { call, listenTo } from "./bridge";
 import type { WorkspaceHandle } from "./editor/Workspace";
 import { FileTypeIcon } from "./fileIcons";
@@ -34,6 +34,10 @@ import {
   Branch,
   Chip,
   Close,
+  CloseAll,
+  CloseLeft,
+  CloseOthers,
+  CloseRight,
   Files,
   Gear,
   GitGraph as GitIcon,
@@ -209,6 +213,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   /** 탭 줄 + 메뉴가 열렸다 (단추 자리) */
   const [addMenu, setAddMenu] = useState<DOMRect | null>(null);
+  /** 탭 오른쪽 클릭 메뉴를 연 탭과 누른 자리 */
+  const [tabMenu, setTabMenu] = useState<{ key: string; at: DOMRect } | null>(null);
   /** 프로젝트 추가 창 (아이콘 줄 + : 폴더 / GitHub 고르기, 설정의 「GitHub에서…」는 목록부터).
    * `then` = 더한 저장소를 열 곳 (파일 패널을 보고 있었으면 그 저장소로) */
   const [adding, setAdding] = useState<{ step: "choose" | "github"; then?: (r: string) => void; initial?: string } | null>(null);
@@ -480,6 +486,16 @@ export default function App() {
     const tab = tabsRef.current.find((t) => t.key === key);
     if (tab?.kind === "file" && ws.current) ws.current.close(key);
     else removeTab(key);
+  };
+  /** 여러 탭을 한 번에 닫는다 (탭 오른쪽 클릭 메뉴, 2026-12-17). 저장 안 한 파일 탭은 글을 잃지 않게 남긴다 (휴지통 삭제와 같은 규칙).
+   *  지금 탭이 닫히면 `keep`(오른쪽 클릭한 탭)으로 옮긴다 */
+  const closeTabs = (keys: string[], keep: string | null) => {
+    const kept = keys.filter((k) => flags[k]?.dirty);
+    const gone = keys.filter((k) => !flags[k]?.dirty);
+    const activeGone = active !== null && gone.includes(active);
+    gone.forEach(closeTab);
+    if (activeGone && keep) setActive(keep);
+    if (kept.length) say(`저장 안 한 탭 ${kept.length}개는 남겨 뒀어요`);
   };
   const cycleTab = (step: number) => {
     const i = tabs.findIndex((t) => t.key === active);
@@ -1197,7 +1213,16 @@ export default function App() {
               );
             const preview = t.kind === "agent" && t.preview;
             return [
-              <div key={t.key} className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}`} role="tab" aria-selected={on}>
+              <div
+                key={t.key}
+                className={`tab ${t.kind}${on ? " on" : ""}${preview ? " preview" : ""}${tabMenu?.key === t.key ? " menu-on" : ""}`}
+                role="tab"
+                aria-selected={on}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setTabMenu({ key: t.key, at: new DOMRect(e.clientX, e.clientY, 0, 0) });
+                }}
+              >
                 <button
                   type="button"
                   className="tab-name"
@@ -1229,6 +1254,16 @@ export default function App() {
           {/* 고른 탭이 없으면 새 탭은 맨 끝에 붙는다 */}
           {dropTab && !tabs.some((t) => t.key === active) && <DropGhost paths={dropTab} />}
         </div>
+        )}
+        {tabMenu && tabs.some((t) => t.key === tabMenu.key) && (
+          <TabMenu
+            tabKey={tabMenu.key}
+            keys={tabs.map((t) => t.key)}
+            at={tabMenu.at}
+            onClose={() => setTabMenu(null)}
+            onCloseTab={closeTab}
+            onCloseTabs={closeTabs}
+          />
         )}
         {addMenu && (
           <AddMenu
@@ -1554,6 +1589,52 @@ function AddMenu(props: {
       )}
       <button type="button" role="menuitem" className="menu-more" onClick={props.onMore}>
         에이전트 고르기·더하기…
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 탭 오른쪽 클릭 메뉴 (2026-12-17 「위에 탭 contextmenu로 현재탭 닫기, 오른쪽 탭 닫기, 전부 닫기 왼쪽탭 닫기」).
+ * 닫기는 그 탭 하나라 저장 안 한 파일이면 편집기가 묻고, 여러 개를 닫는 나머지는 저장 안 한 파일 탭을 남긴다 (`closeTabs`).
+ * 에이전트·터미널 탭은 탭만 닫혀서 에이전트는 계속 돈다
+ */
+function TabMenu(props: {
+  tabKey: string;
+  keys: string[];
+  at: DOMRect;
+  onClose: () => void;
+  onCloseTab: (key: string) => void;
+  onCloseTabs: (keys: string[], keep: string | null) => void;
+}) {
+  const { tabKey, keys, at, onClose, onCloseTab, onCloseTabs } = props;
+  // 다시 누를 단추가 없다 (":not(*)"는 아무것도 안 맞는다): 탭을 누르면 메뉴가 닫히고, 다른 탭을 오른쪽 클릭하면 그 탭에서 다시 열린다
+  const { box, pos } = useMenuBox(at, ":not(*)", onClose, []);
+  const i = keys.indexOf(tabKey);
+  const left = keys.slice(0, i);
+  const right = keys.slice(i + 1);
+  const run = (f: () => void) => () => {
+    onClose();
+    f();
+  };
+  const key = hint("closeTab").trim().slice(1, -1);
+  return (
+    <div className="menu tab-menu" role="menu" ref={box} style={pos} aria-label="탭 메뉴">
+      <button type="button" role="menuitem" onClick={run(() => onCloseTab(tabKey))}>
+        <Close size={14} /> 닫기{key && <span className="menu-key">{key}</span>}
+      </button>
+      <button type="button" role="menuitem" disabled={keys.length < 2} onClick={run(() => onCloseTabs([...left, ...right], tabKey))}>
+        <CloseOthers size={14} /> 다른 탭 닫기
+      </button>
+      <button type="button" role="menuitem" disabled={!left.length} onClick={run(() => onCloseTabs(left, tabKey))}>
+        <CloseLeft size={14} /> 왼쪽 탭 닫기
+      </button>
+      <button type="button" role="menuitem" disabled={!right.length} onClick={run(() => onCloseTabs(right, tabKey))}>
+        <CloseRight size={14} /> 오른쪽 탭 닫기
+      </button>
+      <hr />
+      <button type="button" role="menuitem" onClick={run(() => onCloseTabs(keys, null))}>
+        <CloseAll size={14} /> 전부 닫기
       </button>
     </div>
   );

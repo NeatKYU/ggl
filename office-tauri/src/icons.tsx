@@ -176,6 +176,40 @@ export const Close = (p: Props) => (
   </Svg>
 );
 
+// 탭 오른쪽 클릭 메뉴 (2026-12-17 「너무 삭막한데 아이콘좀 넣어줘 직관적인걸로」): 작은 네모 = 오른쪽 클릭한 탭, 화살표 = 닫히는 쪽
+/** 다른 탭 닫기: 이 탭을 두고 양쪽으로 */
+export const CloseOthers = (p: Props) => (
+  <Svg {...p}>
+    <rect x="10" y="5" width="4" height="14" rx="1.2" />
+    <path d="M7.5 12H2.5M5 9.5 2.5 12 5 14.5M16.5 12h5M19 9.5l2.5 2.5-2.5 2.5" />
+  </Svg>
+);
+
+/** 왼쪽 탭 닫기 */
+export const CloseLeft = (p: Props) => (
+  <Svg {...p}>
+    <rect x="16" y="5" width="4" height="14" rx="1.2" />
+    <path d="M13 12H3.5M6.5 9 3.5 12l3 3" />
+  </Svg>
+);
+
+/** 오른쪽 탭 닫기 */
+export const CloseRight = (p: Props) => (
+  <Svg {...p}>
+    <rect x="4" y="5" width="4" height="14" rx="1.2" />
+    <path d="M11 12h9.5M17.5 9l3 3-3 3" />
+  </Svg>
+);
+
+/** 전부 닫기: 겹친 탭에 × */
+export const CloseAll = (p: Props) => (
+  <Svg {...p}>
+    <path d="M8 3.5h10.5a2 2 0 0 1 2 2V16" />
+    <rect x="3.5" y="7.5" width="13" height="13" rx="2.2" />
+    <path d="M7.5 11.5l5 5M12.5 11.5l-5 5" />
+  </Svg>
+);
+
 export const ChevronLeft = (p: Props) => (
   <Svg {...p}>
     <path d="M15 6l-6 6 6 6" />
