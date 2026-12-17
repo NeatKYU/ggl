@@ -187,7 +187,12 @@ svg { flex: 0 0 auto; }
 .dock-top .logo { width: 32px; height: 32px; margin: 0 2px 0 0; }
 .dock-top { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 12px; flex: none; }
 .dock-brand { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-left: 2px; user-select: none; }
-.dock-word { display: block; width: auto; height: 22px; -webkit-user-drag: none; }
+.dock-word { display: block; flex: 0 1 auto; min-width: 0; width: auto; height: 22px; object-fit: contain; object-position: left center; -webkit-user-drag: none; }
+/* 로고 줄 오른쪽의 깃 그래프 · (일 장부) · 설정 · 접기 (2026-12-17 시안 B): 접기 단추(.ib)와 같은 30px, 서로 2px만 띄운 한 묶음 */
+.dock .dock-brand .act { width: 30px; height: 30px; border-radius: 9px; color: var(--text-2); }
+.dock .dock-brand .act.on { color: var(--brand-ink); }
+.dock-brand .act svg { width: 17px; height: 17px; }
+.dock-brand .act, .dock-brand .act ~ .dock-fold { margin-left: -6px; }
 /* 미끄러지는 고르기 칸 (slide.tsx, 2026-12-16 「토스 슬라이드마냥」): 고른 칸 밑의 바탕 한 장이 미끄러진다. 고름 = 바탕 + 굵게, 마우스 올림 = 글자만 */
 .slide { position: relative; display: flex; gap: 0; padding: 3px; border-radius: 10px; background: var(--bg); }
 .slide button { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; transition: color 0.15s; }
@@ -208,9 +213,8 @@ svg { flex: 0 0 auto; }
 .dock-tabrow .act { flex: none; width: 32px; height: 32px; border-radius: 10px; background: transparent; box-shadow: none; color: var(--muted); }
 .dock-tabrow .act:hover, .dock-tabrow .act.on { background: transparent; box-shadow: none; color: var(--text); }
 .dock-tabs button { flex: 1 1 auto; gap: 5px; padding: 0 6px; font-size: 12.5px; }
-@container dock (max-width: 249px) { .dock-tabs .sl-txt { display: none; } }
+@container dock (max-width: 249px) { .dock-tabs .sl-txt { display: none; } .dock-word { display: none; } }
 .dock-ask { position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--st-ask); }
-.dock-bar { display: flex; align-items: center; gap: 4px; flex: none; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
 .dock .act { width: 34px; height: 34px; border-radius: 10px; }
 /* 도크 아이콘: 마우스 올림 = 글자색만, 고름 = 브랜드 색 바탕 + 아이콘 (둘이 갈리게) */
 .dock .act:hover { background: transparent; box-shadow: none; color: var(--text); }

@@ -1102,6 +1102,22 @@ export default function App() {
       <Plus size={19} />
     </ActButton>
   );
+  const gitBtn = (
+    <ActButton on={activeTab?.kind === "git"} label={`깃 그래프${hint("git")}`} onClick={toggleGit}>
+      <GitIcon size={18} />
+    </ActButton>
+  );
+  const ledgerBtn = labLedger && (
+    <ActButton on={activeTab?.kind === "ledger"} label={`일 장부${ledgerNeed ? ` · 손댈 것 ${ledgerNeed}` : ""}`} onClick={openLedger}>
+      <LedgerIcon size={18} />
+      {ledgerNeed > 0 && <i className="act-dot" />}
+    </ActButton>
+  );
+  const settingsBtn = (
+    <ActButton on={activeTab?.kind === "settings"} label={`설정${hint("settings")}`} onClick={openSettings}>
+      <Gear size={18} />
+    </ActButton>
+  );
   const dockTop = (
     <div className="dock-top">
       {/* 첫 줄 = Skein 로고 · 접기, 둘째 줄 = 보기 탭 (2026-12-16 「아이콘 사라졌는데? 내 skein 아이콘도 나오게」: 한 줄에 다 넣으면 좁은 패널에서 로고 · 아이콘을 빼야 했다) */}
@@ -1110,6 +1126,10 @@ export default function App() {
         {/* Skein 글자 로고 (설정 화면 맨 위와 같은 그림, 「위쪽에 skein 아이콘과 글자까지」) */}
         <img className="dock-word" src={theme === "dark" ? wordmarkDarkUrl : wordmarkUrl} alt="Skein" />
         <span className="grow" />
+        {/* 깃 그래프 · (일 장부) · 설정은 접기 단추 옆 (2026-12-17 시안 B 「b로 해줘」: 단추 두 개뿐인 아래 줄을 없애고 목록을 한 줄 더 길게) */}
+        {gitBtn}
+        {ledgerBtn}
+        {settingsBtn}
         {fold}
       </div>
       <div className="dock-tabrow">
@@ -1138,22 +1158,6 @@ export default function App() {
         {plusBtn}
       </div>
     </div>
-  );
-  const gitBtn = (
-    <ActButton on={activeTab?.kind === "git"} label={`깃 그래프${hint("git")}`} onClick={toggleGit}>
-      <GitIcon size={18} />
-    </ActButton>
-  );
-  const ledgerBtn = labLedger && (
-    <ActButton on={activeTab?.kind === "ledger"} label={`일 장부${ledgerNeed ? ` · 손댈 것 ${ledgerNeed}` : ""}`} onClick={openLedger}>
-      <LedgerIcon size={18} />
-      {ledgerNeed > 0 && <i className="act-dot" />}
-    </ActButton>
-  );
-  const settingsBtn = (
-    <ActButton on={activeTab?.kind === "settings"} label={`설정${hint("settings")}`} onClick={openSettings}>
-      <Gear size={18} />
-    </ActButton>
   );
   // 접은 도크의 동그라미: 처음엔 한 줄, 창 높이에 다 안 들어가면 두 줄 (2026-12-16 「엄청 많아지면 두 줄로, 처음부터 두 줄로 나오지 말고」).
   // 한 칸 = 동그라미 + 그 0.3배 사이 · 묶음 선 15px, 로고 · + · 아래 아이콘 · 여백 · 상태 줄을 뺀 높이와 견준다
@@ -1204,7 +1208,7 @@ export default function App() {
       style={{ gridTemplateColumns: `${view ? (side.size ?? 300) + 12 : dotsTwo ? 92 : 72}px minmax(0, 1fr)` }}
     >
       {/* 왼쪽 도크 (2026-12-16 캔버스 「Skein 시안 모음」 › 새 모양 2-e 고침): 아이콘 줄과 목록이 둥근 카드 하나.
-          펼치면 로고 · 글자 로고 · 접기 / 에이전트 | 파일 | 찾기 탭 · + / 목록 / 아래 아이콘 한 줄,
+          펼치면 로고 · 글자 로고 · 깃 · (일 장부) · 설정 · 접기 / 에이전트 | 파일 | 찾기 탭 · + / 목록 (아래 아이콘 줄은 2026-12-17에 로고 줄로 올렸다),
           접으면 60px에 로고(펴기) · + · 동그라미 · 아이콘 한 줄 (많아지면 80px에 두 줄) */}
       {view ? (
         <nav className="dock wide" aria-label="에이전트와 화면 고르기">
@@ -1248,12 +1252,6 @@ export default function App() {
           )}
               </>
             )}
-          </div>
-          <div className="dock-bar">
-            <span className="grow" />
-            {gitBtn}
-            {ledgerBtn}
-            {settingsBtn}
           </div>
           <Splitter
             dir="x"
