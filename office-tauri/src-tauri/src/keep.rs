@@ -206,6 +206,10 @@ pub struct Info {
     /// 상태를 읽은 규칙 (직접 추가한 에이전트가 고른 것)
     #[serde(default)]
     pub rules: Option<String>,
+    /// 뒤에서 도는 일의 수 (Claude의 뒤로 돌린 명령 · Monitor, Codex의 background terminal. `detect::background`, 2026-12-17).
+    /// 예전 키퍼는 안 보내서 0 (판은 그대로)
+    #[serde(default)]
+    pub bg: u32,
 }
 
 // ── 틀 ──
@@ -371,6 +375,8 @@ struct State {
     /// 일하고(Monitor 알림, 뒤의 일이 끝남) 쉬어도 안 읽음이 남는다. 복구 기록과 화면 사진에도 적어서 키퍼가 바뀌거나 죽어도 남는다
     /// (2026-12-15 페르소나 평가: 「안 읽음이 조용히 사라진다」)
     unseen: bool,
+    /// 화면 아래 줄로 본 뒤에서 도는 일의 수 (`detect::background`). 화면에서 다시 읽으니 기록 · 사진에는 안 남긴다
+    bg: u32,
     /// 마지막으로 자리에서 글자가 나온 때 (규칙이 없는 에이전트는 이것으로만 일함·쉼을 본다)
     last_out: Instant,
     /// 해석기에 넣은 바이트 수 (홀더의 바이트 위치와 같은 셈. 다시 붙거나 키퍼가 바뀌면 여기부터 받는다)
@@ -493,6 +499,7 @@ impl Slot {
             name: self.name.clone().or_else(|| crate::agents::name_of(&self.kind).map(str::to_string)),
             command: self.command.clone(),
             rules: self.rules.clone(),
+            bg: if busy { st.bg } else { 0 },
         }
     }
 
@@ -521,12 +528,14 @@ impl Slot {
         }
         st.dirty = false;
         let front = st.front;
+        let mut bg = 0;
         let next = if front > 0 && front != self.pid {
             let seen = if self.kind == "shell" {
                 None
             } else if by_rules {
                 let screen = st.vt.screen().contents();
                 let cb = st.vt.callbacks();
+                bg = crate::detect::background(self.rules_id(), &screen);
                 crate::detect::read(self.rules_id(), &cb.title, &cb.progress, &screen)
             } else {
                 activity(&st)
@@ -540,7 +549,8 @@ impl Slot {
             // 에이전트가 끝나고 셸만 남았다
             "unknown".to_string()
         };
-        let changed = next != st.status;
+        let changed = next != st.status || bg != st.bg;
+        st.bg = bg;
         let fresh = next == "done" && !st.unseen;
         if fresh {
             st.unseen = true;
@@ -1469,6 +1479,7 @@ fn new_slot(id: String, m: Meta, hello: &proto::Hello, stream: &UnixStream) -> R
             agent_seen: hello.front > 0 && hello.front != hello.pid,
             asked: false,
             unseen: false,
+            bg: 0,
             last_out: Instant::now(),
             offset: 0,
             quiet_until: 0,

@@ -60,7 +60,8 @@ const OFFICE: Office = {
     desk("w5:pC", "결제 웹훅 검증", "freezz-payment-service", "working", 410, { kind: "codex", can_sleep: false, session: null }),
     desk("w2:p6", "안드로이드 예약 화면", "Sun-Onboarding", "idle", 750),
     desk("w3:p0", "예약후 이용 안내 문구", "freezz-web-client", "idle", 820),
-    desk("w3:p1Q", "차주되기 앱 개선", "mobility-core-service", "idle", 520),
+    // 쉬는데 뒤에서 명령 하나 · Monitor 하나가 돈다 (뒤로 돌린 일)
+    desk("w3:p1Q", "차주되기 앱 개선", "mobility-core-service", "idle", 520, { bg: 2, can_sleep: false }),
     desk("w4:pS", "혜택, 월별출석 이벤트", "freezz-web-client", "idle", 480),
     // 홈 폴더 = 사무실의 비서실
     desk("w6:p1", "메모 정리", "홈 (~)", "idle", 300, { cwd: HOME }),

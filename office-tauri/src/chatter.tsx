@@ -192,7 +192,8 @@ export function Chatter(props: { agents: Agent[]; activities: Record<string, Act
         if (s === "working") return 3 + Math.min(4, min / 20);
         if (s === "blocked") return 3;
         if (s === "done") return 1.5;
-        if (s === "idle") return min >= 30 ? 0.6 : 0;
+        // 뒤에서 명령 · Monitor가 도는 동안은 「심심해요 · 퇴근시켜 주세요」가 맞지 않다 (퇴근도 못 한다)
+        if (s === "idle") return min >= 30 && !a.lead.bg ? 0.6 : 0;
         return 0;
       };
       const pool = now.current.agents

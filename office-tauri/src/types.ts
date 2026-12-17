@@ -38,9 +38,11 @@ export type Desk = {
   cwd: string;
   /** 이 에이전트가 쓰는 메모리 (MB). 팀원은 팀장 안에서 돌아서 없다. */
   mem_mb: number | null;
-  /** 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 팀원 없음) */
+  /** 지금 퇴근시킬 수 있다 (쉬거나 끝낸 Claude, 일하는 팀원 없음, 뒤에서 도는 일 없음) */
   can_sleep: boolean;
   session: string | null;
+  /** 뒤에서 도는 일의 수 (Claude의 뒤로 돌린 명령 · Monitor, Codex background terminal). 쉬는 중이어도 0이 아니면 쉬는 중과 다르게 그린다 */
+  bg?: number;
 };
 
 /** 팀원을 띄운 에이전트(팀장)와 그 팀원들 */

@@ -28,6 +28,44 @@ pub fn detect(kind: &str, title: &str, screen: &str) -> Option<Seen> {
     }
 }
 
+/// 뒤에서 도는 일의 수 (2026-12-17 「background나 shell로 뒤에서 작업하고있으면 쉬고있는거랑은 구분지어줘」). 없으면 0.
+/// Claude Code 2.1.351은 입력칸 아래 줄에 `⏸ manual mode on · 1 shell, 1 monitor · ↓ to manage` (뒤로 돌린 명령 · Monitor),
+/// Codex 0.165는 아래쪽에 `1 background terminal running · /ps to view · /stop to close` (둘 다 시험용 tmux에서 본 것).
+/// 셈은 쉬는 동안만 쓴다: 일하는 중 · 허락 기다림이 먼저다.
+pub fn background(kind: &str, screen: &str) -> u32 {
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+    match kind {
+        // 입력칸 아래 (마지막 가로줄 다음) 줄에서만: 위의 「done · 1 shell still running」은 지나간 말이다
+        "claude" => after_last_rule(&lines).iter().filter_map(|l| l.split(" · ").find_map(counted_tasks)).sum(),
+        "codex" => bottom(&lines, 6)
+            .iter()
+            .filter_map(|l| {
+                let at = l.find(" background terminal")?;
+                let n = l[..at].rsplit(|c: char| !c.is_ascii_digit()).next()?;
+                l[at..].contains("running").then(|| n.parse::<u32>().ok()).flatten()
+            })
+            .sum(),
+        _ => 0,
+    }
+}
+
+/// `1 shell` · `1 shell, 2 monitors` 처럼 수 + 뒤에서 도는 것 이름만으로 된 조각의 수 합 (아니면 None)
+fn counted_tasks(part: &str) -> Option<u32> {
+    let part = part.trim();
+    let mut sum = 0;
+    for piece in part.split(", ") {
+        let (n, what) = piece.trim().split_once(' ')?;
+        let n: u32 = n.parse().ok()?;
+        let what = what.trim();
+        let what = what.strip_suffix('s').unwrap_or(what);
+        if !matches!(what, "shell" | "monitor" | "agent" | "local agent" | "background task" | "task" | "teammate" | "workflow") {
+            return None;
+        }
+        sum += n;
+    }
+    (!part.is_empty()).then_some(sum)
+}
+
 /// 아래에서부터 `n`줄 (빈 줄은 뺀 것)
 fn bottom<'b, 'a>(lines: &'b [&'a str], n: usize) -> &'b [&'a str] {
     &lines[lines.len().saturating_sub(n)..]
@@ -223,5 +261,22 @@ mod tests {
         assert!(!codex_timer_line("› fix the bug (see #12)"));
         assert!(codex_timer_line("• Running tests (2m 3s • esc to interrupt)"));
         assert!(!codex_timer_line("• 한글 (가나 다s)"));
+    }
+
+    #[test]
+    fn counts_background_work() {
+        // Claude Code 2.1.351 (시험용 tmux에서 찍은 것): 끝낸 줄의 「still running」은 세지 않고 입력칸 아래 줄만
+        let two = "⏺ two\n✻ Worked for 2s · done 4:29 PM · 1 shell, 1 monitor still running\n────\n❯ \n────\n  ⏸ manual mode on · 1 shell, 1 monitor · ↓ to manage\n  sun  주간 ████████░░ 77% 사용";
+        assert_eq!(background("claude", two), 2);
+        let shell = "⏺ started\n────\n❯ \n────\n  1 shell · ↓ to manage";
+        assert_eq!(background("claude", shell), 1);
+        assert_eq!(background("claude", CLAUDE_IDLE), 0);
+        // 입력칸에 친 글 · 위쪽 대화의 수는 세지 않는다
+        let typed = "⏺ 2 shells are fine\n────\n❯ 3 monitors\n────\n  ⏸ manual mode on";
+        assert_eq!(background("claude", typed), 0);
+        let codex = "› \n\n  1 background terminal running · /ps to view · /stop to close\n  gpt-5.6-luna · 100% context left";
+        assert_eq!(background("codex", codex), 1);
+        assert_eq!(background("codex", "• Ran ls\n› Ask Codex to do anything"), 0);
+        assert_eq!(background("opencode", two), 0);
     }
 }

@@ -72,6 +72,9 @@ pub struct Desk {
     pub can_sleep: bool,
     /// Claude 대화 번호 (활동 기록을 읽을 때 쓴다). 팀원은 없다.
     pub session: Option<String>,
+    /// 뒤에서 도는 일의 수 (뒤로 돌린 명령 · Monitor · Codex background terminal, 2026-12-17). 쉬는 중이어도 0이 아니면 목록이
+    /// 쉬는 중과 다르게 그린다. 팀원은 0
+    pub bg: u32,
 }
 
 #[derive(Deserialize)]
@@ -105,6 +108,8 @@ struct Seat {
     status: String,
     session: Option<String>,
     mem_mb: Option<u32>,
+    /// 뒤에서 도는 일의 수 (키퍼가 화면 아래 줄로 본 것)
+    bg: u32,
 }
 
 /// 키퍼 자리의 터미널 제목에서 앞의 상태 글자(Claude의 ✳·돌아가는 점)를 뗀다.
@@ -135,6 +140,7 @@ pub fn build(sleepers_file: &Path) -> Office {
             status: p.status.clone(),
             session: p.session.clone(),
             mem_mb: Some(payroll::round_mb(p.procs.iter().map(|&pid| payroll::footprint(pid)).sum())),
+            bg: p.bg,
         })
         .collect();
     let projects = claude_projects();
@@ -172,11 +178,14 @@ pub fn build(sleepers_file: &Path) -> Office {
             pane: Some(a.pane.clone()),
             cwd: cwd.clone(),
             mem_mb: a.mem_mb,
+            // 뒤에서 도는 일이 있으면 퇴근시키지 않는다 (Ctrl+C로 내리면 그 일도 끝난다)
             can_sleep: kind == "claude"
                 && matches!(a.status.as_str(), "idle" | "done")
                 && a.session.is_some()
-                && live.is_empty(),
+                && live.is_empty()
+                && a.bg == 0,
             session: a.session.clone(),
+            bg: a.bg,
         };
         let recent_done =
             helpers.iter().filter(|h| !h.live && now.duration_since(h.last).unwrap_or_default() < ROOM_GRACE).count();
@@ -197,6 +206,7 @@ pub fn build(sleepers_file: &Path) -> Office {
                 mem_mb: None,
                 can_sleep: false,
                 session: None,
+                bg: 0,
             })
             .collect();
         office.rooms.push(Room { id: a.pane.clone(), done_helpers: recent_done, lead, desks });

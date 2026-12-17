@@ -42,6 +42,12 @@ export const STATUS_TEXT: Record<Status, string> = {
   unknown: "알 수 없음",
 };
 
+/** 쉬는데 뒤에서 도는 일(뒤로 돌린 명령 · Monitor · Codex background terminal)이 있다 (2026-12-17 「background나 shell로 뒤에서 작업하고있으면
+ * 쉬고있는거랑은 구분지어줘」): 링 · 점을 일하는 색 점선으로. 일하는 중 · 허락 기다림 · 안 읽음이 먼저다 */
+export const inBackground = (d: Desk) => d.status === "idle" && !!d.bg;
+/** 말풍선 · 읽어 주기에 쓰는 상태 글 (뒤에서 일하면 그 수) */
+export const deskStatusText = (d: Desk) => (inBackground(d) ? `뒤에서 일하는 중 ${d.bg}개` : STATUS_TEXT[d.status]);
+
 /** 에이전트 종류 이름 (Claude, Codex, 목록의 이름, 직접 추가할 때 정한 이름. 모르는 것은 "에이전트") */
 export const kindLabel = (kind: Kind): string => (kind === "other" || !kind ? "에이전트" : agentName(kind));
 
@@ -179,7 +185,10 @@ export function currentTool(status: Status, activity: Activity | null | undefine
   return activity.tools.find((t) => !t.done) ?? null;
 }
 
-// ── 맥박: 일하는 점 · 안 읽음 점마다 고리 하나가 퍼진다 (`.sd-ring`의 CSS 애니메이션, transform · opacity만) ──
+// ── 맥박: 일하는 중 · 안 읽음 · 허락 기다림 줄마다 점 · 링 둘레의 빛이 숨 쉰다 (`.sd-ring`의 CSS 애니메이션, transform · opacity만) ──
+// 2026-12-17 화면 점검 D3로 허락 기다림만 뛰게 했다가 같은 날 「pulse 효과 다시 살려줘」로 일하는 중 · 안 읽음을 되돌렸고 (허락 기다림도 뛴다),
+// 「이어져서 커지게 … 개기일식처럼 주변이 빛나도록」으로 떨어져 퍼지던 고리를 붙은 채 커졌다 작아지는 빛으로 바꿨다.
+// 빛은 줄마다 작은 레이어 하나(`app.css`의 `.sd-ring` · `.rm .sd-ring`)라 메모리는 거의 그대로이고, 타이머 없이 Core Animation이 돌린다.
 // macOS Core Animation이 돌려서 화면(WebContent)은 그림마다 손대지 않는다. 2026-12-17 「pulse 애니메이션때문에 cpu를 10프로나 써?」:
 // 전에는 ticker.ts가 초당 30번 고리마다 style을 바꿔서 창이 앞에 있는 동안 웹 6~8% + 앱 4~5%였다 (CSS는 웹 0.5~0.7% + 앱 0.2~0.3%).
 // 모든 고리가 같은 박자: 애니메이션은 생기거나 다시 켜진 그림 차례에 시작하니, 그때 animation-delay를 −(지금 % 박자)로 당겨
@@ -219,11 +228,29 @@ function PulseRing() {
   return <i className="sd-ring" ref={ref} />;
 }
 
-/** herdr와 같은 상태 점 */
+/** 맥박이 뛰는 상태: 일하는 중 · 안 읽음 · 허락 기다림 */
+const PULSE: ReadonlySet<string> = new Set(["working", "done", "blocked"]);
+
+/** herdr와 같은 상태 점 (팀원 줄) */
 export function StatusIcon({ status, small }: { status: Status; small?: boolean }) {
   return (
     <span className={`sd ${status}${small ? " sm" : ""}`} title={STATUS_TEXT[status]}>
-      {(status === "working" || status === "done") && <PulseRing />}
+      {PULSE.has(status) && <PulseRing />}
+    </span>
+  );
+}
+
+/**
+ * 목록 줄의 에이전트 표시 (2026-12-17 화면 점검 D1): 회사 아이콘 둘레에 상태 링. 접은 도크의 동그라미(`Dot`)와 같은 말이다.
+ * 링 색 = 상태, 허락 기다림 · 안 읽음은 링 바깥 모서리에 작은 점 (아이콘을 가리지 않게), 쉬는 줄 · 퇴근한 줄은 아이콘을 옅게.
+ * 전에는 상태 점과 회사 아이콘이 따로 서서 한 줄에 표시가 둘이었다. 맥박은 링이 링 색으로 퍼진다 (일하는 중 · 안 읽음 · 허락 기다림).
+ */
+function RowMark({ kind, status, bg }: { kind: Kind; status: Status | "sleeping"; bg?: boolean }) {
+  return (
+    <span className={`rm ${status}${bg ? " bg" : ""}`}>
+      <KindMark kind={kind} size={13} />
+      {PULSE.has(status) && <PulseRing />}
+      {(status === "blocked" || status === "done") && <i className={`rm-bd ${status}`} />}
     </span>
   );
 }
@@ -379,7 +406,9 @@ export function useOrder() {
 /** 접어 둔 묶음. 패널을 바꿨다 돌아와도(탭을 고르면 자주 바뀐다) 그대로 둔다 (앱을 끄면 잊는다) */
 const folded = { closed: new Set<string>() };
 /** 접힌 묶음 머리의 상태 점 (급한 것부터 넷까지) */
-const RANK: Record<string, number> = { blocked: 0, done: 1, working: 2, quiet: 3, idle: 4, unknown: 5 };
+const RANK: Record<string, number> = { blocked: 0, done: 1, working: 2, bg: 3, quiet: 3, idle: 4, unknown: 5 };
+/** 접힌 묶음 머리 점의 모양 (쉬는데 뒤에서 일하면 bg) */
+const sumLook = (d: Desk) => (inBackground(d) ? "bg" : d.status);
 
 export function AgentsPanel(props: PanelProps) {
   const { office, agents, leaving } = props;
@@ -558,10 +587,10 @@ export function AgentsPanel(props: PanelProps) {
                   {!open && list.length > 0 && (
                     <span className="group-sum" aria-hidden="true">
                       {[...list]
-                        .sort((x, y) => RANK[x.lead.status] - RANK[y.lead.status])
+                        .sort((x, y) => RANK[sumLook(x.lead)] - RANK[sumLook(y.lead)])
                         .slice(0, 4)
                         .map((a) => (
-                          <i key={a.lead.id} className={`gs-${a.lead.status}`} />
+                          <i key={a.lead.id} className={`gs-${sumLook(a.lead)}`} />
                         ))}
                     </span>
                   )}
@@ -758,10 +787,10 @@ function Dot(props: { agent: Agent; size: number; group: string; on: boolean; on
     <button
       type="button"
       role="listitem"
-      className={`ad-dot ${d.status}${props.on ? " on" : ""}`}
+      className={`ad-dot ${d.status}${inBackground(d) ? " bg" : ""}${props.on ? " on" : ""}`}
       data-chat-id={d.id}
-      title={say ? `${d.title}: “${say}”` : `${d.title} · ${props.group}${team}`}
-      aria-label={`${d.title} · ${props.group} · ${STATUS_TEXT[d.status]}${team}`}
+      title={say ? `${d.title}: “${say}”` : `${d.title} · ${props.group}${team}${inBackground(d) ? ` · ${deskStatusText(d)}` : ""}`}
+      aria-label={`${d.title} · ${props.group} · ${deskStatusText(d)}${team}`}
       onClick={() => props.onSelect(d.id, false)}
       onDoubleClick={() => props.onSelect(d.id, true)}
       onContextMenu={(e) => {
@@ -879,10 +908,9 @@ function AgentRows(props: RowsProps) {
           onDoubleClick={() => open(lead.id, true)}
           onPointerDown={onGrab}
           data-chat-id={lead.id}
-          title={`${lead.title} · ${kindLabel(lead.kind)} · ${STATUS_TEXT[lead.status]}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
+          title={`${lead.title} · ${kindLabel(lead.kind)} · ${deskStatusText(lead)}${lead.mem_mb != null ? ` · ${mb(lead.mem_mb)}` : ""}`}
         >
-          <StatusIcon status={lead.status} />
-          <KindIcon kind={lead.kind} />
+          <RowMark kind={lead.kind} status={lead.status} bg={inBackground(lead)} />
           <span className="row-main">
             {say ? (
               <span className="row-say" key={say}>
